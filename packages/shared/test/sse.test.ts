@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createSseParser,
+  encodeSseEvent,
+  parseStreamEvent,
+  SSE_HEARTBEAT,
+  StreamEventSchema,
+  type SseMessage,
+  type StreamEvent,
+} from '../src/sse';
+
+const sampleEvents: StreamEvent[] = [
+  {
+    type: 'meta',
+    conversationId: 'c1',
+    userMessageId: 'u1',
+    assistantMessageId: 'a1',
+    model: { id: 'gpt-oss-120b', provider: 'groq' },
+    traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+  },
+  { type: 'delta', text: 'Hello "world"\nwith newline and ünïcödé' },
+  {
+    type: 'step',
+    runId: 'r1',
+    index: 0,
+    kind: 'tool',
+    label: 'Searching the web',
+    status: 'running',
+  },
+  {
+    type: 'approval_required',
+    runId: 'r1',
+    executionId: 'e1',
+    tool: 'send_email',
+    arguments: { to: 'someone@example.com' },
+  },
+  { type: 'continue', runId: 'r1' },
+  {
+    type: 'citations',
+    citations: [
+      { n: 1, sourceType: 'web', title: 'Example', url: 'https://example.com/a', snippet: 'quote' },
+      {
+        n: 2,
+        sourceType: 'chunk',
+        title: 'Report.pdf',
+        documentId: 'd1',
+        page: 3,
+        snippet: 'text',
+      },
+    ],
+  },
+  {
+    type: 'checks',
+    checks: [{ id: 'citations', label: '3/3 citations verified', status: 'pass' }],
+  },
+  { type: 'usage', inputTokens: 1200, outputTokens: 340, firstTokenMs: 410, totalMs: 2900 },
+  {
+    type: 'error',
+    error: { code: 'provider_unavailable', message: 'Try again', traceId: 't', retryable: true },
+  },
+  { type: 'done', status: 'complete' },
+];
+
+function collect(chunks: string[]): SseMessage[] {
+  const messages: SseMessage[] = [];
+  const parser = createSseParser((m) => messages.push(m));
+  for (const chunk of chunks) parser.push(chunk);
+  return messages;
+}
+
+describe('encodeSseEvent / parseStreamEvent', () => {
+  it('round-trips every event type', () => {
+    const wire = sampleEvents.map(encodeSseEvent).join('');
+    const decoded = collect([wire]).map(parseStreamEvent);
+    expect(decoded).toEqual(sampleEvents);
+  });
+
+  it('rejects a payload whose type does not match the SSE event name', () => {
+    expect(() =>
+      parseStreamEvent({ event: 'done', data: JSON.stringify({ type: 'delta', text: 'x' }) }),
+    ).toThrow(/does not match/);
+  });
+
+  it('rejects unknown event types and invalid fields', () => {
+    expect(StreamEventSchema.safeParse({ type: 'surprise' }).success).toBe(false);
+    expect(
+      StreamEventSchema.safeParse({
+        type: 'usage',
+        inputTokens: -1,
+        outputTokens: 0,
+        firstTokenMs: 0,
+        totalMs: 0,
+      }).success,
+    ).toBe(false);
+    expect(
+      StreamEventSchema.safeParse({
+        type: 'citations',
+        citations: [
+          { n: 1, sourceType: 'web', title: 't', url: 'javascript:alert(1)', snippet: '' },
+        ],
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('createSseParser', () => {
+  const wire = sampleEvents.map(encodeSseEvent).join('');
+
+  it('handles a stream split at every possible character boundary', () => {
+    const oneCharChunks = Array.from(wire);
+    expect(collect(oneCharChunks).map(parseStreamEvent)).toEqual(sampleEvents);
+  });
+
+  it('handles CRLF line endings, including a CR/LF pair split across chunks', () => {
+    const crlf = wire.replaceAll('\n', '\r\n');
+    const mid = crlf.indexOf('\r\n') + 1; // split between \r and \n
+    const messages = collect([crlf.slice(0, mid), crlf.slice(mid)]);
+    expect(messages.map(parseStreamEvent)).toEqual(sampleEvents);
+  });
+
+  it('ignores comments such as heartbeats', () => {
+    const messages = collect([SSE_HEARTBEAT, encodeSseEvent({ type: 'done', status: 'complete' })]);
+    expect(messages).toHaveLength(1);
+  });
+
+  it('joins multi-line data fields with newlines and defaults the event name', () => {
+    expect(collect(['data: a\ndata: b\n\n'])).toEqual([{ event: 'message', data: 'a\nb' }]);
+  });
+
+  it('keeps a value without the optional space after the colon', () => {
+    expect(collect(['event:delta\ndata:{"x":1}\n\n'])).toEqual([
+      { event: 'delta', data: '{"x":1}' },
+    ]);
+  });
+
+  it('does not dispatch an unterminated trailing message', () => {
+    expect(collect(['event: delta\ndata: {"type":"delta","text":"x"}\n'])).toEqual([]);
+  });
+});

@@ -1,0 +1,40 @@
+import { continueTrace } from '@nexus/core';
+import { EnvironmentSchema, type Environment } from '@nexus/shared';
+import type { MiddlewareHandler } from 'hono';
+import { log } from '../log';
+import type { AppEnv } from '../types';
+
+/** Unknown or missing values fall back to production: the most restrictive behaviour. */
+export function resolveEnvironment(value: string | undefined): Environment {
+  const parsed = EnvironmentSchema.safeParse(value);
+  return parsed.success ? parsed.data : 'production';
+}
+
+/**
+ * First middleware: continues or starts a W3C trace, resolves the environment, returns the
+ * trace id in `x-trace-id` and writes one access-log line per request.
+ */
+export function requestContext(): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    const startedAt = Date.now();
+    const { traceId, spanId, parentId } = continueTrace(c.req.header('traceparent'));
+    c.set('traceId', traceId);
+    c.set('spanId', spanId);
+    c.set('environment', resolveEnvironment(c.env.ENVIRONMENT));
+
+    await next();
+
+    c.header('x-trace-id', traceId);
+    log('info', 'request', {
+      traceId,
+      spanId,
+      parentId,
+      method: c.req.method,
+      // The path only: query strings can carry identifiers.
+      path: c.req.path,
+      status: c.res.status,
+      // Workers advance the clock only during I/O, so this is wall time spent waiting on I/O.
+      durationMs: Date.now() - startedAt,
+    });
+  };
+}

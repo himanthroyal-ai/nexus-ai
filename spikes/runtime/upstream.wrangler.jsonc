@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Fake OpenAI-compatible model that streams N tokens. Reached only through a service binding.
+  "name": "nexus-spike-upstream",
+  "main": "src/upstream.ts",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  "workers_dev": false,
+  "preview_urls": false,
+}

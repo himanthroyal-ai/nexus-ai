@@ -1,0 +1,30 @@
+{
+  "name": "@nexus/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/ensure-assets-dir.mjs && wrangler dev --port 8787 --var ENVIRONMENT:development --var DEV_WEB_ORIGIN:http://localhost:3100",
+    "preview": "wrangler dev --port 8787 --var ENVIRONMENT:test",
+    "build": "node scripts/ensure-assets-dir.mjs && wrangler deploy --dry-run --outdir dist",
+    "types": "node scripts/ensure-assets-dir.mjs && wrangler types --strict-vars false",
+    "types:check": "node scripts/ensure-assets-dir.mjs && wrangler types --strict-vars false --check",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node scripts/ensure-assets-dir.mjs && vitest run",
+    "test:coverage": "node scripts/ensure-assets-dir.mjs && vitest run --coverage"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "1.6.4",
+    "@nexus/core": "workspace:*",
+    "@nexus/shared": "workspace:*",
+    "hono": "4.13.24",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.11.3",
+    "@vitest/coverage-istanbul": "5.1.2",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2",
+    "wrangler": "4.173.1"
+  }
+}

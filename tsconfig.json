@@ -1,0 +1,9 @@
+{
+  // Root-level TypeScript only (Playwright config and E2E tests). Each package has its own.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"]
+  },
+  "include": ["playwright.config.ts", "e2e/**/*.ts"]
+}

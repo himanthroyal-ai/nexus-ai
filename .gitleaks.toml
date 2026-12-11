@@ -1,0 +1,13 @@
+# Secret scanning: gitleaks' default rules plus a narrow allowlist for generated files that
+# contain hashes rather than secrets. Runs in CI (.github/workflows/ci.yml).
+title = "NEXUS AI"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Generated files: lockfile integrity hashes and Workers runtime type definitions"
+paths = [
+  '''(^|/)pnpm-lock\.yaml$''',
+  '''(^|/)worker-configuration\.d\.ts$''',
+]

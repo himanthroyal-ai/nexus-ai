@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // One Worker serves the static UI (apps/web/out) and the API under /api/*. ARCHITECTURE ADR-013.
+  "name": "nexus-ai",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Don't send Wrangler usage metrics for this project.
+  "send_metrics": false,
+  "workers_dev": true,
+  "preview_urls": false,
+  "upload_source_maps": true,
+  "minify": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+  },
+  "assets": {
+    "directory": "../web/out",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+    // Only API calls run the Worker; everything else is a free static-asset request.
+    "run_worker_first": ["/api/*"],
+  },
+  "vars": {
+    // Production by default; `pnpm dev` / `pnpm preview` override it with --var.
+    "ENVIRONMENT": "production",
+    "APP_VERSION": "dev",
+  },
+}

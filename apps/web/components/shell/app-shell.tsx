@@ -1,0 +1,131 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { HealthProvider } from '@/components/status/health-context';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { cn } from '@/lib/utils';
+import { SIDEBAR_ID } from './constants';
+import { SidebarContent } from './sidebar';
+import { TopBar } from './top-bar';
+
+/** Matches Tailwind's `md` breakpoint: the sidebar is a column from here up, a drawer below. */
+const DESKTOP_QUERY = '(min-width: 48rem)';
+
+function isEditable(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || target.matches('input, textarea, select'))
+  );
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const expandButtonRef = useRef<HTMLButtonElement>(null);
+  const collapseButtonRef = useRef<HTMLButtonElement>(null);
+
+  // Collapsing hides the control that has focus, so move focus to its counterpart.
+  const setDesktopCollapsed = useCallback((next: boolean) => {
+    const focusWasInSidebar = sidebarRef.current?.contains(document.activeElement) ?? false;
+    const focusWasOnExpand = document.activeElement === expandButtonRef.current;
+    flushSync(() => {
+      setCollapsed(next);
+    });
+    if (next && focusWasInSidebar) expandButtonRef.current?.focus();
+    if (!next && focusWasOnExpand) collapseButtonRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    const desktop = window.matchMedia(DESKTOP_QUERY);
+
+    // Ctrl/⌘ + B toggles the sidebar, except while typing.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'b' || !(event.ctrlKey || event.metaKey)) return;
+      if (event.altKey || event.shiftKey || isEditable(event.target)) return;
+      event.preventDefault();
+      if (desktop.matches) {
+        setDesktopCollapsed(!sidebarRef.current?.dataset.collapsed);
+      } else {
+        setDrawerOpen((open) => !open);
+      }
+    };
+    // A drawer left open while the window grows would leave its overlay over the desktop layout.
+    const onBreakpoint = (event: MediaQueryListEvent) => {
+      if (event.matches) setDrawerOpen(false);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    desktop.addEventListener('change', onBreakpoint);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      desktop.removeEventListener('change', onBreakpoint);
+    };
+  }, [setDesktopCollapsed]);
+
+  return (
+    <HealthProvider>
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"
+      >
+        Skip to content
+      </a>
+
+      <div className="flex h-dvh overflow-hidden">
+        <aside
+          id={SIDEBAR_ID}
+          ref={sidebarRef}
+          aria-label="Sidebar"
+          data-collapsed={collapsed ? 'true' : undefined}
+          className={cn(
+            'hidden w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground',
+            !collapsed && 'md:flex',
+          )}
+        >
+          <SidebarContent
+            collapseButtonRef={collapseButtonRef}
+            onCollapse={() => {
+              setDesktopCollapsed(true);
+            }}
+          />
+        </aside>
+
+        <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+          <SheetContent
+            side="left"
+            className="w-72 max-w-[85vw] gap-0 bg-sidebar p-0 text-sidebar-foreground md:hidden"
+          >
+            <SheetTitle className="sr-only">Navigation</SheetTitle>
+            <SheetDescription className="sr-only">
+              Pages and conversations in NEXUS AI.
+            </SheetDescription>
+            <SidebarContent
+              onNavigate={() => {
+                setDrawerOpen(false);
+              }}
+            />
+          </SheetContent>
+        </Sheet>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <TopBar
+            sidebarCollapsed={collapsed}
+            drawerOpen={drawerOpen}
+            expandButtonRef={expandButtonRef}
+            onExpandSidebar={() => {
+              setDesktopCollapsed(false);
+            }}
+            onOpenDrawer={() => {
+              setDrawerOpen(true);
+            }}
+          />
+          <main id="main" tabIndex={-1} className="flex-1 overflow-y-auto focus:outline-none">
+            {children}
+          </main>
+        </div>
+      </div>
+    </HealthProvider>
+  );
+}

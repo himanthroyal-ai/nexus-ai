@@ -1,0 +1,4 @@
+# Local-only secrets for `wrangler dev`. Copy to .dev.vars (git-ignored) and fill in.
+# Phase 1 needs none. Later phases add, for example:
+# SUPABASE_SECRET_KEY=
+# GROQ_API_KEY=

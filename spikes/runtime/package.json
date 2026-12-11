@@ -1,0 +1,25 @@
+{
+  "name": "@nexus/spike-runtime",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Phase 1 runtime spike: measures CPU on a real Cloudflare Workers Free account. Throwaway.",
+  "scripts": {
+    "types": "wrangler types --strict-vars false",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "bench": "vitest bench --run",
+    "deploy": "wrangler deploy -c upstream.wrangler.jsonc && wrangler deploy",
+    "drive": "node scripts/drive.mjs",
+    "analyze": "node scripts/analyze.mjs",
+    "cleanup": "wrangler delete nexus-spike --force && wrangler delete nexus-spike-upstream --force"
+  },
+  "dependencies": {
+    "@nexus/shared": "workspace:*",
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3",
+    "vitest": "5.1.2",
+    "wrangler": "4.173.1"
+  }
+}

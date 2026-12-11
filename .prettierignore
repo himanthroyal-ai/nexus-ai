@@ -1,0 +1,12 @@
+pnpm-lock.yaml
+node_modules/
+.next/
+out/
+dist/
+coverage/
+.wrangler/
+playwright-report/
+test-results/
+**/worker-configuration.d.ts
+# Docs are authored by hand (wide tables); keep their formatting as written.
+*.md

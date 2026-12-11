@@ -1,0 +1,26 @@
+packages:
+  - apps/*
+  - packages/*
+  - spikes/*
+# pnpm holds back versions published very recently (supply-chain guard). These were pinned on
+# purpose; pnpm records each exception here.
+minimumReleaseAgeExclude:
+  - '@playwright/test@1.66.0'
+  - playwright-core@1.66.0
+  - playwright@1.66.0
+  - '@types/node@24.19.5'
+  - geist@1.10.0
+  - lucide-react@1.90.0
+  - '@cloudflare/workers-utils@0.64.0'
+  - miniflare@5.20261208.1
+  - wrangler@4.173.1
+  - '@cloudflare/vitest-plugin@1.11.3'
+# pnpm 12 blocks dependency install scripts unless allowed here.
+allowBuilds:
+  # Verifies its platform binary; required by wrangler, Vitest and Next tooling.
+  esbuild: true
+  # Cloudflare's Workers runtime (local dev and tests); the script checks its binary.
+  workerd: true
+  # Next's image optimizer: unused (static export with unoptimized images).
+  sharp: false
+  unrs-resolver: false

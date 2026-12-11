@@ -1,0 +1,36 @@
+# dependencies
+node_modules/
+
+# build output
+.next/
+out/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+
+# test output
+coverage/
+playwright-report/
+test-results/
+blob-report/
+
+# cloudflare
+.wrangler/
+
+# secrets — never commit real values; *.example files document the names
+.env
+.env.*
+!.env.example
+!apps/web/.env.development
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log
+
+# Runtime spike: raw tail logs contain request metadata (IP-derived location, headers). Never commit.
+spikes/runtime/results/
+spikes/runtime/worker-configuration.d.ts
