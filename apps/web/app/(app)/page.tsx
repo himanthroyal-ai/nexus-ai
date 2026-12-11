@@ -6,10 +6,13 @@ import {
   KeyRoundIcon,
   MessagesSquareIcon,
   RouteIcon,
+  SquarePenIcon,
   type LucideIcon,
 } from 'lucide-react';
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { StatusPanel } from '@/components/status/status-panel';
+import { Button } from '@/components/ui/button';
 
 export const metadata: Metadata = { title: 'Overview' };
 
@@ -18,6 +21,8 @@ interface Capability {
   title: string;
   description: string;
   phase: number;
+  /** Shipped and usable now. */
+  ready?: boolean;
 }
 
 const CAPABILITIES: readonly Capability[] = [
@@ -26,12 +31,14 @@ const CAPABILITIES: readonly Capability[] = [
     title: 'Sign in with GitHub or Google',
     description: 'Private accounts with your data isolated by row-level security.',
     phase: 2,
+    ready: true,
   },
   {
     icon: MessagesSquareIcon,
     title: 'Streaming chat',
     description: 'Fast answers you can stop, edit, regenerate and branch.',
     phase: 3,
+    ready: true,
   },
   {
     icon: RouteIcon,
@@ -85,9 +92,15 @@ export default function OverviewPage() {
           </h1>
           <p className="text-[15px] leading-relaxed text-muted-foreground">
             A multi-model assistant that remembers context, reads your documents and researches the
-            web with sources you can check — running entirely on free tiers. The foundation is live;
-            the features below arrive phase by phase.
+            web with sources you can check — running entirely on free tiers. Chat is live; the other
+            features below arrive phase by phase.
           </p>
+          <Button asChild size="lg" className="px-3.5">
+            <Link href="/chat">
+              <SquarePenIcon aria-hidden="true" />
+              Start a chat
+            </Link>
+          </Button>
         </header>
 
         <div className="mt-10 grid items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
@@ -95,10 +108,10 @@ export default function OverviewPage() {
 
           <section aria-labelledby="roadmap-heading">
             <h2 id="roadmap-heading" className="text-base font-semibold">
-              On the way
+              Roadmap
             </h2>
             <ul className="mt-3 grid gap-2">
-              {CAPABILITIES.map(({ icon: Icon, title, description, phase }) => (
+              {CAPABILITIES.map(({ icon: Icon, title, description, phase, ready }) => (
                 <li
                   key={title}
                   className="flex items-start gap-3 rounded-xl border border-border bg-surface-1 p-3.5"
@@ -110,9 +123,15 @@ export default function OverviewPage() {
                     <p className="text-sm font-medium">{title}</p>
                     <p className="text-[13px] text-muted-foreground">{description}</p>
                   </div>
-                  <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-[11px] text-subtle-foreground">
-                    Phase {phase}
-                  </span>
+                  {ready ? (
+                    <span className="shrink-0 rounded-full border border-success/30 bg-success/5 px-2 py-0.5 text-[11px] font-medium text-success">
+                      Ready
+                    </span>
+                  ) : (
+                    <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-[11px] text-subtle-foreground">
+                      Phase {phase}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

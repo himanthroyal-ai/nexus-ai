@@ -3,7 +3,9 @@
 //   apps/web/.env.local  the public settings built into the UI by `next dev` / `next build`
 // Run `pnpm db:start` first. The values are local-only defaults and are never printed.
 // Turnstile uses Cloudflare's published test keys, which always pass; production refuses them.
-import { execSync } from 'node:child_process';
+// The Groq key comes from your GROQ_API_KEY environment variable; without one, the chat uses
+// the offline test model.
+import { execFileSync, execSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -40,6 +42,33 @@ for (const name of ['API_URL', 'PUBLISHABLE_KEY', 'SECRET_KEY']) {
   }
 }
 
+/**
+ * The Groq key from the environment. On Windows, a variable set after this terminal opened is
+ * only in the registry, so look there too. Only a well-formed key is used.
+ */
+function groqApiKey() {
+  let key = process.env.GROQ_API_KEY?.trim();
+  if (!key && process.platform === 'win32') {
+    try {
+      const registry = execFileSync('reg', ['query', 'HKCU\\Environment', '/v', 'GROQ_API_KEY'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      key = /GROQ_API_KEY\s+REG_(?:EXPAND_)?SZ\s+(\S+)/.exec(registry)?.[1];
+    } catch {
+      // Not set.
+    }
+  }
+  if (!key) return undefined;
+  if (!/^gsk_[A-Za-z0-9]{20,}$/.test(key)) {
+    console.warn('GROQ_API_KEY does not look like a Groq key (gsk_…), so it was not used.');
+    return undefined;
+  }
+  return key;
+}
+
+const groqKey = groqApiKey();
+
 const header =
   '# Written by `pnpm dev:env` from the local Supabase stack. Local only; git-ignored.\n';
 
@@ -49,7 +78,8 @@ writeFileSync(
     `SUPABASE_URL=${status.API_URL}\n` +
     `SUPABASE_PUBLISHABLE_KEY=${status.PUBLISHABLE_KEY}\n` +
     `SUPABASE_SECRET_KEY=${status.SECRET_KEY}\n` +
-    `TURNSTILE_SECRET_KEY=${TURNSTILE_TEST_SECRET_KEY}\n`,
+    `TURNSTILE_SECRET_KEY=${TURNSTILE_TEST_SECRET_KEY}\n` +
+    (groqKey ? `GROQ_API_KEY=${groqKey}\n` : 'CHAT_MODEL=scripted\n'),
 );
 
 writeFileSync(
@@ -61,3 +91,8 @@ writeFileSync(
 );
 
 console.log('Wrote apps/api/.dev.vars and apps/web/.env.local (values not shown).');
+console.log(
+  groqKey
+    ? 'Chat model: Groq (key copied from GROQ_API_KEY).'
+    : 'Chat model: the offline test model. Set GROQ_API_KEY and run `pnpm dev:env` again to use Groq.',
+);

@@ -138,6 +138,8 @@ A request gets at most 50 external subrequests, and every round trip to Postgres
 |---|---|---|
 | `begin_turn(conversation_id, parent_id, content, query_embedding?, kb_ids?)` | user | Inserts the user message and an assistant placeholder. Returns the active thread, rolling summary, preferences, and memory + chunk candidates when an embedding is supplied. |
 | `finalize_turn(owner_id, assistant_id, content, status, citations, checks, usage)` | system | Completes the assistant message, writes citations, `model_usage` and `user_daily_usage` in one transaction. |
+| `begin_regenerate(conversation_id, assistant_id)` | user | *(Phase 3)* Adds a pending answer beside an existing one, for a new answer to the same question. The old answer stays navigable. |
+| `save_summary(owner_id, conversation_id, summary, through_id, token_count)` | system | *(Phase 3)* Stores the rolling summary of a conversation's older turns. |
 | `insert_chunks(document_id, chunks jsonb)` | user | Batch insert of chunks with embeddings during ingestion. |
 | `agent_checkpoint(owner_id, run_id, state, steps jsonb)` | system | Buffered write of agent run state and tool executions. |
 | `rollup_usage()`, `purge_expired()`, `keepalive()` | system (cron) | Maintenance done inside Postgres, because cron Workers also get only 10 ms of CPU. |
@@ -149,7 +151,7 @@ A request gets at most 50 external subrequests, and every round trip to Postgres
 | `hybrid_search_chunks(query_embedding halfvec, query_text text, kb_ids uuid[], match_count int, rrf_k int default 60, semantic_weight real, keyword_weight real)` | Full-text (`websearch_to_tsquery`) and vector (cosine) candidate lists, each limited to the caller's rows and selected KBs, fused with **Reciprocal Rank Fusion**. Returns chunk + document metadata for citations. Reranking happens afterwards in the Worker. |
 | `match_memories(query_embedding halfvec, match_count int, min_similarity real)` | Candidate memories by cosine similarity; final scoring (similarity × importance × recency decay × pin boost) is done in testable TypeScript. |
 | `get_thread(leaf_id uuid)` | Recursive CTE returning the root→leaf path for the active branch. |
-| `search_conversations(q text, lim int)` | Title trigram + message full-text search for the sidebar. |
+| `search_conversations(p_query text, p_limit int default 20)` | *(Built in Phase 3.)* Sidebar search. It finds titles that contain the typed text (`ILIKE`, served by the trigram index) and messages that contain its words (full text, `websearch_to_tsquery`). Each hit comes back with a snippet of its best-matching message. See §10. |
 
 **Vector index strategy.** User data is filtered by `owner_id` (and KB) *before* similarity ranking. At free-tier scale a user has at most a few thousand chunks, so an **exact** scan over that filtered set is both fast (single-digit ms at 512 dimensions) and has perfect recall. A global HNSW index would rank across *all* users first and filter afterwards, which can silently drop a user's results. We therefore start without HNSW and add it (`halfvec_cosine_ops`, with pgvector iterative scans) only if measurements show per-user scans getting slow. This decision is benchmarked in Phase 12. (pgvector limits for reference: HNSW indexes `halfvec` up to 4,000 dimensions; Supabase ships pgvector ≥ 0.7.0, which introduced `halfvec`.)
 
@@ -195,3 +197,28 @@ Decisions made while writing the migrations, beyond what the sections above plan
 - **`fts_config` is `text`, not `regconfig`:** an allow-listed configuration name, turned into a `regconfig` by `private.text_search_config()` (`simple` when none fits).
 - **`profiles.timezone` is shape-checked only** (an IANA-style name of at most 64 characters). Code that formats dates with it falls back to UTC for a zone it doesn't know.
 - **Advisor notes at info level are accepted for now:** some foreign keys have no index of their own, and some indexes are unused on an empty database. Phase 12 re-checks both with real data. There are no warnings at warning level or above, and CI fails if one appears.
+
+## 10. Phase 3 implementation notes
+
+The chat engine's migrations (`20261211130000_chat_engine.sql`, `20261211140000_chat_search.sql`) made these decisions:
+
+- **Every turn starts with the same checks** (`private.open_turn`, used by `begin_turn` and `begin_regenerate`):
+  - the caller is signed in;
+  - they have confirmed 18+ and accepted the terms;
+  - the conversation is theirs (someone else's reads as not found);
+  - they are under the daily cap: **40 messages per UTC day** (`private.daily_message_cap()`, FREE_TIER_MATRIX §5), so one user can't use up the shared free quota.
+- **An answer left open is closed when the next turn begins.** The `TurnRunner` runs one turn at a time per conversation. So an answer still `pending` or `streaming` at that point belongs to a run that died, and it is saved as `cancelled` rather than left "writing" forever.
+- **`finalize_turn` refuses an answer that is no longer open** (`assistant_message_not_open`). The `TurnRunner` treats that as "already closed": the user stopped it, or a newer turn closed it. It is not an error.
+- **A failed answer that used no tokens doesn't count against the daily cap.**
+- **A turn gets at most the latest 100 messages of its thread.** That is far more than any context budget can hold; the rolling summary covers anything older.
+- **`begin_turn` doesn't take an embedding or knowledge bases yet.** Memory and document candidates arrive in Phases 5 and 6.
+- **Rolling summaries are written only by the server** (`save_summary`, secret key only). A user can't edit them, so they can't carry instructions into later prompts.
+- **Starting a turn, renaming and pinning move a chat to the top of the sidebar.** Each one changes the conversation row, so the `updated_at` trigger runs.
+- **Chat search** (`search_conversations`):
+  - The query is 1–200 characters; the API asks for 20 results by default and at most 50.
+  - Titles are matched literally: `%`, `_` and `\` typed by the user are escaped.
+  - Messages use the `simple` text-search configuration: no stemming, so it works the same in any language.
+  - Only `user` and `assistant` messages are searched, and archived chats are left out.
+  - Title matches come first, then the best message rank, then the most recent.
+  - The snippet marks each match with the private-use characters U+E000 and U+E001. The UI turns those into highlights and shows everything else as plain text, so a message can't inject markup into the sidebar.
+  - Row Level Security keeps every search to the caller's own chats. 17 pgTAP tests cover it, including another user's chats and anonymous callers.

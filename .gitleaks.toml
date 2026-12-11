@@ -19,3 +19,10 @@ id = "supabase-secret-key"
 description = "Supabase secret API key"
 regex = '''sb_secret_[A-Za-z0-9_-]{20,}'''
 keywords = ["sb_secret_"]
+
+# Groq API keys (gsk_…) let anyone spend this project's free model quota.
+[[rules]]
+id = "groq-api-key"
+description = "Groq API key"
+regex = '''gsk_[A-Za-z0-9]{20,}'''
+keywords = ["gsk_"]

@@ -5,7 +5,7 @@ built to run entirely on free tiers. The UI is a static Next.js export served by
 Cloudflare Worker, which also serves the API under `/api/*`. Accounts, sign-in and data live
 in Supabase (Postgres with Row Level Security).
 
-**Status:** Phase 2 (database and sign-in). See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)
+**Status:** Phase 3 (chat engine), in progress. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)
 for progress and [docs/](docs/) for the architecture, stack, free-tier limits, database
 design, security model, UI design and roadmap.
 
@@ -33,6 +33,11 @@ pnpm exec playwright install chromium   # only needed for the end-to-end tests
 - `pnpm dev:env` writes `apps/api/.dev.vars` (the Worker's settings) and
   `apps/web/.env.local` (the UI's public settings). Both are git-ignored and use Cloudflare's
   Turnstile test keys, which always pass. Run it again whenever the stack is recreated.
+- `pnpm dev:env` also picks the chat model. If your user account has a `GROQ_API_KEY`
+  environment variable, it copies that key into `.dev.vars`, and answers come from Groq (see
+  [Real answers locally](#real-answers-locally-groq)). Otherwise it sets
+  `CHAT_MODEL=scripted`: an offline test model that answers predictably and calls no AI
+  provider.
 - `pnpm db:stop` stops the stack and keeps the data; `pnpm db:reset` rebuilds the local
   database from `supabase/migrations` and `supabase/seed.sql`.
 
@@ -56,6 +61,31 @@ To try the production build locally, exactly as Cloudflare serves it:
 pnpm --filter @nexus/web build
 pnpm --filter @nexus/api preview        # http://localhost:8787 serves the UI and the API
 ```
+
+The preview always answers with the offline test model, whatever `.dev.vars` holds. The
+end-to-end tests run against it, so they never call an AI provider. In a message to that
+model, `[[slow]]`, `[[fail]]`, `[[cut]]`, `[[busy]]`, `[[long]]` and `[[markdown]]` change how
+it answers (`apps/api/src/providers/scripted.ts`).
+
+### Real answers locally (Groq)
+
+Groq's free plan needs no payment method; never add one, so its limits stop requests instead
+of billing.
+
+1. Sign in at https://console.groq.com, open **API Keys** (https://console.groq.com/keys),
+   choose **Create API Key** and name it `NEXUS AI (local)`. Groq shows the key only once.
+2. Store it as an environment variable of your user account named `GROQ_API_KEY`, never in a
+   file in this repository.
+3. Close and reopen your terminal (or the editor it runs in), then run `pnpm dev:env` and
+   restart `pnpm dev`.
+
+`pnpm e2e:live` then checks the whole chain against Groq. It runs the production build on
+port 8788 and sends three small requests: a streamed answer, its title, and a follow-up that
+needs the history. It checks what was streamed, saved and shown. It is run by hand, never in
+CI.
+
+The key stays in the Worker: the browser never sees it. If it is ever exposed, delete it in
+the Groq console and create a new one.
 
 ### Signing in locally
 
@@ -83,12 +113,13 @@ always passes and says it is for testing only.
 | `pnpm test:coverage` | Unit tests with coverage (API tests run inside workerd) |
 | `pnpm build` | Static export (with per-page CSP) + Worker dry-run bundle |
 | `pnpm e2e` | Playwright against the production build on desktop and mobile, with axe accessibility checks (needs the local stack) |
+| `pnpm e2e:live` | The live check against Groq (needs your `GROQ_API_KEY`; by hand only, three free requests a run) |
 | `pnpm db:test` | pgTAP tests of the schema, Row Level Security and database functions |
 | `pnpm db:lint` | Schema lint plus Supabase's security and performance advisors; fails on any warning |
 | `pnpm db:types` | Regenerates `apps/api/src/db/database.types.ts` from the local database |
 | `pnpm format` | Apply Prettier |
 
-CI (`.github/workflows/ci.yml`) runs all of the above on Linux, plus a gitleaks secret scan,
+CI (`.github/workflows/ci.yml`) runs all of the above except `pnpm e2e:live` on Linux, plus a gitleaks secret scan,
 and fails if the generated database types differ from the committed ones.
 
 ## Repository layout
@@ -96,8 +127,9 @@ and fails if the generated database types differ from the committed ones.
 ```
 apps/web         Next.js static export (UI)
 apps/api         Cloudflare Worker: serves apps/web/out and the API under /api/*
-packages/shared  Zod contracts shared by UI and API (errors, health, SSE events)
-packages/core    Runtime-agnostic domain logic (errors, tracing)
+packages/shared  Zod contracts shared by UI and API (errors, health, SSE events, chats)
+packages/core    Runtime-agnostic domain logic (errors, tracing, the chat-model interface,
+                 context builder, message tree)
 supabase/        Local stack config, migrations, seed and pgTAP tests
 scripts/         Local set-up helpers (signing key, settings files)
 e2e/             Playwright end-to-end tests

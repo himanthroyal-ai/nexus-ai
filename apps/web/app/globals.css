@@ -156,7 +156,321 @@
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
+  }
+}
+
+/*
+ * Answers: Markdown typography. Tailwind's reset removes list bullets, heading sizes and
+ * margins, so the parts an answer can contain are styled here.
+ */
+@layer components {
+  .markdown {
+    line-height: 1.7;
+    overflow-wrap: break-word;
+  }
+  .markdown :where(p, ul, ol, blockquote, hr, .code-block, .table-wrap) {
+    margin-block: 0.75em;
+  }
+  .markdown :where(h1, h2, h3, h4, h5, h6) {
+    margin-top: 1.4em;
+    margin-bottom: 0.5em;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.01em;
+  }
+  .markdown :where(h1) {
+    font-size: 1.375em;
+  }
+  .markdown :where(h2) {
+    font-size: 1.2em;
+  }
+  .markdown :where(h3) {
+    font-size: 1.075em;
+  }
+  .markdown :where(h4, h5, h6) {
+    font-size: 1em;
+  }
+  .markdown > :first-child {
+    margin-top: 0;
+  }
+  .markdown > :last-child {
+    margin-bottom: 0;
+  }
+  .markdown :where(ul) {
+    list-style: disc;
+    padding-left: 1.4em;
+  }
+  .markdown :where(ol) {
+    list-style: decimal;
+    padding-left: 1.6em;
+  }
+  .markdown :where(li) {
+    margin-block: 0.3em;
+    padding-left: 0.15em;
+  }
+  .markdown :where(li)::marker {
+    color: var(--subtle-foreground);
+  }
+  .markdown :where(li > p, li > ul, li > ol) {
+    margin-block: 0.3em;
+  }
+  .markdown :where(ul.contains-task-list) {
+    list-style: none;
+    padding-left: 0.2em;
+  }
+  .markdown :where(input[type='checkbox']) {
+    margin-right: 0.5em;
+    vertical-align: -0.1em;
+  }
+  .markdown :where(a) {
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
+  }
+  .markdown :where(a:hover) {
+    text-decoration-thickness: 2px;
+  }
+  .markdown :where(strong) {
+    font-weight: 600;
+  }
+  .markdown :where(hr) {
+    margin-block: 1.5em;
+    border-top: 1px solid var(--border);
+  }
+  .markdown :where(blockquote) {
+    border-left: 3px solid var(--surface-3);
+    padding-left: 1em;
+    color: var(--muted-foreground);
+  }
+  .markdown :where(:not(pre) > code) {
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    background: var(--surface-2);
+    padding: 0.1em 0.35em;
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+  }
+
+  .markdown .code-block {
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface-2);
+  }
+  .markdown .code-block-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    border-bottom: 1px solid var(--border);
+    padding: 0.25rem 0.375rem 0.25rem 0.875rem;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+  }
+  .markdown .code-block pre {
+    overflow-x: auto;
+    padding: 0.875rem 1rem;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    tab-size: 2;
+  }
+
+  .markdown .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+  /* Code blocks and tables take focus so a keyboard can scroll them. */
+  .markdown :where(.code-block pre, .table-wrap):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  .markdown :where(table) {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875em;
+  }
+  .markdown :where(th, td) {
+    border-bottom: 1px solid var(--border);
+    padding: 0.5em 0.75em;
+    text-align: left;
+    vertical-align: top;
+  }
+  .markdown :where(thead th) {
+    background: var(--surface-2);
+    font-weight: 600;
+  }
+  .markdown :where(tbody tr:last-child td) {
+    border-bottom: 0;
+  }
+}
+
+/*
+ * Code colours (highlight.js class names). Every colour keeps 4.5:1 contrast on the code
+ * block's background in its theme.
+ */
+:root,
+.light {
+  --code-comment: #6b6b73;
+  --code-keyword: #cf222e;
+  --code-string: #0a3069;
+  --code-number: #0550ae;
+  --code-title: #6f42c1;
+  --code-builtin: #953800;
+  --code-tag: #116329;
+  --code-added-bg: #dafbe1;
+  --code-added: #116329;
+  --code-removed-bg: #ffebe9;
+  --code-removed: #82071e;
+}
+.dark {
+  --code-comment: #8b8b94;
+  --code-keyword: #ff7b72;
+  --code-string: #a5d6ff;
+  --code-number: #79c0ff;
+  --code-title: #d2a8ff;
+  --code-builtin: #ffa657;
+  --code-tag: #7ee787;
+  --code-added-bg: #033a16;
+  --code-added: #aff5b4;
+  --code-removed-bg: #67060c;
+  --code-removed: #ffdcd7;
+}
+@layer components {
+  .hljs-comment,
+  .hljs-quote {
+    color: var(--code-comment);
+    font-style: italic;
+  }
+  .hljs-keyword,
+  .hljs-doctag,
+  .hljs-template-tag,
+  .hljs-template-variable,
+  .hljs-type,
+  .hljs-variable.language_ {
+    color: var(--code-keyword);
+  }
+  .hljs-string,
+  .hljs-regexp,
+  .hljs-meta .hljs-string {
+    color: var(--code-string);
+  }
+  .hljs-number,
+  .hljs-literal,
+  .hljs-attr,
+  .hljs-attribute,
+  .hljs-operator,
+  .hljs-variable,
+  .hljs-selector-attr,
+  .hljs-selector-class,
+  .hljs-selector-id,
+  .hljs-meta,
+  .hljs-section,
+  .hljs-link {
+    color: var(--code-number);
+  }
+  .hljs-title,
+  .hljs-title.class_,
+  .hljs-title.function_ {
+    color: var(--code-title);
+  }
+  .hljs-built_in,
+  .hljs-symbol,
+  .hljs-params,
+  .hljs-property {
+    color: var(--code-builtin);
+  }
+  .hljs-name,
+  .hljs-tag,
+  .hljs-selector-tag,
+  .hljs-selector-pseudo,
+  .hljs-bullet {
+    color: var(--code-tag);
+  }
+  .hljs-section,
+  .hljs-strong {
+    font-weight: 600;
+  }
+  .hljs-emphasis {
+    font-style: italic;
+  }
+  .hljs-addition {
+    background: var(--code-added-bg);
+    color: var(--code-added);
+  }
+  .hljs-deletion {
+    background: var(--code-removed-bg);
+    color: var(--code-removed);
+  }
+}
+
+/* "Thinking…" dots, and the dot after the last words of an answer still being written. */
+@layer components {
+  .thinking-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .thinking-dots > span {
+    width: 5px;
+    height: 5px;
+    border-radius: 9999px;
+    background: currentColor;
+    animation: nexus-thinking 1.2s ease-in-out infinite;
+  }
+  .thinking-dots > span:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .thinking-dots > span:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+  .markdown[data-streaming] > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+  .markdown[data-streaming] > :is(ul, ol):last-child > li:last-child::after {
+    content: '';
+    display: inline-block;
+    width: 0.55em;
+    height: 0.55em;
+    margin-left: 0.3em;
+    border-radius: 9999px;
+    background: var(--primary);
+    vertical-align: baseline;
+    animation: nexus-pulse 1s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .thinking-dots > span,
+    .markdown[data-streaming] > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+    .markdown[data-streaming] > :is(ul, ol):last-child > li:last-child::after {
+      animation: none;
+    }
+    .thinking-dots > span {
+      opacity: 0.6;
+    }
+  }
+}
+@keyframes nexus-thinking {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+@keyframes nexus-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
   }
 }

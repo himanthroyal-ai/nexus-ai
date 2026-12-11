@@ -49,9 +49,14 @@ describe('GET /api/v1/openapi.json', () => {
         'PATCH /api/v1/me/preferences',
         'GET /api/v1/conversations',
         'POST /api/v1/conversations',
+        'GET /api/v1/conversations/search',
         'GET /api/v1/conversations/{id}',
         'PATCH /api/v1/conversations/{id}',
         'DELETE /api/v1/conversations/{id}',
+        'GET /api/v1/conversations/{id}/messages',
+        'POST /api/v1/conversations/{id}/messages',
+        'POST /api/v1/conversations/{id}/messages/{messageId}/regenerate',
+        'POST /api/v1/conversations/{id}/stop',
       ]),
     );
   });
@@ -72,7 +77,7 @@ describe('secure by default', () => {
     expect(guarded.length).toBeGreaterThan(0);
 
     for (const { key, path, method } of guarded) {
-      const url = ORIGIN + path.replace('{id}', '11111111-1111-4111-8111-111111111111');
+      const url = ORIGIN + path.replace(/\{\w+\}/g, '11111111-1111-4111-8111-111111111111');
       const response = await exports.default.fetch(url, {
         method,
         headers: { 'content-type': 'application/json' },

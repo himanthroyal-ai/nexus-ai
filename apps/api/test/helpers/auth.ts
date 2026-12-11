@@ -67,6 +67,8 @@ export interface RecordedRequest {
   url: URL;
   headers: Headers;
   body: string;
+  /** The caller's abort signal, for answers that should end when the call is aborted. */
+  signal: AbortSignal | undefined;
 }
 
 type Responder = (request: RecordedRequest) => Response | Promise<Response>;
@@ -89,6 +91,7 @@ export function interceptFetch(respond: Responder): RecordedRequest[] {
       url: new URL(request.url),
       headers: request.headers,
       body,
+      signal: init?.signal ?? undefined,
     };
     requests.push(recorded);
     return respond(recorded);

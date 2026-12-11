@@ -14,6 +14,8 @@ export default defineConfig({
           SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
           SUPABASE_SECRET_KEY: 'sb_secret_test',
           TURNSTILE_SECRET_KEY: 'turnstile-secret-test',
+          // Answers come from a faked Groq endpoint (test/messages.test.ts).
+          GROQ_API_KEY: 'gsk_test_key',
         },
       },
     }),

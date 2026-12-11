@@ -1,4 +1,8 @@
-import { ConversationPageSchema, ErrorEnvelopeSchema } from '@nexus/shared';
+import {
+  ConversationPageSchema,
+  ConversationSearchSchema,
+  ErrorEnvelopeSchema,
+} from '@nexus/shared';
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
@@ -114,6 +118,51 @@ describe('GET /api/v1/conversations', () => {
     expect((await call('?limit=0')).status).toBe(400);
     expect((await call('?limit=101')).status).toBe(400);
   });
+});
+
+describe('GET /api/v1/conversations/search', () => {
+  it('searches as the caller and returns each match with its snippet', async () => {
+    const requests = interceptFetch(() =>
+      json([
+        { ...row(1), snippet: 'a weekend in \uE000Lisbon\uE001 on a budget' },
+        { ...row(2), snippet: null },
+      ]),
+    );
+
+    const response = await call('/search?q=%20Lisbon%20trip%20&limit=5');
+
+    expect(response.status).toBe(200);
+    const result = ConversationSearchSchema.parse(await response.json());
+    expect(result.items.map((item) => [item.conversation.title, item.snippet])).toEqual([
+      ['Chat 1', 'a weekend in \uE000Lisbon\uE001 on a budget'],
+      ['Chat 2', null],
+    ]);
+    expect(result.items[0]?.conversation.updatedAt).toBe('2026-12-11T10:58:00.123Z');
+
+    const request = requests[0];
+    expect(request?.method).toBe('POST');
+    expect(request?.url.pathname).toBe('/rest/v1/rpc/search_conversations');
+    // The user's own token: row-level security keeps the search to their conversations.
+    expect(request?.headers.get('authorization')).toBe(`Bearer ${token}`);
+    expect(JSON.parse(request?.body ?? '')).toEqual({ p_query: 'Lisbon trip', p_limit: 5 });
+  });
+
+  it('asks for 20 matches by default', async () => {
+    const requests = interceptFetch(() => json([]));
+    const response = await call('/search?q=lisbon');
+    expect(ConversationSearchSchema.parse(await response.json()).items).toEqual([]);
+    expect(JSON.parse(requests[0]?.body ?? '')).toEqual({ p_query: 'lisbon', p_limit: 20 });
+  });
+
+  for (const query of ['', '?q=', '?q=%20%20', `?q=${'a'.repeat(201)}`, '?q=x&limit=51']) {
+    it(`refuses "${query.slice(0, 16)}" before searching`, async () => {
+      const requests = interceptFetch(unexpected);
+      const response = await call(`/search${query}`);
+      expect(response.status).toBe(400);
+      expect(ErrorEnvelopeSchema.parse(await response.json()).error.code).toBe('bad_request');
+      expect(requests).toHaveLength(0);
+    });
+  }
 });
 
 describe('conversation by id', () => {

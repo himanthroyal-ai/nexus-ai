@@ -1,0 +1,313 @@
+import { createRoute, type OpenAPIHono } from '@hono/zod-openapi';
+import { AppError } from '@nexus/core';
+import {
+  FeedbackRequestSchema,
+  FeedbackSchema,
+  MessageListSchema,
+  MessageSchema,
+  SendMessageSchema,
+  StopResponseSchema,
+  StreamEventSchema,
+  type Feedback,
+  type FeedbackRequest,
+  type Message,
+} from '@nexus/shared';
+import { z } from 'zod';
+import type { AuthUser } from '../auth/jwt';
+import type { Db } from '../db/client';
+import type { Tables } from '../db/database.types';
+import { dbFailure } from '../db/errors';
+import { userDb } from '../db/user-db';
+import type { TurnAction } from '../turn/turn';
+import type { AuthedEnv } from '../types';
+import { BEARER, NOT_FOUND, SIGNED_IN_ERRORS, TURN_REFUSALS } from './responses';
+
+// One literal string, so postgrest-js can infer the row type from it. The rating is the
+// caller's own: Row Level Security shows nobody else's.
+const MESSAGE_COLUMNS =
+  'id, parent_id, role, content, status, error_code, model, provider, input_tokens, output_tokens, latency_ms, created_at, message_feedback(rating, reason)';
+/** The newest messages a conversation shows. Older ones stay saved. */
+const MAX_MESSAGES = 500;
+
+type MessageRow = Pick<
+  Tables<'messages'>,
+  | 'id'
+  | 'parent_id'
+  | 'role'
+  | 'content'
+  | 'status'
+  | 'error_code'
+  | 'model'
+  | 'provider'
+  | 'input_tokens'
+  | 'output_tokens'
+  | 'latency_ms'
+  | 'created_at'
+> & { message_feedback: Pick<Tables<'message_feedback'>, 'rating' | 'reason'> | null };
+
+// The database checks role and status; parsing also narrows them to the contract's types.
+function toMessage(row: MessageRow): Message {
+  return MessageSchema.parse({
+    id: row.id,
+    parentId: row.parent_id,
+    role: row.role,
+    content: row.content,
+    status: row.status,
+    errorCode: row.error_code,
+    model: row.model,
+    provider: row.provider,
+    inputTokens: row.input_tokens,
+    outputTokens: row.output_tokens,
+    latencyMs: row.latency_ms,
+    createdAt: new Date(row.created_at).toISOString(),
+    feedback: row.message_feedback && {
+      rating: row.message_feedback.rating > 0 ? 'up' : 'down',
+      reason: row.message_feedback.reason,
+    },
+  });
+}
+
+const ANSWER_NOT_FOUND = 'That answer is not in this conversation.';
+
+/** Only answers in the conversation can be rated. Row Level Security hides other users'. */
+async function requireAnswer(db: Db, conversationId: string, messageId: string): Promise<void> {
+  const { data, error, status } = await db
+    .from('messages')
+    .select('id')
+    .eq('id', messageId)
+    .eq('conversation_id', conversationId)
+    .eq('role', 'assistant')
+    .maybeSingle();
+  if (error) throw dbFailure(error, status);
+  if (!data) throw new AppError('not_found', ANSWER_NOT_FOUND);
+}
+
+/**
+ * Saves the caller's rating of an answer, replacing an earlier one. The table allows one rating
+ * per user and answer, and users may update only the rating's own columns, so this updates
+ * first and inserts when there was nothing to update.
+ */
+async function saveRating(db: Db, messageId: string, request: FeedbackRequest): Promise<Feedback> {
+  const values = { rating: request.rating === 'up' ? 1 : -1, reason: request.reason ?? null };
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const updated = await db
+      .from('message_feedback')
+      .update(values)
+      .eq('message_id', messageId)
+      .select('id');
+    if (updated.error) throw dbFailure(updated.error, updated.status);
+    if (updated.data.length > 0) break;
+    const inserted = await db.from('message_feedback').insert({ message_id: messageId, ...values });
+    if (!inserted.error) break;
+    // Another request saved a rating first: update that one instead.
+    if (inserted.error.code !== '23505' || attempt > 0) {
+      throw dbFailure(inserted.error, inserted.status, { notFound: ANSWER_NOT_FOUND });
+    }
+  }
+  return { rating: request.rating, reason: values.reason };
+}
+
+/** The TurnRunner of the caller's conversation: one per user and conversation. */
+function turnRunner(env: Cloudflare.Env, userId: string, conversationId: string) {
+  return env.TURN_RUNNER.get(env.TURN_RUNNER.idFromName(`${userId}:${conversationId}`));
+}
+
+async function startTurn(
+  env: Cloudflare.Env,
+  user: AuthUser,
+  traceId: string,
+  conversationId: string,
+  action: TurnAction,
+): Promise<Response> {
+  const response = await turnRunner(env, user.id, conversationId).start({
+    conversationId,
+    userId: user.id,
+    accessToken: user.accessToken,
+    traceId,
+    action,
+  });
+  // A copy, so the API's middleware can add its headers.
+  return new Response(response.body, response);
+}
+
+// ── Routes ──────────────────────────────────────────────────────────────────────────────────
+const IdParams = z.object({ id: z.uuid() });
+const MessageParams = z.object({ id: z.uuid(), messageId: z.uuid() });
+
+const answerStream = {
+  description:
+    'The answer, as server-sent events (ARCHITECTURE §6): `meta`, then `delta`s, then ' +
+    '`title` (first answers), `usage`, `error` (when the answer failed) and `done`. Each ' +
+    'event’s data is one of these objects. A stream that ends without `done` was cut off.',
+  content: { 'text/event-stream': { schema: StreamEventSchema } },
+};
+
+export const listMessagesRoute = createRoute({
+  method: 'get',
+  path: '/{id}/messages',
+  tags: ['Messages'],
+  summary: 'List the messages of a conversation',
+  description:
+    `Every branch, oldest first (up to the newest ${String(MAX_MESSAGES)} messages), and ` +
+    'the last message of the visible branch.',
+  security: BEARER,
+  request: { params: IdParams },
+  responses: {
+    200: {
+      description: 'The messages.',
+      content: { 'application/json': { schema: MessageListSchema } },
+    },
+    ...SIGNED_IN_ERRORS,
+    ...NOT_FOUND,
+  },
+});
+
+export const sendMessageRoute = createRoute({
+  method: 'post',
+  path: '/{id}/messages',
+  tags: ['Messages'],
+  summary: 'Send a message and stream the answer',
+  description:
+    'Saves the message and streams the answer. To edit a message, send the new text with the ' +
+    'edited message’s parent: it becomes a new branch beside the old one.',
+  security: BEARER,
+  request: {
+    params: IdParams,
+    body: { content: { 'application/json': { schema: SendMessageSchema } }, required: true },
+  },
+  responses: { 200: answerStream, ...SIGNED_IN_ERRORS, ...NOT_FOUND, ...TURN_REFUSALS },
+});
+
+export const regenerateRoute = createRoute({
+  method: 'post',
+  path: '/{id}/messages/{messageId}/regenerate',
+  tags: ['Messages'],
+  summary: 'Write a new answer to the same question',
+  description: 'Streams a new answer beside the given one, which stays in its branch.',
+  security: BEARER,
+  request: { params: MessageParams },
+  responses: { 200: answerStream, ...SIGNED_IN_ERRORS, ...NOT_FOUND, ...TURN_REFUSALS },
+});
+
+export const stopRoute = createRoute({
+  method: 'post',
+  path: '/{id}/stop',
+  tags: ['Messages'],
+  summary: 'Stop the answer being written',
+  description:
+    'Stops the answer and returns once what was written is saved, so the next message can be ' +
+    'sent at once. Closing the answer stream has the same effect.',
+  security: BEARER,
+  request: { params: IdParams },
+  responses: {
+    200: {
+      description: 'Whether an answer was being written.',
+      content: { 'application/json': { schema: StopResponseSchema } },
+    },
+    ...SIGNED_IN_ERRORS,
+  },
+});
+
+export const rateAnswerRoute = createRoute({
+  method: 'put',
+  path: '/{id}/messages/{messageId}/feedback',
+  tags: ['Messages'],
+  summary: 'Rate an answer',
+  description: 'Replaces an earlier rating of the answer. A down rating may say why.',
+  security: BEARER,
+  request: {
+    params: MessageParams,
+    body: { content: { 'application/json': { schema: FeedbackRequestSchema } }, required: true },
+  },
+  responses: {
+    200: {
+      description: 'The saved rating.',
+      content: { 'application/json': { schema: FeedbackSchema } },
+    },
+    ...SIGNED_IN_ERRORS,
+    ...NOT_FOUND,
+  },
+});
+
+export const clearRatingRoute = createRoute({
+  method: 'delete',
+  path: '/{id}/messages/{messageId}/feedback',
+  tags: ['Messages'],
+  summary: 'Remove the rating of an answer',
+  security: BEARER,
+  request: { params: MessageParams },
+  responses: {
+    204: { description: 'The answer has no rating now.' },
+    ...SIGNED_IN_ERRORS,
+    ...NOT_FOUND,
+  },
+});
+
+/** Messages and turns, inside /api/v1/conversations (behind requireUser). */
+export function registerMessageRoutes(app: OpenAPIHono<AuthedEnv>): void {
+  app.openapi(listMessagesRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const db = userDb(c.env, c.var.user.accessToken);
+    const [conversation, messages] = await Promise.all([
+      db.from('conversations').select('active_leaf_id').eq('id', id).maybeSingle(),
+      db
+        .from('messages')
+        .select(MESSAGE_COLUMNS)
+        .eq('conversation_id', id)
+        .in('role', ['user', 'assistant'])
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(MAX_MESSAGES),
+    ]);
+    if (conversation.error) throw dbFailure(conversation.error, conversation.status);
+    if (!conversation.data) throw new AppError('not_found', 'Conversation not found.');
+    if (messages.error) throw dbFailure(messages.error, messages.status);
+    return c.json(
+      {
+        conversationId: id,
+        activeLeafId: conversation.data.active_leaf_id,
+        messages: messages.data.reverse().map(toMessage),
+      },
+      200,
+    );
+  });
+
+  app.openapi(sendMessageRoute, (c) => {
+    const { id } = c.req.valid('param');
+    const { content, parentId } = c.req.valid('json');
+    return startTurn(c.env, c.var.user, c.var.traceId, id, { kind: 'send', content, parentId });
+  });
+
+  app.openapi(regenerateRoute, (c) => {
+    const { id, messageId } = c.req.valid('param');
+    return startTurn(c.env, c.var.user, c.var.traceId, id, {
+      kind: 'regenerate',
+      assistantId: messageId,
+    });
+  });
+
+  app.openapi(stopRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const stopped = await turnRunner(c.env, c.var.user.id, id).stop();
+    return c.json({ stopped }, 200);
+  });
+
+  app.openapi(rateAnswerRoute, async (c) => {
+    const { id, messageId } = c.req.valid('param');
+    const db = userDb(c.env, c.var.user.accessToken);
+    await requireAnswer(db, id, messageId);
+    return c.json(await saveRating(db, messageId, c.req.valid('json')), 200);
+  });
+
+  app.openapi(clearRatingRoute, async (c) => {
+    const { id, messageId } = c.req.valid('param');
+    const db = userDb(c.env, c.var.user.accessToken);
+    await requireAnswer(db, id, messageId);
+    const { error, status } = await db
+      .from('message_feedback')
+      .delete()
+      .eq('message_id', messageId);
+    if (error) throw dbFailure(error, status);
+    return c.body(null, 204);
+  });
+}

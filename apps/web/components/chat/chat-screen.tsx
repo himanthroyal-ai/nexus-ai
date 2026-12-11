@@ -1,0 +1,556 @@
+'use client';
+
+import { messageTree } from '@nexus/core';
+import type { FeedbackRequest, StreamEvent } from '@nexus/shared';
+import { MessageSquareOffIcon, XIcon } from 'lucide-react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { useAuth } from '@/components/auth/auth-provider';
+import { useConversations } from '@/components/conversations/conversations-provider';
+import { BrandMark } from '@/components/shell/brand';
+import { Button } from '@/components/ui/button';
+import { ApiError } from '@/lib/api';
+import {
+  clearRating,
+  createConversation,
+  fetchConversation,
+  fetchMessages,
+  rateAnswer,
+  regenerateAnswer,
+  saveActiveLeaf,
+  sendMessage,
+  stopAnswer,
+} from '@/lib/chat/api';
+import { readTurnEvents } from '@/lib/chat/events';
+import {
+  chatReducer,
+  EMPTY_CHAT,
+  firstTurnState,
+  shownThread,
+  type ChatMessage,
+} from '@/lib/chat/state';
+import { AssistantMessage } from './assistant-message';
+import { Composer } from './composer';
+import { UserMessage } from './user-message';
+import { Welcome } from './welcome';
+
+/**
+ * First messages of new conversations, handed from the new-chat screen to the conversation's
+ * own screen, which sends them.
+ */
+const firstMessages = new Map<string, string>();
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** After a cut-off stream, the server needs a moment to save what was written. */
+const REFRESH_AFTER_CUT_MS = 2_000;
+
+/** A problem to show above the composer. */
+interface Notice {
+  readonly text: string;
+  readonly traceId?: string | undefined;
+}
+
+type LoadState =
+  | { readonly status: 'loading' }
+  | { readonly status: 'ready' }
+  | { readonly status: 'missing' }
+  | { readonly status: 'failed'; readonly notice: Notice };
+
+function noticeFor(error: unknown): Notice {
+  if (error instanceof ApiError) return { text: error.message, traceId: error.body?.traceId };
+  if (error instanceof DOMException && error.name === 'TimeoutError') {
+    return { text: 'NEXUS took too long to respond. Try again.' };
+  }
+  return { text: 'Can’t reach NEXUS right now. Check your connection and try again.' };
+}
+
+const DONE_TEXT: Record<'complete' | 'cancelled' | 'error', string> = {
+  complete: 'The answer is complete.',
+  cancelled: 'The answer was stopped.',
+  error: 'The answer failed.',
+};
+
+/** /chat (a new chat) and /chat?id=… (a conversation). */
+export function ChatRoute() {
+  const id = useSearchParams().get('id');
+  // A fresh screen for each conversation, so nothing of one leaks into another.
+  return <ChatScreen key={id ?? 'new'} conversationId={id} />;
+}
+
+function ChatScreen({ conversationId }: { readonly conversationId: string | null }) {
+  const router = useRouter();
+  const { state: auth } = useAuth();
+  const { upsert, change, find } = useConversations();
+  // A conversation created a moment ago by the new-chat screen: its first message to send.
+  const [first] = useState(() =>
+    conversationId === null ? undefined : firstMessages.get(conversationId),
+  );
+  const [state, dispatch] = useReducer(chatReducer, first, (content) =>
+    content === undefined ? EMPTY_CHAT : firstTurnState(content),
+  );
+  const [load, setLoad] = useState<LoadState>(() => {
+    if (conversationId === null || first !== undefined) return { status: 'ready' };
+    return UUID.test(conversationId) ? { status: 'loading' } : { status: 'missing' };
+  });
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [title, setTitle] = useState('');
+  const [draft, setDraft] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+
+  const turnAbort = useRef<AbortController | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const followAnswer = useRef(true);
+  const mounted = useRef(true);
+  const firstSent = useRef(false);
+
+  const tree = useMemo(() => messageTree(state.messages), [state.messages]);
+  const thread = useMemo(() => shownThread(tree, state), [tree, state]);
+  const busy = state.turn !== null;
+
+  const refresh = useCallback((id: string) => {
+    fetchMessages(id).then(
+      (list) => {
+        dispatch({ type: 'loaded', list });
+      },
+      () => undefined,
+    );
+  }, []);
+
+  /** Streams one turn into the screen; `open` starts it on the server. False if refused. */
+  const runTurn = useCallback(
+    async (id: string, open: (signal: AbortSignal) => Promise<Response>): Promise<boolean> => {
+      const controller = new AbortController();
+      turnAbort.current = controller;
+      let response: Response;
+      try {
+        response = await open(controller.signal);
+      } catch (error) {
+        if (turnAbort.current === controller) turnAbort.current = null;
+        dispatch({ type: 'turn_refused' });
+        if (controller.signal.aborted) {
+          // Stopped before the server answered: it may have saved the message already.
+          window.setTimeout(() => {
+            if (mounted.current) refresh(id);
+          }, REFRESH_AFTER_CUT_MS);
+        } else {
+          setNotice(noticeFor(error));
+        }
+        return false;
+      }
+
+      const onEvent = (event: StreamEvent) => {
+        const now = new Date().toISOString();
+        if (event.type === 'meta') change(id, { updatedAt: now });
+        if (event.type === 'title') {
+          setTitle(event.title);
+          change(id, { title: event.title });
+        }
+        if (event.type === 'done') setAnnouncement(DONE_TEXT[event.status]);
+        dispatch({ type: 'turn_event', event, now });
+      };
+      const end = response.body ? await readTurnEvents(response.body, onEvent) : 'cut';
+      if (turnAbort.current === controller) turnAbort.current = null;
+      const closedHere = controller.signal.aborted;
+      dispatch({
+        type: 'turn_ended',
+        end: end === 'done' ? 'done' : closedHere ? 'stopped' : 'cut',
+      });
+      if (end === 'cut' && !closedHere) {
+        setAnnouncement('The connection was interrupted.');
+        window.setTimeout(() => {
+          if (mounted.current) refresh(id);
+        }, REFRESH_AFTER_CUT_MS);
+      }
+      return true;
+    },
+    [refresh, change],
+  );
+
+  // Load the conversation (not one this screen has just created: it is empty).
+  useEffect(() => {
+    if (conversationId === null || first !== undefined || !UUID.test(conversationId)) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    Promise.all([
+      fetchConversation(conversationId, { signal }),
+      fetchMessages(conversationId, { signal }),
+    ]).then(
+      ([conversation, list]) => {
+        setTitle(conversation.title);
+        upsert(conversation);
+        dispatch({ type: 'loaded', list });
+        setLoad({ status: 'ready' });
+      },
+      (error: unknown) => {
+        if (signal.aborted) return;
+        setLoad(
+          error instanceof ApiError && error.status === 404
+            ? { status: 'missing' }
+            : { status: 'failed', notice: noticeFor(error) },
+        );
+      },
+    );
+    return () => {
+      controller.abort();
+    };
+  }, [conversationId, first, loadAttempt, upsert]);
+
+  // Send the first message of a conversation created by the new-chat screen, once.
+  useEffect(() => {
+    if (conversationId === null || first === undefined || firstSent.current) return;
+    firstSent.current = true;
+    firstMessages.delete(conversationId);
+    const id = conversationId;
+    void runTurn(id, (signal) => sendMessage(id, { content: first, parentId: null }, signal)).then(
+      (sent) => {
+        // A refused first message goes back into the composer, to try again.
+        if (!sent && mounted.current) setDraft((current) => (current === '' ? first : current));
+      },
+    );
+  }, [conversationId, first, runTurn]);
+
+  // Leaving the screen stops the answer being written (and the server saves it as stopped).
+  // The check waits a tick: development's Strict Mode unmounts and remounts once at start.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      window.setTimeout(() => {
+        if (!mounted.current) turnAbort.current?.abort();
+      }, 0);
+    };
+  }, []);
+
+  // The sidebar's copy is the newest: it has renames, and titles that arrived meanwhile.
+  const shownTitle = find(conversationId)?.title ?? title;
+  useEffect(() => {
+    document.title = shownTitle === '' ? 'Chat · NEXUS AI' : `${shownTitle} · NEXUS AI`;
+  }, [shownTitle]);
+
+  // Keep the newest text in view while the reader is at the bottom.
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (scroller && followAnswer.current) scroller.scrollTop = scroller.scrollHeight;
+  }, [thread, state.turn]);
+
+  const startConversation = async (content: string) => {
+    setCreating(true);
+    try {
+      const conversation = await createConversation();
+      upsert(conversation);
+      firstMessages.set(conversation.id, content);
+      router.replace(`/chat?id=${conversation.id}`);
+    } catch (error) {
+      setCreating(false);
+      setNotice(noticeFor(error));
+    }
+  };
+
+  const send = (content: string, parentId: string | null, fromComposer: boolean) => {
+    if (busy || creating) return;
+    setNotice(null);
+    setEditingId(null);
+    followAnswer.current = true;
+    if (conversationId === null) {
+      void startConversation(content);
+      return;
+    }
+    const id = conversationId;
+    if (fromComposer) setDraft('');
+    dispatch({ type: 'turn_requested', question: { content, parentId }, afterId: parentId });
+    void runTurn(id, (signal) => sendMessage(id, { content, parentId }, signal)).then((sent) => {
+      // A refused message goes back into the composer, unless something new was typed.
+      if (!sent && fromComposer) setDraft((current) => (current === '' ? content : current));
+    });
+  };
+
+  const regenerate = (answer: ChatMessage) => {
+    if (busy || conversationId === null || answer.parentId === null) return;
+    const id = conversationId;
+    setNotice(null);
+    followAnswer.current = true;
+    dispatch({ type: 'turn_requested', question: null, afterId: answer.parentId });
+    void runTurn(id, (signal) => regenerateAnswer(id, answer.id, signal));
+  };
+
+  const stop = () => {
+    const id = conversationId;
+    if (id === null || !state.turn || state.turn.stopping) return;
+    dispatch({ type: 'stopping' });
+    // The stream then ends with the answer saved as stopped. If the request fails, closing
+    // the stream stops the answer too.
+    stopAnswer(id).then(
+      (stopped) => {
+        if (!stopped) turnAbort.current?.abort();
+      },
+      () => {
+        turnAbort.current?.abort();
+      },
+    );
+  };
+
+  const selectVersion = (version: ChatMessage) => {
+    if (busy || conversationId === null) return;
+    const leaf = tree.latestLeaf(version.id) ?? version;
+    dispatch({ type: 'branch', leafId: leaf.id });
+    // Remembered for next time; the screen already shows it either way.
+    saveActiveLeaf(conversationId, leaf.id).catch(() => undefined);
+  };
+
+  const rate = (answer: ChatMessage, request: FeedbackRequest | null) => {
+    if (conversationId === null) return;
+    const previous = answer.feedback;
+    dispatch({
+      type: 'feedback',
+      messageId: answer.id,
+      feedback: request ? { rating: request.rating, reason: request.reason ?? null } : null,
+    });
+    const saved = request
+      ? rateAnswer(conversationId, answer.id, request)
+      : clearRating(conversationId, answer.id);
+    saved.catch(() => {
+      dispatch({ type: 'feedback', messageId: answer.id, feedback: previous });
+      setNotice({ text: 'Your rating could not be saved. Try again.' });
+    });
+  };
+
+  // A new message continues the visible thread, after its last answer.
+  const parentForNext = [...thread].reverse().find((message) => message.role === 'assistant');
+  const lastQuestion = [...thread].reverse().find((message) => message.role === 'user');
+  const name =
+    auth.status === 'signed_in' ? (auth.me?.profile.displayName?.split(/\s+/)[0] ?? null) : null;
+
+  let body: ReactNode;
+  // Every view but the conversation has its own visible heading.
+  let heading: string | null = null;
+  if (load.status === 'loading') {
+    body = <Loading />;
+  } else if (load.status === 'missing') {
+    body = <Missing />;
+  } else if (load.status === 'failed') {
+    body = (
+      <Failed
+        notice={load.notice}
+        onRetry={() => {
+          setLoad({ status: 'loading' });
+          setLoadAttempt((attempt) => attempt + 1);
+        }}
+      />
+    );
+  } else if (thread.length === 0 && !state.turn) {
+    body = (
+      <Welcome
+        name={name}
+        onPick={(prompt) => {
+          setDraft(prompt);
+          composerRef.current?.focus();
+        }}
+      />
+    );
+  } else {
+    heading = shownTitle === '' ? 'New chat' : shownTitle;
+    const pending = state.turn?.assistantId === null ? state.turn : null;
+    body = (
+      <ol className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 sm:px-6">
+        {thread.map((message) => (
+          <li key={message.id}>
+            {message.role === 'user' ? (
+              <UserMessage
+                message={message}
+                versions={tree.siblings(message.id)}
+                editing={editingId === message.id}
+                busy={busy}
+                onStartEdit={() => {
+                  setEditingId(message.id);
+                }}
+                onCancelEdit={() => {
+                  setEditingId(null);
+                  composerRef.current?.focus();
+                }}
+                onSubmitEdit={(content) => {
+                  send(content, message.parentId, false);
+                }}
+                onSelectVersion={selectVersion}
+              />
+            ) : (
+              <AssistantMessage
+                message={message}
+                versions={tree.siblings(message.id)}
+                streaming={state.turn?.assistantId === message.id}
+                busy={busy}
+                onRegenerate={() => {
+                  regenerate(message);
+                }}
+                onSelectVersion={selectVersion}
+                onRate={(request) => {
+                  rate(message, request);
+                }}
+              />
+            )}
+          </li>
+        ))}
+        {pending?.question ? (
+          <li className="flex justify-end">
+            <div className="max-w-[85%] rounded-2xl border border-input bg-surface-2 px-4 py-2.5 text-[15px] leading-relaxed break-words whitespace-pre-wrap opacity-80">
+              {pending.question.content}
+            </div>
+          </li>
+        ) : null}
+        {pending ? (
+          <li className="flex gap-3">
+            <BrandMark className="mt-0.5 size-6" />
+            <p className="flex h-7 items-center gap-2 text-sm text-muted-foreground">
+              <span className="thinking-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+              {pending.stopping ? 'Stopping…' : 'Thinking…'}
+            </p>
+          </li>
+        ) : null}
+      </ol>
+    );
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      <div
+        ref={scrollRef}
+        className="min-h-0 flex-1 overflow-y-auto"
+        onScroll={(event) => {
+          const scroller = event.currentTarget;
+          followAnswer.current =
+            scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+        }}
+      >
+        {heading === null ? null : <h1 className="sr-only">{heading}</h1>}
+        {body}
+      </div>
+      <div className="shrink-0 px-3 pb-3 sm:px-6 sm:pb-4">
+        <div className="mx-auto w-full max-w-3xl">
+          {notice ? (
+            <NoticeBar
+              notice={notice}
+              onDismiss={() => {
+                setNotice(null);
+              }}
+            />
+          ) : null}
+          <Composer
+            value={draft}
+            onChange={setDraft}
+            onSend={(content) => {
+              send(content, parentForNext?.id ?? null, true);
+            }}
+            onStop={stop}
+            busy={busy}
+            stopping={state.turn?.stopping ?? false}
+            waiting={creating || load.status !== 'ready'}
+            onEditLast={
+              lastQuestion
+                ? () => {
+                    setEditingId(lastQuestion.id);
+                  }
+                : undefined
+            }
+            textareaRef={composerRef}
+          />
+        </div>
+      </div>
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+    </div>
+  );
+}
+
+function NoticeBar({
+  notice,
+  onDismiss,
+}: {
+  readonly notice: Notice;
+  readonly onDismiss: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="mb-2 flex items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm"
+    >
+      <div className="min-w-0 flex-1">
+        <p>{notice.text}</p>
+        {notice.traceId === undefined ? null : (
+          <p className="mt-0.5 font-mono text-[11px] text-subtle-foreground">
+            Trace ID: <span className="select-all">{notice.traceId}</span>
+          </p>
+        )}
+      </div>
+      <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={onDismiss}>
+        <XIcon aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
+function Loading() {
+  return (
+    <div
+      className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 sm:px-6"
+      aria-busy="true"
+    >
+      <p className="sr-only">Loading the conversation…</p>
+      <div className="ml-auto h-10 w-2/5 animate-pulse rounded-2xl bg-surface-2" />
+      <div className="space-y-2">
+        <div className="h-4 w-11/12 animate-pulse rounded bg-surface-2" />
+        <div className="h-4 w-4/5 animate-pulse rounded bg-surface-2" />
+        <div className="h-4 w-3/5 animate-pulse rounded bg-surface-2" />
+      </div>
+    </div>
+  );
+}
+
+function Missing() {
+  return (
+    <div className="mx-auto flex max-w-md flex-col items-center px-4 pt-[12vh] text-center">
+      <MessageSquareOffIcon className="size-8 text-subtle-foreground" aria-hidden="true" />
+      <h1 className="mt-4 text-lg font-semibold">This conversation isn’t here</h1>
+      <p className="mt-1 text-sm text-muted-foreground">
+        It may have been deleted, or the link is wrong.
+      </p>
+      <Button asChild className="mt-5">
+        <Link href="/chat">Start a new chat</Link>
+      </Button>
+    </div>
+  );
+}
+
+function Failed({ notice, onRetry }: { readonly notice: Notice; readonly onRetry: () => void }) {
+  return (
+    <div className="mx-auto flex max-w-md flex-col items-center px-4 pt-[12vh] text-center">
+      <h1 className="text-lg font-semibold">The conversation didn’t load</h1>
+      <p className="mt-1 text-sm text-muted-foreground">{notice.text}</p>
+      {notice.traceId === undefined ? null : (
+        <p className="mt-1 font-mono text-[11px] text-subtle-foreground">
+          Trace ID: <span className="select-all">{notice.traceId}</span>
+        </p>
+      )}
+      <Button className="mt-5" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
+}

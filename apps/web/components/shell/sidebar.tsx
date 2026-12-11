@@ -1,9 +1,13 @@
 'use client';
 
-import { LayoutDashboardIcon, MessagesSquareIcon, PanelLeftCloseIcon } from 'lucide-react';
+import { LayoutDashboardIcon, PanelLeftCloseIcon, SquarePenIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import type { Ref } from 'react';
+import { Suspense, type Ref } from 'react';
+import {
+  ConversationList,
+  ConversationListFallback,
+} from '@/components/conversations/conversation-list';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -55,6 +59,16 @@ export function SidebarContent({ onCollapse, collapseButtonRef, onNavigate }: Si
         ) : null}
       </div>
 
+      <div className="px-3 pt-1">
+        <Button asChild className="h-9 w-full justify-start gap-2.5 px-2.5 text-[13px]">
+          <Link href="/chat" onClick={onNavigate}>
+            <SquarePenIcon aria-hidden="true" />
+            New chat
+            <kbd className="ml-auto font-mono text-[10px] opacity-70">Ctrl ⇧ O</kbd>
+          </Link>
+        </Button>
+      </div>
+
       <nav aria-label="Main" className="px-3 pt-2">
         <ul className="space-y-0.5">
           {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
@@ -79,20 +93,11 @@ export function SidebarContent({ onCollapse, collapseButtonRef, onNavigate }: Si
         </ul>
       </nav>
 
-      <section aria-labelledby="sidebar-chats-heading" className="mt-6 min-h-0 flex-1 px-3">
-        <h2
-          id="sidebar-chats-heading"
-          className="px-2.5 text-[11px] font-semibold tracking-wider text-subtle-foreground uppercase"
-        >
-          Chats
-        </h2>
-        <div className="mt-2 flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center">
-          <MessagesSquareIcon className="size-5 text-subtle-foreground" aria-hidden="true" />
-          <p className="text-[13px] text-muted-foreground">
-            Your conversations will appear here once chat is available.
-          </p>
-        </div>
-      </section>
+      {/* The list reads the open conversation from the address, which a static page only
+          knows in the browser. */}
+      <Suspense fallback={<ConversationListFallback />}>
+        <ConversationList onNavigate={onNavigate} />
+      </Suspense>
 
       <div className="border-t border-sidebar-border px-4 py-3 text-xs text-subtle-foreground">
         Development preview · free tier

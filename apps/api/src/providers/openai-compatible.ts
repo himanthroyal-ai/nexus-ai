@@ -1,0 +1,298 @@
+import {
+  ChatModelError,
+  type ChatChunk,
+  type ChatModel,
+  type ChatRequest,
+  type FinishReason,
+} from '@nexus/core';
+import { createSseParser } from '@nexus/shared';
+import { z } from 'zod';
+
+/** Settings for a streaming model behind an OpenAI-compatible `/chat/completions` API. */
+export interface OpenAiCompatibleSettings {
+  /** Provider id, as in `model_providers.id`. */
+  readonly provider: string;
+  readonly model: string;
+  /** e.g. `https://api.groq.com/openai/v1`, without a trailing slash. */
+  readonly baseUrl: string;
+  readonly apiKey: string;
+  /** See ChatModelInfo. */
+  readonly contextTokens: number;
+  readonly outputTokens: number;
+  /** Provider-specific body fields, e.g. Groq's `include_reasoning`. They never override ours. */
+  readonly extraBody?: Readonly<Record<string, unknown>>;
+  /** How long to wait for the response headers (and an error body). */
+  readonly connectTimeoutMs?: number;
+  /** How long to wait for each next piece of the stream. */
+  readonly idleTimeoutMs?: number;
+  /** Replaced in tests. */
+  readonly fetch?: typeof fetch;
+}
+
+const DEFAULT_CONNECT_TIMEOUT_MS = 20_000;
+const DEFAULT_IDLE_TIMEOUT_MS = 30_000;
+
+const UsageSchema = z
+  .object({
+    prompt_tokens: z.number().int().nonnegative(),
+    completion_tokens: z.number().int().nonnegative(),
+  })
+  .nullish()
+  // Usage is bookkeeping: a malformed one is dropped instead of failing the answer.
+  .catch(null);
+
+const ChunkSchema = z.object({
+  choices: z
+    .array(
+      z.object({
+        // Only `content` is read, so reasoning text, if a provider sends any, stays hidden.
+        delta: z.object({ content: z.string().nullish() }).nullish(),
+        finish_reason: z.string().nullish(),
+      }),
+    )
+    .nullish(),
+  // Where OpenAI puts usage (with stream_options.include_usage), and where Groq does.
+  usage: UsageSchema,
+  x_groq: z.object({ usage: UsageSchema }).nullish().catch(null),
+});
+
+const ErrorBodySchema = z.object({
+  error: z.object({
+    type: z.string().nullish(),
+    code: z.union([z.string(), z.number()]).nullish(),
+  }),
+});
+
+const FINISH_REASONS: Readonly<Record<string, FinishReason>> = {
+  stop: 'stop',
+  length: 'length',
+  content_filter: 'content_filter',
+};
+
+export function openAiCompatibleModel(settings: OpenAiCompatibleSettings): ChatModel {
+  const doFetch = settings.fetch ?? fetch;
+  const connectTimeoutMs = settings.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
+  const idleTimeoutMs = settings.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+
+  return {
+    info: {
+      provider: settings.provider,
+      model: settings.model,
+      contextTokens: settings.contextTokens,
+      outputTokens: settings.outputTokens,
+    },
+
+    async *stream(request: ChatRequest, signal: AbortSignal): AsyncGenerator<ChatChunk> {
+      if (signal.aborted) throw cancelled();
+
+      // One controller ends the upstream request: the caller's abort, a timer, or the
+      // `finally` below, which also runs when the consumer stops reading early.
+      const upstream = new AbortController();
+      const onCallerAbort = (): void => {
+        upstream.abort();
+      };
+      signal.addEventListener('abort', onCallerAbort, { once: true });
+
+      // A timer runs only while we wait for the provider, never while the consumer is busy.
+      let timedOut = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const startTimer = (ms: number): void => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          upstream.abort();
+        }, ms);
+      };
+      const stopTimer = (): void => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = undefined;
+      };
+      const failure = (error: unknown): ChatModelError => {
+        if (signal.aborted) return cancelled(error);
+        if (timedOut) return new ChatModelError('timeout', 'The provider did not answer in time');
+        if (error instanceof ChatModelError) return error;
+        return new ChatModelError('unavailable', 'The connection to the provider failed', {
+          cause: error,
+        });
+      };
+
+      try {
+        let response: Response;
+        startTimer(connectTimeoutMs);
+        try {
+          response = await doFetch(`${settings.baseUrl}/chat/completions`, {
+            method: 'POST',
+            headers: {
+              authorization: `Bearer ${settings.apiKey}`,
+              'content-type': 'application/json',
+              accept: 'text/event-stream',
+            },
+            body: JSON.stringify(requestBody(settings, request)),
+            signal: upstream.signal,
+          });
+          if (!response.ok) throw await statusError(response);
+        } catch (error) {
+          throw failure(error);
+        } finally {
+          stopTimer();
+        }
+        if (!response.body) throw new ChatModelError('bad_response', 'The response had no body');
+
+        const payloads: string[] = [];
+        const parser = createSseParser((message) => {
+          payloads.push(message.data);
+        });
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        // Fetch errors the body when its request is aborted; this also ends a read on a body
+        // that ignores the abort, so a stop or a timeout can never leave the stream hanging.
+        upstream.signal.addEventListener(
+          'abort',
+          () => {
+            void reader.cancel().catch(() => undefined);
+          },
+          { once: true },
+        );
+        let finished = false;
+        let sawDone = false;
+
+        while (!sawDone) {
+          let read: ReadableStreamReadResult<string>;
+          startTimer(idleTimeoutMs);
+          try {
+            read = await reader.read();
+          } catch (error) {
+            throw failure(error);
+          } finally {
+            stopTimer();
+          }
+          if (read.done) break;
+          parser.push(read.value);
+
+          // Everything from one network read leaves as one text chunk (ADR-015).
+          let text = '';
+          const others: ChatChunk[] = [];
+          for (const data of payloads.splice(0)) {
+            if (data === '[DONE]') {
+              sawDone = true;
+              break;
+            }
+            for (const chunk of decodeChunk(data)) {
+              if (chunk.type === 'text') {
+                text += chunk.text;
+              } else {
+                if (chunk.type === 'finish') finished = true;
+                others.push(chunk);
+              }
+            }
+          }
+          if (text !== '') yield { type: 'text', text };
+          yield* others;
+        }
+
+        // A provider that leaves out `[DONE]` has still finished once it sent a finish reason.
+        // A read can also end because of a stop or a timeout (see the abort listener above).
+        if (!sawDone && !finished) {
+          throw failure(
+            new ChatModelError('unavailable', 'The stream ended before the answer did'),
+          );
+        }
+      } finally {
+        stopTimer();
+        signal.removeEventListener('abort', onCallerAbort);
+        upstream.abort();
+      }
+    },
+  };
+}
+
+function requestBody(settings: OpenAiCompatibleSettings, request: ChatRequest) {
+  return {
+    ...settings.extraBody,
+    model: settings.model,
+    // Only role and content: Groq rejects `name`, and nothing else is needed.
+    messages: request.messages.map(({ role, content }) => ({ role, content })),
+    stream: true,
+    stream_options: { include_usage: true },
+    max_completion_tokens: request.maxOutputTokens,
+    ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
+  };
+}
+
+/** Decodes one `data:` payload of the stream into chunks: text first, then the rest. */
+function decodeChunk(data: string): ChatChunk[] {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(data);
+  } catch (error) {
+    throw new ChatModelError('bad_response', 'The provider sent a chunk that is not JSON', {
+      cause: error,
+    });
+  }
+  const streamError = ErrorBodySchema.safeParse(payload);
+  if (streamError.success) {
+    throw new ChatModelError('unavailable', 'The provider reported an error mid-stream', {
+      providerCode: providerCode(streamError.data),
+    });
+  }
+  const parsed = ChunkSchema.safeParse(payload);
+  if (!parsed.success) {
+    throw new ChatModelError('bad_response', 'The provider sent a chunk of an unknown shape', {
+      cause: parsed.error,
+    });
+  }
+
+  const chunks: ChatChunk[] = [];
+  for (const choice of parsed.data.choices ?? []) {
+    if (choice.delta?.content) chunks.push({ type: 'text', text: choice.delta.content });
+    if (choice.finish_reason) {
+      chunks.push({ type: 'finish', reason: FINISH_REASONS[choice.finish_reason] ?? 'other' });
+    }
+  }
+  const usage = parsed.data.usage ?? parsed.data.x_groq?.usage;
+  if (usage) {
+    chunks.push({
+      type: 'usage',
+      inputTokens: usage.prompt_tokens,
+      outputTokens: usage.completion_tokens,
+    });
+  }
+  return chunks;
+}
+
+function cancelled(cause?: unknown): ChatModelError {
+  return new ChatModelError('cancelled', 'The request was cancelled', { cause });
+}
+
+function providerCode(body: z.infer<typeof ErrorBodySchema>): string | undefined {
+  const value = body.error.code ?? body.error.type;
+  return value === null || value === undefined ? undefined : String(value);
+}
+
+/** The provider's own error code, when its error body is readable JSON. */
+async function errorBodyCode(response: Response): Promise<string | undefined> {
+  try {
+    const parsed = ErrorBodySchema.safeParse(JSON.parse(await response.text()));
+    return parsed.success ? providerCode(parsed.data) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function statusError(response: Response): Promise<ChatModelError> {
+  const { status } = response;
+  const options = { status, providerCode: await errorBodyCode(response) };
+  if (status === 429) {
+    const seconds = Number(response.headers.get('retry-after'));
+    return new ChatModelError('rate_limited', 'The provider is rate-limiting us', {
+      ...options,
+      retryAfterMs: Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds * 1000) : undefined,
+    });
+  }
+  if (status === 401 || status === 403) {
+    return new ChatModelError('unauthorized', 'The provider refused our API key', options);
+  }
+  // 413 includes Groq's "request too large for your tokens-per-minute limit": waiting won't help.
+  if (status === 400 || status === 404 || status === 413 || status === 422) {
+    return new ChatModelError('invalid_request', 'The provider refused the request', options);
+  }
+  return new ChatModelError('unavailable', `The provider answered ${String(status)}`, options);
+}

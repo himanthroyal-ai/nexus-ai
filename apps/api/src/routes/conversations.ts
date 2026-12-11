@@ -3,7 +3,9 @@ import { AppError } from '@nexus/core';
 import {
   ConversationPageSchema,
   ConversationSchema,
+  ConversationSearchSchema,
   CreateConversationSchema,
+  SEARCH_QUERY_MAX_CHARS,
   UpdateConversationSchema,
   type Conversation,
   type UpdateConversation,
@@ -15,6 +17,7 @@ import { userDb } from '../db/user-db';
 import { validationHook } from '../errors';
 import { requireUser, type AuthOptions } from '../middleware/auth';
 import type { AuthedEnv } from '../types';
+import { registerMessageRoutes } from './messages';
 import { BEARER, NOT_FOUND, SIGNED_IN_ERRORS } from './responses';
 
 const COLUMNS =
@@ -32,8 +35,15 @@ type ConversationRow = Pick<
   | 'updated_at'
 >;
 
+/**
+ * A row of search_conversations. The generated types can't express which columns of a
+ * function's result may be null, so they are spelled out here.
+ */
+type SearchRow = ConversationRow & { snippet: string | null };
+
 const NOT_FOUND_MESSAGE = 'Conversation not found.';
 const PROJECT_NOT_FOUND = 'The project does not exist.';
+const LEAF_NOT_FOUND = 'That message is not in this conversation.';
 
 function toConversation(row: ConversationRow): Conversation {
   return {
@@ -55,9 +65,18 @@ function toUpdate(patch: UpdateConversation): TablesUpdate<'conversations'> {
     pinned: patch.pinned,
     project_id: patch.projectId,
     model_preference: patch.modelPreference,
+    active_leaf_id: patch.activeLeafId,
     archived_at:
       patch.archived === undefined ? undefined : patch.archived ? new Date().toISOString() : null,
   };
+}
+
+/** What a foreign-key failure of an update means, given what it changed. */
+function missingReference(patch: UpdateConversation): string {
+  if (patch.activeLeafId === undefined) return PROJECT_NOT_FOUND;
+  return patch.projectId === undefined
+    ? LEAF_NOT_FOUND
+    : 'The project does not exist, or that message is not in this conversation.';
 }
 
 // ── Keyset pagination ───────────────────────────────────────────────────────────────────────
@@ -120,6 +139,30 @@ export const listConversationsRoute = createRoute({
   },
 });
 
+export const searchConversationsRoute = createRoute({
+  method: 'get',
+  path: '/search',
+  tags: ['Conversations'],
+  summary: 'Search conversations',
+  description:
+    "Finds the caller's conversations whose title contains the text, or whose messages contain " +
+    'its words (quotes, OR and -word work as in web search). Archived conversations are left out.',
+  security: BEARER,
+  request: {
+    query: z.object({
+      q: z.string().trim().min(1, 'Type something to search for.').max(SEARCH_QUERY_MAX_CHARS),
+      limit: z.coerce.number().int().min(1).max(50).default(20),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'The matches, best first.',
+      content: { 'application/json': { schema: ConversationSearchSchema } },
+    },
+    ...SIGNED_IN_ERRORS,
+  },
+});
+
 export const createConversationRoute = createRoute({
   method: 'post',
   path: '/',
@@ -153,7 +196,7 @@ export const updateConversationRoute = createRoute({
   method: 'patch',
   path: '/{id}',
   tags: ['Conversations'],
-  summary: 'Rename, pin, archive or move a conversation',
+  summary: 'Rename, pin, archive or move a conversation, or switch its branch',
   security: BEARER,
   request: {
     params: IdParams,
@@ -184,6 +227,7 @@ export const deleteConversationRoute = createRoute({
 export function conversationRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
   const app = new OpenAPIHono<AuthedEnv>({ defaultHook: validationHook });
   app.use('*', requireUser(auth));
+  registerMessageRoutes(app);
 
   app.openapi(listConversationsRoute, async (c) => {
     const { user } = c.var;
@@ -209,6 +253,24 @@ export function conversationRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEn
       {
         items: page.map(toConversation),
         nextCursor: data.length > limit && last ? encodeCursor(last) : null,
+      },
+      200,
+    );
+  });
+
+  // Registered before GET /{id}, which would otherwise take "search" for an id.
+  app.openapi(searchConversationsRoute, async (c) => {
+    const { user } = c.var;
+    const { q, limit } = c.req.valid('query');
+    const { data, error, status } = await userDb(c.env, user.accessToken).rpc(
+      'search_conversations',
+      { p_query: q, p_limit: limit },
+    );
+    if (error) throw dbFailure(error, status);
+    const rows = data as SearchRow[];
+    return c.json(
+      {
+        items: rows.map((row) => ({ conversation: toConversation(row), snippet: row.snippet })),
       },
       200,
     );
@@ -247,13 +309,16 @@ export function conversationRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEn
   app.openapi(updateConversationRoute, async (c) => {
     const { user } = c.var;
     const { id } = c.req.valid('param');
+    const patch = c.req.valid('json');
     const { data, error, status } = await userDb(c.env, user.accessToken)
       .from('conversations')
-      .update(toUpdate(c.req.valid('json')))
+      .update(toUpdate(patch))
       .eq('id', id)
       .select(COLUMNS)
       .maybeSingle();
-    if (error) throw dbFailure(error, status, { notFound: PROJECT_NOT_FOUND });
+    // A project or message that is not the caller's, or not in this conversation, fails a
+    // composite foreign key: "not found".
+    if (error) throw dbFailure(error, status, { notFound: missingReference(patch) });
     if (!data) throw new AppError('not_found', NOT_FOUND_MESSAGE);
     return c.json(toConversation(data), 200);
   });

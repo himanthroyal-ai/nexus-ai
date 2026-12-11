@@ -28,3 +28,14 @@ export const NOT_FOUND = {
 export const FORBIDDEN = {
   403: { description: 'The request was refused.', content: errorContent },
 } as const;
+
+/** Why a turn may not start. */
+export const TURN_REFUSALS = {
+  403: { description: 'The account has not finished onboarding.', content: errorContent },
+  409: {
+    description: 'An answer is still being written in this conversation.',
+    content: errorContent,
+  },
+  413: { description: 'The message is too long for the model.', content: errorContent },
+  429: { description: 'Today’s free messages are used up.', content: errorContent },
+} as const;

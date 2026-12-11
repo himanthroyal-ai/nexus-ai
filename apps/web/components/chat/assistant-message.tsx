@@ -1,0 +1,166 @@
+'use client';
+
+import type { FeedbackRequest } from '@nexus/shared';
+import { CircleAlertIcon, RefreshCwIcon } from 'lucide-react';
+import { BrandMark } from '@/components/shell/brand';
+import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { formatDuration, modelLabel, savedErrorText } from '@/lib/chat/labels';
+import type { ChatMessage } from '@/lib/chat/state';
+import { BranchNav } from './branch-nav';
+import { CopyButton } from './copy-button';
+import { FeedbackButtons } from './feedback-buttons';
+import { Markdown } from './markdown';
+
+interface AssistantMessageProps {
+  readonly message: ChatMessage;
+  /** This answer and the other answers to the same question. */
+  readonly versions: readonly ChatMessage[];
+  /** This answer is being written now. */
+  readonly streaming: boolean;
+  /** Some answer is being written: new turns and switching wait. */
+  readonly busy: boolean;
+  readonly onRegenerate: () => void;
+  readonly onSelectVersion: (version: ChatMessage) => void;
+  readonly onRate: (request: FeedbackRequest | null) => void;
+}
+
+/** An answer: unboxed Markdown, what became of it, and its trust strip. */
+export function AssistantMessage({
+  message,
+  versions,
+  streaming,
+  busy,
+  onRegenerate,
+  onSelectVersion,
+  onRate,
+}: AssistantMessageProps) {
+  const empty = message.content === '';
+  const failed = message.status === 'error';
+  const index = versions.findIndex((version) => version.id === message.id);
+  return (
+    <div className="flex gap-3">
+      <BrandMark className="mt-0.5 size-6" />
+      <div className="min-w-0 flex-1">
+        <h2 className="sr-only">NEXUS said:</h2>
+        {streaming && empty ? <Thinking /> : null}
+        {empty ? null : <Markdown text={message.content} streaming={streaming} />}
+
+        {streaming ? null : (
+          <>
+            <Outcome message={message} busy={busy} onRetry={onRegenerate} />
+            <div className="mt-1.5 flex flex-wrap items-center gap-0.5 text-xs text-subtle-foreground">
+              {empty ? null : <CopyButton text={message.content} label="Copy answer" />}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Write a new answer"
+                    disabled={busy}
+                    onClick={onRegenerate}
+                  >
+                    <RefreshCwIcon aria-hidden="true" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Write a new answer</TooltipContent>
+              </Tooltip>
+              <BranchNav
+                index={index}
+                count={versions.length}
+                noun="answer"
+                disabled={busy}
+                onSelect={(next) => {
+                  const version = versions[next];
+                  if (version) onSelectVersion(version);
+                }}
+              />
+              {failed || empty ? null : (
+                <FeedbackButtons feedback={message.feedback} onRate={onRate} />
+              )}
+              <TrustFacts message={message} />
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Only facts measured for this answer: the model that wrote it and how long it took. */
+function TrustFacts({ message }: { readonly message: ChatMessage }) {
+  const model = modelLabel(message.model, message.provider);
+  if (model === null && message.latencyMs === null) return null;
+  return (
+    <span className="ml-1.5 flex items-center gap-1.5">
+      {model === null ? null : <span>{model}</span>}
+      {message.latencyMs === null ? null : (
+        <>
+          {model === null ? null : <span aria-hidden="true">·</span>}
+          <span>
+            <span className="sr-only">took </span>
+            {formatDuration(message.latencyMs)}
+          </span>
+        </>
+      )}
+    </span>
+  );
+}
+
+/** What became of an answer that didn't simply complete. */
+function Outcome({
+  message,
+  busy,
+  onRetry,
+}: {
+  readonly message: ChatMessage;
+  readonly busy: boolean;
+  readonly onRetry: () => void;
+}) {
+  let text: string | null = null;
+  let traceId: string | undefined;
+  let alert = false;
+  if (message.status === 'error') {
+    text = message.error?.message ?? savedErrorText(message.errorCode);
+    traceId = message.error?.traceId;
+    alert = true;
+  } else if (message.interrupted) {
+    text = 'The connection was interrupted, so this answer may be incomplete.';
+    alert = true;
+  } else if (message.status === 'cancelled') {
+    text = 'Stopped.';
+  } else if (message.status === 'complete' && message.content === '') {
+    text = 'The model sent back an empty answer.';
+    alert = true;
+  }
+  if (text === null) return null;
+
+  if (!alert) return <p className="mt-1 text-xs text-subtle-foreground italic">{text}</p>;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
+      <CircleAlertIcon className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+      <p className="min-w-0 flex-1">{text}</p>
+      <Button variant="outline" size="sm" disabled={busy} onClick={onRetry}>
+        Retry
+      </Button>
+      {traceId === undefined ? null : (
+        <p className="w-full font-mono text-[11px] text-subtle-foreground">
+          Trace ID: <span className="select-all">{traceId}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Thinking() {
+  return (
+    <p className="flex h-7 items-center gap-2 text-sm text-muted-foreground">
+      <span className="thinking-dots" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </span>
+      Thinking…
+    </p>
+  );
+}

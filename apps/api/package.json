@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/ensure-assets-dir.mjs && wrangler dev --port 8787 --var ENVIRONMENT:development --var DEV_WEB_ORIGIN:http://localhost:3100",
-    "preview": "wrangler dev --port 8787 --var ENVIRONMENT:test",
+    "preview": "wrangler dev --port 8787 --var ENVIRONMENT:test --var CHAT_MODEL:scripted",
+    "preview:live": "wrangler dev --port 8788 --var ENVIRONMENT:test",
     "build": "node scripts/ensure-assets-dir.mjs && wrangler deploy --dry-run --outdir dist",
     "types": "node scripts/ensure-assets-dir.mjs && wrangler types --strict-vars false --env-file .dev.vars.example",
     "types:check": "node scripts/ensure-assets-dir.mjs && wrangler types --strict-vars false --env-file .dev.vars.example --check",

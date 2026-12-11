@@ -75,6 +75,12 @@ export const ChecksEventSchema = z.object({
   checks: z.array(CheckSchema),
 });
 
+/** The conversation got its automatic title (first answers only). */
+export const TitleEventSchema = z.object({
+  type: z.literal('title'),
+  title: z.string().min(1).max(200),
+});
+
 export const UsageEventSchema = z.object({
   type: z.literal('usage'),
   inputTokens: z.number().int().nonnegative(),
@@ -101,6 +107,7 @@ export const StreamEventSchema = z.discriminatedUnion('type', [
   ContinueEventSchema,
   CitationsEventSchema,
   ChecksEventSchema,
+  TitleEventSchema,
   UsageEventSchema,
   ErrorEventSchema,
   DoneEventSchema,

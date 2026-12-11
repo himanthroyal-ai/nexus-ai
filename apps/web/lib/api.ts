@@ -39,7 +39,7 @@ export interface RequestOptions {
 }
 
 export interface SendOptions extends RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Sent as JSON. */
   body?: unknown;
 }
@@ -107,19 +107,15 @@ async function currentAccessToken(): Promise<string> {
 }
 
 /**
- * Calls an endpoint as the signed-in user. When the API refuses the token (for example
- * because this device's clock is off), the session is refreshed once and the call repeated;
- * a 401 means nothing ran on the server, so repeating is safe. If the token is still refused,
- * this device signs out, which sends the user back to the sign-in page.
+ * Runs `call` with the signed-in user's access token. When the API refuses the token (for
+ * example because this device's clock is off), the session is refreshed once and the call
+ * repeated; a 401 means nothing ran on the server, so repeating is safe. If the token is still
+ * refused, this device signs out, which sends the user back to the sign-in page.
  */
-export async function apiRequest<T>(
-  path: string,
-  schema: z.ZodType<T>,
-  options: SendOptions = {},
-): Promise<T> {
+async function asUser<T>(call: (accessToken: string) => Promise<T>): Promise<T> {
   const accessToken = await currentAccessToken();
   try {
-    return await send(path, schema, options, accessToken);
+    return await call(accessToken);
   } catch (error) {
     if (!isUnauthorized(error)) throw error;
   }
@@ -129,7 +125,7 @@ export async function apiRequest<T>(
   if (error && isAuthRetryableFetchError(error)) throw error;
   if (data.session) {
     try {
-      return await send(path, schema, options, data.session.access_token);
+      return await call(data.session.access_token);
     } catch (retryError) {
       if (!isUnauthorized(retryError)) throw retryError;
     }
@@ -139,6 +135,58 @@ export async function apiRequest<T>(
     .signOut({ scope: 'local' })
     .catch(() => undefined);
   throw new ApiError(401, null, 'Your session has ended. Sign in again.');
+}
+
+/** Calls an endpoint as the signed-in user and validates the JSON reply against `schema`. */
+export function apiRequest<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  options: SendOptions = {},
+): Promise<T> {
+  return asUser((accessToken) => send(path, schema, options, accessToken));
+}
+
+/** How long a streamed answer may take to start: the turn is saved before the stream opens. */
+const STREAM_CONNECT_TIMEOUT_MS = 30_000;
+
+/**
+ * POSTs, as the signed-in user, to an endpoint that answers with server-sent events, and
+ * returns the response once its headers arrive. A refusal is thrown as an ApiError carrying the
+ * server's error envelope. Only connecting is timed: the stream itself can run for minutes.
+ */
+export function apiEventStream(
+  path: string,
+  options: { body?: unknown; signal?: AbortSignal } = {},
+): Promise<Response> {
+  return asUser(async (accessToken) => {
+    const connect = new AbortController();
+    const timer = setTimeout(() => {
+      connect.abort(new DOMException('The server took too long to answer.', 'TimeoutError'));
+    }, STREAM_CONNECT_TIMEOUT_MS);
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, connect.signal])
+      : connect.signal;
+    try {
+      const response = await fetch(`${API_ORIGIN}${path}`, {
+        method: 'POST',
+        headers: {
+          accept: 'text/event-stream',
+          authorization: `Bearer ${accessToken}`,
+          ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+        signal,
+      });
+      if (!response.ok) {
+        const payload: unknown = await response.json().catch(() => null);
+        const envelope = ErrorEnvelopeSchema.safeParse(payload);
+        throw new ApiError(response.status, envelope.success ? envelope.data.error : null);
+      }
+      return response;
+    } finally {
+      clearTimeout(timer);
+    }
+  });
 }
 
 export function fetchHealth(options?: RequestOptions): Promise<HealthResponse> {

@@ -1,0 +1,393 @@
+import { describe, expect, it } from 'vitest';
+import type { ChatMessage } from '../src/chat-model';
+import {
+  buildContext,
+  chatSystemPrompt,
+  cleanTitle,
+  clip,
+  estimateMessageTokens,
+  estimateTokens,
+  graphemes,
+  INSTRUCTIONS_MAX_TOKENS,
+  MESSAGE_TOO_LONG,
+  messageFits,
+  messageTree,
+  planSummary,
+  promptBudget,
+  REQUEST_OVERHEAD_TOKENS,
+  summaryRequest,
+  titleRequest,
+  visibleThread,
+  type ThreadMessage,
+  type TreeNode,
+} from '../src/conversation';
+import { AppError } from '../src/errors';
+
+const LIMITS = { contextTokens: 8_000, outputTokens: 2_048 };
+const BUDGET = promptBudget(LIMITS);
+
+/** About `tokens` tokens of plain English: one short word is one token. */
+const words = (tokens: number, word = 'word'): string => Array(tokens).fill(word).join(' ');
+
+describe('estimateTokens', () => {
+  it.each([
+    ['', 0],
+    ['The quick brown fox jumps over the lazy dog.', 10],
+    ['internationalization', 4],
+    ['const x = 1;\n', 6],
+    ['1234567', 3],
+    ['你好世界', 4],
+    ['Привет мир', 3],
+    ['नमस्ते दुनिया', 8],
+    ['👍👍', 4],
+    ['## Heading\n\n**bold**', 7],
+  ])('estimates %o as %i tokens', (text, expected) => {
+    expect(estimateTokens(text)).toBe(expected);
+  });
+
+  it('charges dense scripts more per character than English', () => {
+    const english = 'hello world hello world';
+    const telugu = 'నమస్కారం ప్రపంచం';
+    expect(estimateTokens(telugu) / telugu.length).toBeGreaterThan(
+      estimateTokens(english) / english.length,
+    );
+  });
+
+  it('adds a fixed overhead per message', () => {
+    expect(estimateMessageTokens({ content: 'hello' })).toBe(estimateTokens('hello') + 4);
+  });
+});
+
+describe('graphemes and clip', () => {
+  it('never splits an emoji or a syllable', () => {
+    expect(graphemes('a👨‍👩‍👧नि')).toEqual(['a', '👨‍👩‍👧', 'नि']);
+  });
+
+  it('keeps text that fits', () => {
+    expect(clip('short text', 10, 'start')).toBe('short text');
+  });
+
+  it('cuts to the limit, keeping the start or the end, and marks the cut', () => {
+    const text = words(50, 'alpha') + ' ' + words(50, 'omega');
+    const start = clip(text, 20, 'start');
+    const end = clip(text, 20, 'end');
+    expect(start.startsWith('alpha')).toBe(true);
+    expect(start.endsWith('…')).toBe(true);
+    expect(end.startsWith('…')).toBe(true);
+    expect(end.endsWith('omega')).toBe(true);
+    expect(estimateTokens(start)).toBeLessThanOrEqual(20);
+    expect(estimateTokens(end)).toBeLessThanOrEqual(20);
+  });
+
+  it('returns nothing when nothing fits', () => {
+    expect(clip('some text', 0, 'start')).toBe('');
+    expect(clip('', 10, 'end')).toBe('');
+  });
+});
+
+describe('buildContext', () => {
+  const history = (turns: number, size = 10): ChatMessage[] =>
+    Array.from({ length: turns }, (_, i): ChatMessage[] => [
+      { role: 'user', content: `Question ${String(i + 1)} ${words(size)}` },
+      { role: 'assistant', content: `Answer ${String(i + 1)} ${words(size)}` },
+    ]).flat();
+
+  it('budgets the context less the answer reserve, a 5% margin and request overhead', () => {
+    expect(BUDGET).toBe(7_600 - 2_048 - REQUEST_OVERHEAD_TOKENS);
+  });
+
+  it('sends the system prompt, the whole history that fits, then the message', () => {
+    const context = buildContext({
+      limits: LIMITS,
+      system: 'You are helpful.',
+      history: history(2),
+      message: 'Third question',
+    });
+    expect(context.messages.map((m) => m.role)).toEqual([
+      'system',
+      'user',
+      'assistant',
+      'user',
+      'assistant',
+      'user',
+    ]);
+    expect(context.messages[0]?.content).toBe('You are helpful.');
+    expect(context.messages.at(-1)).toEqual({ role: 'user', content: 'Third question' });
+    expect(context.omitted).toBe(0);
+    expect(context.promptTokens).toBeLessThan(BUDGET);
+  });
+
+  it('adds the user’s instructions to the system message, cut to 1,000 tokens', () => {
+    const context = buildContext({
+      limits: LIMITS,
+      system: 'Rules.',
+      instructions: words(3_000, 'pirate'),
+      history: [],
+      message: 'Hi',
+    });
+    const system = context.messages[0]?.content ?? '';
+    expect(system.startsWith("Rules.\n\n## The user's instructions\n\npirate")).toBe(true);
+    expect(system.endsWith('…')).toBe(true);
+    expect(estimateTokens(system)).toBeLessThanOrEqual(INSTRUCTIONS_MAX_TOKENS + 20);
+  });
+
+  it('adds the summary, keeping its latest part within 10% of the budget', () => {
+    const context = buildContext({
+      limits: LIMITS,
+      system: 'Rules.',
+      summary: `${words(2_000, 'early')} ${words(100, 'latest')}`,
+      history: [],
+      message: 'Hi',
+    });
+    const system = context.messages[0]?.content ?? '';
+    expect(system).toContain('## Summary of the conversation so far\n\n…');
+    expect(system.endsWith('latest')).toBe(true);
+    expect(estimateTokens(system)).toBeLessThanOrEqual(Math.floor(BUDGET * 0.1) + 10);
+  });
+
+  it('keeps the newest history and leaves the oldest out when it does not fit', () => {
+    const context = buildContext({
+      limits: LIMITS,
+      system: 'Rules.',
+      history: history(40, 100),
+      message: 'Latest question',
+    });
+    expect(context.omitted).toBeGreaterThan(0);
+    expect(context.messages[1]?.role).toBe('user');
+    expect(context.messages.at(-2)?.content).toContain('Answer 40');
+    expect(context.promptTokens).toBeLessThanOrEqual(BUDGET + REQUEST_OVERHEAD_TOKENS);
+    expect(context.messages.length - 2 + context.omitted).toBe(80);
+  });
+
+  it('never starts the history with an answer whose question was left out', () => {
+    // A short answer after a huge question: the answer fits, its question does not.
+    const context = buildContext({
+      limits: LIMITS,
+      system: 'Rules.',
+      history: [
+        { role: 'user', content: words(5_500) },
+        { role: 'assistant', content: 'Short answer' },
+      ],
+      message: 'Next',
+    });
+    expect(context.messages.map((m) => m.role)).toEqual(['system', 'user']);
+    expect(context.omitted).toBe(2);
+  });
+
+  it('refuses a message that cannot fit on its own', () => {
+    let thrown: unknown;
+    try {
+      buildContext({ limits: LIMITS, system: 'Rules.', history: [], message: words(6_000) });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(AppError);
+    expect(thrown).toMatchObject({ code: 'payload_too_large', message: MESSAGE_TOO_LONG });
+  });
+});
+
+describe('messageFits', () => {
+  const system = chatSystemPrompt({ now: new Date('2026-12-11T00:00:00Z') });
+
+  it('accepts a message that fits beside the longest instructions, and refuses one that cannot', () => {
+    expect(messageFits(LIMITS, system, 'Hello')).toBe(true);
+    expect(messageFits(LIMITS, system, words(5_000))).toBe(false);
+  });
+
+  it('agrees with buildContext: the largest accepted message still fits', () => {
+    let low = 1;
+    let high = 10_000;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (messageFits(LIMITS, system, words(middle))) low = middle;
+      else high = middle - 1;
+    }
+    expect(low).toBeGreaterThan(3_000);
+    const build = (size: number) =>
+      buildContext({
+        limits: LIMITS,
+        system,
+        instructions: words(5_000, 'rule'),
+        history: [],
+        message: words(size),
+      });
+    expect(() => build(low)).not.toThrow();
+  });
+});
+
+describe('planSummary', () => {
+  const thread = (turns: number, size: number): ThreadMessage[] =>
+    Array.from({ length: turns }, (_, i): ThreadMessage[] => [
+      { id: `u${String(i + 1)}`, role: 'user', content: words(size) },
+      { id: `a${String(i + 1)}`, role: 'assistant', content: words(size) },
+    ]).flat();
+
+  it('does nothing while the history takes at most half the budget', () => {
+    expect(planSummary(thread(4, 100), BUDGET)).toBeUndefined();
+  });
+
+  it('folds the oldest turns until the rest takes at most a quarter, ending after an answer', () => {
+    const history = thread(20, 100);
+    const plan = planSummary(history, BUDGET);
+    expect(plan).toBeDefined();
+    const fold = plan?.fold ?? [];
+    expect(fold[0]?.id).toBe('u1');
+    expect(fold.at(-1)?.role).toBe('assistant');
+    expect(plan?.throughId).toBe(fold.at(-1)?.id);
+    const rest = history.slice(fold.length);
+    expect(rest.reduce((n, m) => n + estimateMessageTokens(m), 0)).toBeLessThanOrEqual(BUDGET / 4);
+  });
+
+  it('always keeps the last two turns word for word', () => {
+    const plan = planSummary(thread(3, 1_000), BUDGET);
+    expect(plan?.fold.map((m) => m.id)).toEqual(['u1', 'a1']);
+  });
+
+  it('does nothing when only the last two turns are long', () => {
+    expect(planSummary(thread(2, 2_000), BUDGET)).toBeUndefined();
+  });
+});
+
+describe('messageTree', () => {
+  // u1 ─ a1 ┬ u2 ┬ a2           u1b ─ a1b   (u1b: the first message, edited)
+  //         │    └ a2b (regenerated)
+  //         └ u2b ─ a3 (edited)
+  const at = (minute: number) => `2026-12-11T10:${String(minute).padStart(2, '0')}:00.000Z`;
+  const nodes: TreeNode[] = [
+    { id: 'a2b', parentId: 'u2', createdAt: at(6) },
+    { id: 'u1', parentId: null, createdAt: at(1) },
+    { id: 'a3', parentId: 'u2b', createdAt: at(7) },
+    { id: 'a1', parentId: 'u1', createdAt: at(2) },
+    { id: 'u2', parentId: 'a1', createdAt: at(3) },
+    { id: 'u1b', parentId: null, createdAt: at(8) },
+    { id: 'a2', parentId: 'u2', createdAt: at(4) },
+    { id: 'u2b', parentId: 'a1', createdAt: at(5) },
+    { id: 'a1b', parentId: 'u1b', createdAt: at(9) },
+  ];
+  const tree = messageTree(nodes);
+  const ids = (list: readonly TreeNode[]) => list.map((node) => node.id);
+
+  it('walks from the root down to a message', () => {
+    expect(ids(tree.path('a2'))).toEqual(['u1', 'a1', 'u2', 'a2']);
+    expect(tree.path('unknown')).toEqual([]);
+  });
+
+  it('lists siblings oldest first, whatever the input order', () => {
+    expect(ids(tree.siblings('a2'))).toEqual(['a2', 'a2b']);
+    expect(ids(tree.siblings('u2b'))).toEqual(['u2', 'u2b']);
+    expect(ids(tree.siblings('u1'))).toEqual(['u1', 'u1b']);
+    expect(tree.siblings('unknown')).toEqual([]);
+  });
+
+  it('finds the newest leaf under a message by following the newest child', () => {
+    expect(tree.latestLeaf('u2')?.id).toBe('a2b');
+    expect(tree.latestLeaf('a1')?.id).toBe('a3');
+    expect(tree.latestLeaf('a3')?.id).toBe('a3');
+    expect(tree.latestLeaf('unknown')).toBeUndefined();
+  });
+
+  it('shows the active branch, or the newest one when there is no valid active leaf', () => {
+    expect(ids(visibleThread(tree, 'a2'))).toEqual(['u1', 'a1', 'u2', 'a2']);
+    expect(ids(visibleThread(tree, null))).toEqual(['u1b', 'a1b']);
+    expect(ids(visibleThread(tree, 'deleted'))).toEqual(['u1b', 'a1b']);
+    expect(visibleThread(messageTree([]), null)).toEqual([]);
+  });
+
+  it('switches branch: a sibling’s newest leaf becomes the new active leaf', () => {
+    const [, edited] = tree.siblings('u2');
+    const leaf = edited ? tree.latestLeaf(edited.id) : undefined;
+    expect(ids(visibleThread(tree, leaf?.id ?? null))).toEqual(['u1', 'a1', 'u2b', 'a3']);
+  });
+
+  it('treats a message whose parent is missing as a root', () => {
+    const partial = messageTree([
+      { id: 'x', parentId: 'gone', createdAt: at(1) },
+      { id: 'y', parentId: 'x', createdAt: at(2) },
+    ]);
+    expect(ids(partial.children(null))).toEqual(['x']);
+    expect(ids(partial.siblings('x'))).toEqual(['x']);
+    expect(ids(partial.path('y'))).toEqual(['x', 'y']);
+  });
+
+  it('stops on a damaged tree instead of looping forever', () => {
+    const loop = messageTree([
+      { id: 'p', parentId: 'q', createdAt: at(1) },
+      { id: 'q', parentId: 'p', createdAt: at(2) },
+    ]);
+    expect(loop.path('p').length).toBeLessThanOrEqual(3);
+    expect(loop.latestLeaf('p')).toBeDefined();
+  });
+});
+
+describe('prompts', () => {
+  const now = new Date('2026-12-11T15:43:00Z');
+
+  it('gives the date and time in the user’s time zone', () => {
+    const prompt = chatSystemPrompt({ now, timeZone: 'Asia/Kolkata' });
+    expect(prompt).toContain('11 December 2026');
+    expect(prompt).toContain('21:13');
+    expect(prompt).toContain('GMT+5:30');
+  });
+
+  it('falls back to UTC for an unknown time zone', () => {
+    const prompt = chatSystemPrompt({ now, timeZone: 'Mars/Olympus_Mons' });
+    expect(prompt).toContain('15:43');
+    expect(prompt).toContain('UTC');
+  });
+
+  it('follows the answer style and names the preferred language', () => {
+    expect(chatSystemPrompt({ now, style: 'concise' })).toContain('Keep answers short');
+    expect(chatSystemPrompt({ now, style: 'detailed' })).toContain('Give thorough answers');
+    expect(chatSystemPrompt({ now, style: 'shouty' })).toContain('Lead with the answer');
+    expect(chatSystemPrompt({ now, language: 'hi' })).toContain('(if unclear: Hindi)');
+    expect(chatSystemPrompt({ now })).toContain('(if unclear: English)');
+  });
+
+  it('asks for a title from the first message only', () => {
+    const request = titleRequest(words(2_000));
+    expect(request.map((m) => m.role)).toEqual(['system', 'user']);
+    expect(request[0]?.content).toContain('at most six words');
+    expect(estimateTokens(request[1]?.content ?? '')).toBeLessThanOrEqual(600);
+  });
+
+  it.each([
+    ['"Trip to Lisbon."', 'Trip to Lisbon'],
+    ['Title: Rust lifetimes explained!', 'Rust lifetimes explained'],
+    ['\n\n  **Budget plan**  \nsecond line', 'Budget plan'],
+    ['“Résumé tips”', 'Résumé tips'],
+    ['', undefined],
+    ['  "" ', undefined],
+  ])('tidies the title %o', (raw, expected) => {
+    expect(cleanTitle(raw)).toBe(expected);
+  });
+
+  it('cuts a long title at a word, to at most 80 characters', () => {
+    const title = cleanTitle(words(40, 'longword')) ?? '';
+    expect(title.endsWith('longword…')).toBe(true);
+    expect(title.length).toBeLessThanOrEqual(81);
+  });
+
+  it('asks for a summary that merges the new messages into the old one', () => {
+    const request = summaryRequest({
+      previous: 'They like tea.',
+      fold: [
+        { id: 'u1', role: 'user', content: 'I live in Pune.' },
+        { id: 'a1', role: 'assistant', content: 'Noted!' },
+      ],
+      summaryTokens: 500,
+      maxPromptTokens: 6_000,
+    });
+    expect(request[0]?.content).toContain('at most 300 words');
+    expect(request[1]?.content).toBe(
+      'Summary so far:\nThey like tea.\n\nNew messages:\n\nUser: I live in Pune.\n\nAssistant: Noted!',
+    );
+    const first = summaryRequest({
+      previous: undefined,
+      fold: [],
+      summaryTokens: 10,
+      maxPromptTokens: 6_000,
+    });
+    expect(first[0]?.content).toContain('at most 50 words');
+    expect(first[1]?.content).toContain('Summary so far:\n(none)');
+  });
+});

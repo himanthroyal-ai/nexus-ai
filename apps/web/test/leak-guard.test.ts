@@ -23,6 +23,20 @@ describe('findLeaks', () => {
     ]);
   });
 
+  it('finds a Groq API key by its shape, whatever variable it came from', () => {
+    // Put together at run time: a literal key-shaped string would trip secret scanners.
+    const groqKey = `gsk_${'A1b2'.repeat(10)}`;
+    expect(
+      findLeaks(
+        [
+          { file: 'a.js', text: `x="${groqKey}"` },
+          { file: 'ok.js', text: 'const prefix = "gsk_"; const test = "gsk_test_key";' },
+        ],
+        {},
+      ),
+    ).toEqual([{ file: 'a.js', finding: 'a Groq API key (gsk_…)' }]);
+  });
+
   it('finds the value of a secret-looking build variable, naming only the variable', () => {
     const leaks = findLeaks([{ file: 'app.js', text: `fetch(u,{key:"${SERVER_KEY}"})` }], {
       SOME_API_TOKEN: SERVER_KEY,

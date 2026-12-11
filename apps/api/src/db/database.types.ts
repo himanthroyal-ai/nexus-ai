@@ -1068,6 +1068,10 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      begin_regenerate: {
+        Args: { p_assistant_id: string; p_conversation_id: string };
+        Returns: Json;
+      };
       begin_turn: {
         Args: { p_content: string; p_conversation_id: string; p_parent_id: string };
         Returns: Json;
@@ -1122,6 +1126,30 @@ export type Database = {
           provider: string;
           role: string;
           status: string;
+        }[];
+      };
+      save_summary: {
+        Args: {
+          p_conversation_id: string;
+          p_owner_id: string;
+          p_summary: string;
+          p_through_id: string;
+          p_token_count: number;
+        };
+        Returns: undefined;
+      };
+      search_conversations: {
+        Args: { p_limit?: number; p_query: string };
+        Returns: {
+          archived_at: string;
+          created_at: string;
+          id: string;
+          model_preference: string;
+          pinned: boolean;
+          project_id: string;
+          snippet: string;
+          title: string;
+          updated_at: string;
         }[];
       };
     };

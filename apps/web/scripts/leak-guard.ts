@@ -7,6 +7,7 @@
 /** Markers of credentials that must never reach a browser. */
 const SECRET_MARKERS: { label: string; pattern: RegExp }[] = [
   { label: 'a Supabase secret key (sb_secret_…)', pattern: /sb_secret_/ },
+  { label: 'a Groq API key (gsk_…)', pattern: /gsk_[A-Za-z0-9]{20,}/ },
   { label: 'a private key (PEM)', pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
 ];
 

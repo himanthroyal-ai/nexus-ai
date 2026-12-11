@@ -11,3 +11,9 @@ SUPABASE_PUBLISHABLE_KEY=
 SUPABASE_SECRET_KEY=
 # Cloudflare Turnstile secret, for verifying the onboarding challenge.
 TURNSTILE_SECRET_KEY=
+# Groq API key (gsk_…), free tier, for the chat model. `pnpm dev:env` copies it from your
+# GROQ_API_KEY environment variable when one is set.
+GROQ_API_KEY=
+# "scripted" swaps in the offline test model (no key, predictable answers). Development and
+# tests only: production refuses it.
+CHAT_MODEL=

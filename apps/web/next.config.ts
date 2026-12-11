@@ -11,7 +11,7 @@ const nextConfig: NextConfig = {
   output: 'export',
   reactStrictMode: true,
   images: { unoptimized: true },
-  transpilePackages: ['@nexus/shared'],
+  transpilePackages: ['@nexus/shared', '@nexus/core'],
   turbopack: {
     rules: {
       '*.css': {

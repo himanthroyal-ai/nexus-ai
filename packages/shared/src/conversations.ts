@@ -20,6 +20,28 @@ export const ConversationPageSchema = z.object({
 });
 export type ConversationPage = z.infer<typeof ConversationPageSchema>;
 
+/** Search text: titles contain it, or messages contain its words. */
+export const SEARCH_QUERY_MAX_CHARS = 200;
+/** In a search snippet, a matched word sits between these two private-use characters. */
+export const SNIPPET_MATCH_START = '\uE000';
+export const SNIPPET_MATCH_END = '\uE001';
+
+export const ConversationSearchResultSchema = z.object({
+  conversation: ConversationSchema,
+  /**
+   * Words around the best match in the conversation's messages, the matched words marked with
+   * SNIPPET_MATCH_START and SNIPPET_MATCH_END; null when only the title matched. Plain text.
+   */
+  snippet: z.string().nullable(),
+});
+export type ConversationSearchResult = z.infer<typeof ConversationSearchResultSchema>;
+
+/** Search results, best first: title matches, then message matches, then the most recent. */
+export const ConversationSearchSchema = z.object({
+  items: z.array(ConversationSearchResultSchema),
+});
+export type ConversationSearch = z.infer<typeof ConversationSearchSchema>;
+
 const TitleSchema = z.string().trim().max(200);
 const ModelPreferenceSchema = z.string().min(1).max(128);
 
@@ -38,6 +60,8 @@ export const UpdateConversationSchema = z
     /** null removes the conversation from its project. */
     projectId: z.uuid().nullable().optional(),
     modelPreference: ModelPreferenceSchema.nullable().optional(),
+    /** Shows another branch: the last message of the branch to show. */
+    activeLeafId: z.uuid().optional(),
   })
   .refine((patch) => Object.keys(patch).length > 0, 'Send at least one field to change.');
 export type UpdateConversation = z.infer<typeof UpdateConversationSchema>;

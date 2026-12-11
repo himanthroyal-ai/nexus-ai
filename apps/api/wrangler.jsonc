@@ -22,6 +22,12 @@
     // Only API calls run the Worker; everything else is a free static-asset request.
     "run_worker_first": ["/api/*"],
   },
+  // One TurnRunner per user and conversation runs its turns one at a time (ARCHITECTURE §5).
+  // SQLite-backed, as the Workers Free plan requires; it keeps no state of its own.
+  "durable_objects": {
+    "bindings": [{ "name": "TURN_RUNNER", "class_name": "TurnRunner" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TurnRunner"] }],
   "vars": {
     // Production by default; `pnpm dev` / `pnpm preview` override it with --var.
     "ENVIRONMENT": "production",

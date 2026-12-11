@@ -1,5 +1,7 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
-import { onError, onNotFound, validationHook } from './errors';
+import { AppError } from '@nexus/core';
+import { bodyLimit } from 'hono/body-limit';
+import { errorResponse, onError, onNotFound, validationHook } from './errors';
 import type { AuthOptions } from './middleware/auth';
 import { devCors } from './middleware/dev-cors';
 import { requestContext } from './middleware/request-context';
@@ -10,6 +12,9 @@ import { meRoutes } from './routes/me';
 import type { AppEnv } from './types';
 
 export const OPENAPI_PATH = '/api/v1/openapi.json';
+
+/** The largest request body the API reads: a full-length message with room for JSON escapes. */
+export const MAX_BODY_BYTES = 256 * 1024;
 
 export interface AppOptions {
   /** Token verification settings; tests pass their own signing keys. */
@@ -22,6 +27,14 @@ export function createApp(options: AppOptions = {}): OpenAPIHono<AppEnv> {
   app.use('*', requestContext());
   app.use('/api/*', apiSecurityHeaders());
   app.use('/api/*', devCors());
+  app.use(
+    '/api/*',
+    bodyLimit({
+      maxSize: MAX_BODY_BYTES,
+      onError: (c) =>
+        errorResponse(c, new AppError('payload_too_large', 'The request body is too large.')),
+    }),
+  );
 
   const v1 = new OpenAPIHono<AppEnv>({ defaultHook: validationHook });
   registerHealthRoutes(v1);

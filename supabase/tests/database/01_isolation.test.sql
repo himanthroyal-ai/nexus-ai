@@ -189,6 +189,11 @@ select throws_ok(
 
 -- ── account deletion ──────────────────────────────────────────────────────────────────────
 select tests.act_as_owner();
+-- Rows left by accounts deleted earlier (end-to-end runs leave some) are counted out.
+create temporary table anonymous_before as
+  select (select count(*)::int from public.model_usage where owner_id is null) as usage,
+         (select count(*)::int from public.audit_logs
+          where actor_id is null and action = 'memory.delete') as audit;
 delete from auth.users where id = '11111111-1111-4111-8111-111111111111';
 select is(
   (select count(*)::int from public.profiles where id = '11111111-1111-4111-8111-111111111111')
@@ -202,8 +207,10 @@ select is(
   'deleting an account removes the user''s data'
 );
 select results_eq(
-  $$ select (select count(*)::int from public.model_usage where owner_id is null),
-            (select count(*)::int from public.audit_logs where actor_id is null and action = 'memory.delete') $$,
+  $$ select (select count(*)::int from public.model_usage where owner_id is null) - usage,
+            (select count(*)::int from public.audit_logs
+             where actor_id is null and action = 'memory.delete') - audit
+     from anonymous_before $$,
   $$ values (1, 1) $$,
   'usage totals and audit entries stay, without the identity'
 );

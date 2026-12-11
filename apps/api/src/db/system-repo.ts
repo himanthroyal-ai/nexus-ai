@@ -10,6 +10,29 @@ export interface OnboardingRecord {
   timezone?: string | undefined;
 }
 
+/** How a turn ended: the answer and what it cost (finalize_turn). */
+export interface TurnRecord {
+  readonly content: string;
+  readonly status: 'complete' | 'error' | 'cancelled';
+  readonly provider: string;
+  /** `provider:model`. */
+  readonly model: string;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly latencyMs: number;
+  readonly traceId: string;
+  readonly outcome: 'ok' | 'error' | 'rate_limited' | 'timeout';
+  /** For a failed answer: the error code the user was shown. */
+  readonly errorCode?: string | undefined;
+}
+
+export interface SummaryRecord {
+  readonly text: string;
+  /** The last message the summary covers. */
+  readonly throughId: string;
+  readonly tokens: number;
+}
+
 /**
  * Server-only writes, made with the secret key (SECURITY §3.4). Every function takes the
  * owner's id from the verified token, never from a request body. Keep this surface small:
@@ -18,6 +41,17 @@ export interface OnboardingRecord {
 export interface SystemRepo {
   /** Records 18+ confirmation and terms acceptance after the Turnstile check passed. */
   completeOnboarding(ownerId: string, record: OnboardingRecord): Promise<ProfileRow>;
+  /**
+   * Saves an answer, its usage and the daily counters, once. `already_closed` means the answer
+   * was closed before (stopped through the Data API, or by a newer turn).
+   */
+  finalizeTurn(
+    ownerId: string,
+    assistantId: string,
+    record: TurnRecord,
+  ): Promise<'saved' | 'already_closed'>;
+  /** Stores a conversation's rolling summary, which users cannot write themselves. */
+  saveSummary(ownerId: string, conversationId: string, summary: SummaryRecord): Promise<void>;
 }
 
 export function systemRepo(env: Cloudflare.Env): SystemRepo {
@@ -34,6 +68,39 @@ export function systemRepo(env: Cloudflare.Env): SystemRepo {
         .single();
       if (error) throw dbFailure(error, status, { notFound: 'Your account was not found.' });
       return data;
+    },
+
+    async finalizeTurn(ownerId, assistantId, record) {
+      const { error, status } = await db.rpc('finalize_turn', {
+        p_owner_id: ownerId,
+        p_assistant_id: assistantId,
+        p_content: record.content,
+        p_status: record.status,
+        p_usage: {
+          provider: record.provider,
+          model: record.model,
+          input_tokens: record.inputTokens,
+          output_tokens: record.outputTokens,
+          latency_ms: Math.round(record.latencyMs),
+          trace_id: record.traceId,
+          outcome: record.outcome,
+          ...(record.errorCode === undefined ? {} : { error_code: record.errorCode }),
+        },
+      });
+      if (error?.message === 'assistant_message_not_open') return 'already_closed';
+      if (error) throw dbFailure(error, status);
+      return 'saved';
+    },
+
+    async saveSummary(ownerId, conversationId, summary) {
+      const { error, status } = await db.rpc('save_summary', {
+        p_owner_id: ownerId,
+        p_conversation_id: conversationId,
+        p_summary: summary.text,
+        p_through_id: summary.throughId,
+        p_token_count: summary.tokens,
+      });
+      if (error) throw dbFailure(error, status, { notFound: 'Conversation not found.' });
     },
   };
 }

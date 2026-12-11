@@ -137,16 +137,17 @@ sequenceDiagram
     T->>AI: rerank chunk candidates [if documents in scope]
     T->>T: build context within token budget (core.conversation)
     T->>DO: reserve quota for the ranked model candidates (core.router)
+    T->>M: title request (side model, untitled chats only), alongside the answer
     T->>M: stream completion
     loop each network read
         M-->>T: deltas
         T-->>W: SSE deltas, one write per read
         W-->>B: relayed unchanged (no per-chunk work in the Worker)
     end
-    T-->>B: SSE citations · checks · usage · done (relayed by W)
     T->>DB: finalize_turn RPC (msg, citations, usage, counters)
+    T-->>B: SSE citations · checks · title · usage · done (relayed by W)
     T->>DO: reconcile actual token usage
-    T->>T: budgeted post-turn jobs: title (1st turn), memory extraction (selective)
+    T->>T: budgeted post-turn jobs: rolling summary, memory extraction (selective)
 ```
 
 **Why a Durable Object runs the turn (ADR-015).** A Free Worker has 10 ms of CPU per request. Streaming a 1K-token answer through it cost 10–39 ms (medians: 39 ms with one write per token, 10–13 ms batched), and Cloudflare cut some of those streams off mid-answer. The TurnRunner object has a far larger CPU limit. It streamed 1K tokens in 26 ms, and 4K tokens with batched writes in 32–41 ms, with no cut-offs. The relaying Worker used 0–1 ms (FREE_TIER_MATRIX §6). The design has five rules:
@@ -161,6 +162,8 @@ sequenceDiagram
 - **Stop generation.** The browser aborts the fetch, which cancels the Worker's relay and with it the TurnRunner's stream. The object then aborts the upstream request and saves the partial answer as `cancelled`. Phase 3 tests must prove this cancellation chain end to end.
 - **Interrupted streams.** A stream that ends without a `done` event (dropped connection, platform limit) is shown as interrupted, with **Retry**. HTTP 200 alone doesn't mean the answer arrived complete: the spike saw cut-off streams that still returned 200.
 - **Edit / regenerate.** Each creates a sibling node in the message tree and moves `active_leaf_id`. The old branch stays navigable (`‹ 2/3 ›`).
+- **Automatic titles.** While a chat has no title, each turn asks a side model to name it from the first message, in parallel with the answer. The title is saved only if the chat is still untitled, so a rename by the user always wins. The end of the turn waits at most 3 s for it and sends it as a `title` event, among the closing events before `done`. A chat that is still untitled when its next turn starts gets another try.
+- **Saved before `done`.** `finalize_turn` runs before the closing events, so a reload shows exactly what the stream showed.
 - **Fallback.** If the chosen model fails *before the first token* (429, 5xx, timeout), the router tries the next candidate, preferring the **same model family on another provider** (e.g. gpt-oss-120b on Groq → Workers AI), and records `outcome = fallback`. After tokens have streamed, models are never swapped silently: the user gets an honest error and a **Retry** button.
 
 **Per-turn budget** (simple path; limits from FREE_TIER_MATRIX §4.1):
@@ -269,6 +272,7 @@ The browser uses `POST` with a `fetch` stream, not `EventSource`, because `Event
 | `continue` | Run id; the client should resume immediately |
 | `citations` | `[n]` → source (document/page/snippet, or URL/title) |
 | `checks` | Verification results for the trust strip |
+| `title` | The chat's new automatic title (see §5.1). The sidebar and the browser tab update at once. |
 | `usage` | Tokens, latency, quota-remaining hint |
 | `error` | Code, user-safe message, retryable flag, trace id |
 | `done` | Final status |

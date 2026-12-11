@@ -1,0 +1,125 @@
+'use client';
+
+import { MESSAGE_MAX_CHARS } from '@nexus/shared';
+import { ArrowUpIcon, LoaderCircleIcon, SquareIcon } from 'lucide-react';
+import type { RefObject } from 'react';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { useAutosize } from './use-autosize';
+
+interface ComposerProps {
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly onSend: (content: string) => void;
+  readonly onStop: () => void;
+  /** An answer is being written: the send button becomes stop. */
+  readonly busy: boolean;
+  readonly stopping: boolean;
+  /** Sending waits, e.g. while the conversation loads or is being created. */
+  readonly waiting?: boolean;
+  /** ↑ in an empty composer edits the last message. */
+  readonly onEditLast?: (() => void) | undefined;
+  readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
+}
+
+/** Where messages are written. Enter sends, Shift+Enter starts a new line, Esc stops. */
+export function Composer({
+  value,
+  onChange,
+  onSend,
+  onStop,
+  busy,
+  stopping,
+  waiting = false,
+  onEditLast,
+  textareaRef,
+}: ComposerProps) {
+  useAutosize(textareaRef, value);
+  const content = value.trim();
+  const canSend = !busy && !waiting && content !== '';
+  const nearLimit = value.length > MESSAGE_MAX_CHARS * 0.9;
+
+  const send = () => {
+    if (canSend) onSend(content);
+  };
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        send();
+      }}
+    >
+      <div className="rounded-2xl border border-input bg-surface-2 transition-colors focus-within:border-ring/60">
+        <label htmlFor="composer-input" className="sr-only">
+          Message NEXUS
+        </label>
+        <textarea
+          id="composer-input"
+          ref={textareaRef}
+          value={value}
+          rows={1}
+          placeholder="Ask anything"
+          maxLength={MESSAGE_MAX_CHARS}
+          className="block w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-relaxed outline-none placeholder:text-subtle-foreground"
+          onChange={(event) => {
+            onChange(event.target.value);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              send();
+            } else if (event.key === 'Escape' && busy) {
+              event.preventDefault();
+              onStop();
+            } else if (event.key === 'ArrowUp' && value === '' && !busy && onEditLast) {
+              event.preventDefault();
+              onEditLast();
+            }
+          }}
+        />
+        <div className="flex items-center justify-end gap-3 px-3 pb-3">
+          {nearLimit ? (
+            <span
+              className={cn(
+                'text-xs tabular-nums',
+                value.length >= MESSAGE_MAX_CHARS ? 'text-destructive' : 'text-subtle-foreground',
+              )}
+            >
+              {value.length.toLocaleString()} / {MESSAGE_MAX_CHARS.toLocaleString()}
+            </span>
+          ) : null}
+          {busy ? (
+            <Button
+              type="button"
+              size="icon"
+              className="rounded-full"
+              aria-label={stopping ? 'Stopping the answer' : 'Stop the answer'}
+              disabled={stopping}
+              onClick={onStop}
+            >
+              <SquareIcon aria-hidden="true" className="size-3.5 fill-current" />
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              size="icon"
+              className="rounded-full"
+              aria-label="Send message"
+              disabled={!canSend}
+            >
+              {waiting && content !== '' ? (
+                <LoaderCircleIcon aria-hidden="true" className="animate-spin" />
+              ) : (
+                <ArrowUpIcon aria-hidden="true" />
+              )}
+            </Button>
+          )}
+        </div>
+      </div>
+      <p className="mt-2 text-center text-[11px] text-subtle-foreground">
+        NEXUS can make mistakes. Check important information.
+      </p>
+    </form>
+  );
+}
