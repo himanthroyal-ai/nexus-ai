@@ -24,7 +24,7 @@ Size: S ≈ a focused session, M ≈ a few sessions, L ≈ many sessions.
 Deliverables: `ARCHITECTURE.md`, `TECH_STACK.md`, `FREE_TIER_MATRIX.md`, `DATABASE_DESIGN.md`, `SECURITY.md`, `IMPLEMENTATION_ROADMAP.md`, `UI_DESIGN.md`, `DEVELOPMENT_STATUS.md`.
 Exit: your approval of the architecture.
 
-### Phase 1 — Project foundation · M (built; spike done 2026-12-11; CI push pending)
+### Phase 1 — Project foundation · M (complete 2026-12-11)
 1. pnpm monorepo: `apps/web` (Next.js static export), `apps/api` (Worker serving the static UI + `/api/*`), `packages/core`, `packages/shared`. (`packages/eval` moves to Phase 5 and `supabase/` to Phase 2, where they get their first content.)
 2. Strict TypeScript with a shared base tsconfig (internal packages compiled by their consumers instead of project references); ESLint + Prettier.
 3. `packages/shared`: Zod API contracts + SSE event types (single source of truth for web and API).

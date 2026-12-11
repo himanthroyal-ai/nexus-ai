@@ -4,16 +4,18 @@ _Last updated: 2026-12-11_
 
 ## Current phase
 
-**Phase 1 — Project foundation: built and green locally, and the Cloudflare runtime spike is done.**
-- **Left to do:** the first CI run on GitHub. It needs the GitHub CLI signed in; see [Waiting on you](#waiting-on-you).
-- **Phase 2** starts only after your approval.
+**Phase 1 — Project foundation: complete.** Every exit criterion is met:
+- green locally and in CI on GitHub;
+- the Cloudflare runtime spike is done.
+
+**Phase 2** (database and authentication) starts only after your approval.
 
 ## Phases
 
 | Phase | Status |
 |---|---|
 | 0 Research & planning | ✅ Complete |
-| 1 Project foundation | 🟡 Built, tested locally, spike done; first CI run pending |
+| 1 Project foundation | ✅ Complete (2026-12-11) |
 | 2 Database & authentication | ⏳ |
 | 3 Chat engine | ⏳ |
 | 4 Model provider system | ⏳ |
@@ -31,7 +33,7 @@ _Last updated: 2026-12-11_
 | Criterion | Status |
 |---|---|
 | All checks green locally | ✅ Type-check, lint, format, 95 unit tests, build |
-| All checks green in CI | ⏳ Workflow written ([.github/workflows/ci.yml](.github/workflows/ci.yml)); runs once the private repo is on GitHub |
+| All checks green in CI | ✅ First run on GitHub (2026-12-11): all three jobs passed. See [.github/workflows/ci.yml](.github/workflows/ci.yml) and the CI row under Test results. |
 | `/api/health` returns 200 under `wrangler dev` | ✅ Checked by hand and by the E2E suite |
 | The shell renders in both themes | ✅ E2E and accessibility checks in dark and light |
 | Playwright smoke test passes | ✅ 23 passed, 3 skipped by design, 0 failed |
@@ -92,6 +94,7 @@ Two throwaway Workers ran on your free Cloudflare account, served from the Singa
 | Accessibility (axe, WCAG 2.2 AA rules) | 0 serious or critical issues: overview in dark and light, 404 page | — |
 | Secret scan (gitleaks 8.30.1) | No leaks in the 122 files that would be committed | — |
 | Build | Static export ✅. Worker bundle 527.9 KiB (119.3 KiB gzipped) against a 64 MiB limit; startup about 32 ms locally against a 1 s limit | — |
+| **CI on GitHub** (Ubuntu 24.04, first run) | All three jobs passed in 80 s:<br>• 95 unit tests;<br>• end-to-end: 23 passed, 3 skipped by design;<br>• gitleaks over the full history: no leaks.<br>The bundle size and page CSP hashes are identical to the Windows build. | Same as local |
 
 Run them yourself with `pnpm check` (everything except end-to-end) and `pnpm e2e`. See [README.md](README.md).
 
@@ -110,7 +113,7 @@ Run them yourself with `pnpm check` (everything except end-to-end) and `pnpm e2e
 1. **Next.js 16.5.1 bug, Windows builds only:**
    - Route prefetch files are written into nested folders, so every prefetch would 404.
    - `apps/web/scripts/postbuild.ts` moves them to the right names.
-   - Linux builds (CI and deploys) are unaffected, and there the step finds nothing to move.
+   - Linux builds (CI and deploys) are unaffected, and there the step finds nothing to move. The first CI run confirmed this.
    - Remove the step once Next.js fixes the bug.
 2. **The API bundle includes Zod's 64 translation files** (about 364 KiB before minifying), which are never used. They count toward no limit that matters; trimming them is a Phase 12 task.
 3. **pnpm reports `node-domexception` as deprecated.** It comes from Wrangler's own Cloudflare SDK (development tooling only), and there is nothing to fix on our side.
@@ -142,7 +145,7 @@ Still open:
 | pnpm | 12.29.0 ✅ (installed globally with npm; the repo pins this version) |
 | Wrangler | 4.173.1, a project dev-dependency (no global install) |
 | Playwright | 1.66.0 with Chromium; its browser cache is about 1 GB in `%LOCALAPPDATA%\ms-playwright` |
-| Git / GitHub CLI | 2.55.0 / 2.97.0. The local repo is on `main` with no commits yet. The GitHub CLI isn't signed in yet. |
+| Git / GitHub CLI | 2.55.0 / 2.97.0 ✅. Signed in as `himanthroyal-ai`; `main` tracks the private repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Commits use your GitHub no-reply address. |
 | Cloudflare | Free account ✅. Wrangler reads the `CLOUDFLARE_API_TOKEN` Windows user variable; the token is never written to a file. Nothing is deployed. |
 | Docker | 29.7.2, daemon running ✅ (local Supabase from Phase 2) |
 | Supabase CLI | Added as a dev-dependency in Phase 2 |
@@ -153,24 +156,15 @@ Still open:
 
 Not deployed:
 - The spike's two Workers ran on your Cloudflare account on 2026-12-11 and were deleted the same day.
-- Nothing has been pushed to GitHub yet.
+- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). It stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
 
-## Waiting on you
+## Account security (2026-12-11)
 
-1. **Roll the Cloudflare API token.** It was visible on screen during setup.
-   1. In Cloudflare, open **My Profile → API Tokens**.
-   2. Click **⋯** next to the token, then **Roll**.
-   3. Put the new value into the `CLOUDFLARE_API_TOKEN` user variable: **Edit → paste → OK, OK**.
-
-   Don't take a screenshot of either step.
-2. **Change the Global API Key.** It was shared in chat during setup, and nothing uses it. In Cloudflare, open **My Profile → API Tokens → Global API Key → Change**.
-3. **Sign in the GitHub CLI,** so I can create the private repo and push:
-   1. In a terminal, run `gh auth login --hostname github.com --git-protocol https --web --clipboard`.
-   2. Press Enter at each question (the defaults are right).
-   3. On the GitHub page that opens, paste the code (it's already on your clipboard) and click **Authorize**.
-4. **Optional:** rename the workers.dev subdomain (see known issue 6).
+- **Cloudflare API token:** replaced after it was visible on screen during setup. The new value is in the `CLOUDFLARE_API_TOKEN` user variable and works.
+- **Cloudflare Global API Key:** changed. You confirmed this; I can't check it without using the key. Nothing in the project uses it.
+- **GitHub CLI:** signed in through the browser. The token is in the Windows credential store, not in any file.
+- **Optional:** rename the workers.dev subdomain (see known issue 6).
 
 ## Next recommended task
 
-1. **Create the private GitHub repo `nexus-ai` and push,** so CI runs on Linux. It stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
-2. **Then, with your approval, Phase 2:** database and authentication.
+**Phase 2, with your approval:** database and authentication. It needs a free Supabase account and GitHub and Google sign-in apps; I'll give click-by-click steps when we get there.
