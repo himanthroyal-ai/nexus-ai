@@ -7,6 +7,7 @@ import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { AccountMenu } from './account-menu';
 import { BrandWordmark } from './brand';
 import { SIDEBAR_ID } from './constants';
 
@@ -67,6 +68,7 @@ export function TopBar({
       <div className="ml-auto flex items-center gap-1.5">
         <HealthIndicator />
         <ThemeToggle />
+        <AccountMenu />
       </div>
     </header>
   );

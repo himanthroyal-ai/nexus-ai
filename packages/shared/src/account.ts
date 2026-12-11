@@ -1,0 +1,73 @@
+import { z } from 'zod';
+
+/**
+ * Version of the terms of use that onboarding asks users to accept. Changing it sends every
+ * user through onboarding again before they can chat.
+ */
+export const TERMS_VERSION = '2026-12-11';
+
+/** Action name of the onboarding Turnstile widget; the API checks it with real keys. */
+export const ONBOARDING_TURNSTILE_ACTION = 'onboarding';
+
+/**
+ * An IANA time zone name such as Asia/Kolkata. Only the shape is checked, as in the database;
+ * code that formats dates with it falls back to UTC for an unknown zone.
+ */
+export const TimezoneSchema = z
+  .string()
+  .max(64)
+  .regex(/^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/, 'Expected an IANA time zone name');
+
+export const RESPONSE_STYLES = ['balanced', 'concise', 'detailed'] as const;
+export const THEMES = ['system', 'dark', 'light'] as const;
+
+/** Mirrors the user-editable columns of `user_preferences` and their checks. */
+export const PreferencesSchema = z.object({
+  customInstructions: z.string().max(4000),
+  responseStyle: z.enum(RESPONSE_STYLES),
+  /** BCP 47 language tag, e.g. en, hi, pt-BR. */
+  preferredLanguage: z.string().regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,3}$/),
+  defaultModel: z.string().min(1).max(128),
+  memoryEnabled: z.boolean(),
+  memoryAutoExtract: z.boolean(),
+  webSearchDefault: z.boolean(),
+  /** May providers whose free tier can train on prompts (Gemini) answer? Off by default. */
+  allowTrainingProviders: z.boolean(),
+  theme: z.enum(THEMES),
+});
+export type Preferences = z.infer<typeof PreferencesSchema>;
+
+/** PATCH body: one or more preferences, and nothing else. */
+export const PreferencesPatchSchema = PreferencesSchema.partial()
+  .strict()
+  .refine((patch) => Object.keys(patch).length > 0, 'Send at least one preference.');
+export type PreferencesPatch = z.infer<typeof PreferencesPatchSchema>;
+
+export const ProfileSchema = z.object({
+  id: z.uuid(),
+  displayName: z.string().nullable(),
+  avatarUrl: z.string().nullable(),
+  timezone: z.string().nullable(),
+});
+export type Profile = z.infer<typeof ProfileSchema>;
+
+export const MeResponseSchema = z.object({
+  profile: ProfileSchema,
+  preferences: PreferencesSchema,
+  /** 18+ confirmed and the current terms accepted. Until then the UI shows onboarding. */
+  onboarded: z.boolean(),
+  isAdmin: z.boolean(),
+});
+export type MeResponse = z.infer<typeof MeResponseSchema>;
+
+export const OnboardingRequestSchema = z.strictObject({
+  /** Token from the Turnstile widget on the onboarding page. */
+  turnstileToken: z.string().min(1).max(2048),
+  confirmAdult: z.literal(true),
+  termsVersion: z.literal(TERMS_VERSION),
+  /** The data-policy choice: may free-tier providers that can train on prompts answer? */
+  allowTrainingProviders: z.boolean(),
+  displayName: z.string().trim().min(1).max(80).optional(),
+  timezone: TimezoneSchema.optional(),
+});
+export type OnboardingRequest = z.infer<typeof OnboardingRequestSchema>;

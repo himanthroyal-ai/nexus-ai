@@ -1,0 +1,220 @@
+import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
+import { AppError } from '@nexus/core';
+import {
+  MeResponseSchema,
+  ONBOARDING_TURNSTILE_ACTION,
+  OnboardingRequestSchema,
+  PreferencesPatchSchema,
+  PreferencesSchema,
+  TERMS_VERSION,
+  type MeResponse,
+  type Preferences,
+  type PreferencesPatch,
+} from '@nexus/shared';
+import { verifyTurnstile } from '../auth/turnstile';
+import type { Tables, TablesUpdate } from '../db/database.types';
+import { dbFailure } from '../db/errors';
+import { systemRepo } from '../db/system-repo';
+import { userDb } from '../db/user-db';
+import { validationHook } from '../errors';
+import { log, serializeError } from '../log';
+import { requireUser, type AuthOptions } from '../middleware/auth';
+import type { AuthedEnv } from '../types';
+import { BEARER, FORBIDDEN, SIGNED_IN_ERRORS } from './responses';
+
+const PROFILE_COLUMNS =
+  'id, display_name, avatar_url, timezone, age_confirmed_at, terms_accepted_at, terms_version';
+// One literal string, so postgrest-js can infer the row type from it.
+const PREFERENCE_COLUMNS =
+  'custom_instructions, response_style, preferred_language, default_model, memory_enabled, memory_auto_extract, web_search_default, allow_training_providers, theme';
+
+type ProfileRow = Pick<
+  Tables<'profiles'>,
+  | 'id'
+  | 'display_name'
+  | 'avatar_url'
+  | 'timezone'
+  | 'age_confirmed_at'
+  | 'terms_accepted_at'
+  | 'terms_version'
+>;
+type PreferenceRow = Omit<Tables<'user_preferences'>, 'user_id' | 'created_at' | 'updated_at'>;
+
+// The database checks these values; parsing also narrows them to the contract's types.
+function toPreferences(row: PreferenceRow): Preferences {
+  return PreferencesSchema.parse({
+    customInstructions: row.custom_instructions,
+    responseStyle: row.response_style,
+    preferredLanguage: row.preferred_language,
+    defaultModel: row.default_model,
+    memoryEnabled: row.memory_enabled,
+    memoryAutoExtract: row.memory_auto_extract,
+    webSearchDefault: row.web_search_default,
+    allowTrainingProviders: row.allow_training_providers,
+    theme: row.theme,
+  });
+}
+
+function toPreferenceUpdate(patch: PreferencesPatch): TablesUpdate<'user_preferences'> {
+  // Unset fields stay undefined and are left out of the JSON body, so they do not change.
+  return {
+    custom_instructions: patch.customInstructions,
+    response_style: patch.responseStyle,
+    preferred_language: patch.preferredLanguage,
+    default_model: patch.defaultModel,
+    memory_enabled: patch.memoryEnabled,
+    memory_auto_extract: patch.memoryAutoExtract,
+    web_search_default: patch.webSearchDefault,
+    allow_training_providers: patch.allowTrainingProviders,
+    theme: patch.theme,
+  };
+}
+
+function toMe(profile: ProfileRow, preferences: PreferenceRow, isAdmin: boolean): MeResponse {
+  return {
+    profile: {
+      id: profile.id,
+      displayName: profile.display_name,
+      avatarUrl: profile.avatar_url,
+      timezone: profile.timezone,
+    },
+    preferences: toPreferences(preferences),
+    onboarded:
+      profile.age_confirmed_at !== null &&
+      profile.terms_accepted_at !== null &&
+      profile.terms_version === TERMS_VERSION,
+    isAdmin,
+  };
+}
+
+const meResponse = {
+  description: 'The signed-in user.',
+  content: { 'application/json': { schema: MeResponseSchema } },
+};
+
+export const getMeRoute = createRoute({
+  method: 'get',
+  path: '/',
+  tags: ['Account'],
+  summary: 'The signed-in user',
+  description: 'Profile, preferences and whether onboarding is complete.',
+  security: BEARER,
+  responses: { 200: meResponse, ...SIGNED_IN_ERRORS },
+});
+
+export const onboardingRoute = createRoute({
+  method: 'post',
+  path: '/onboarding',
+  tags: ['Account'],
+  summary: 'Finish onboarding',
+  description:
+    'Checks the Turnstile token, saves the data-policy choice, then records 18+ confirmation ' +
+    'and acceptance of the current terms. Chat is refused until this succeeds.',
+  security: BEARER,
+  request: {
+    body: { content: { 'application/json': { schema: OnboardingRequestSchema } }, required: true },
+  },
+  responses: { 200: meResponse, ...SIGNED_IN_ERRORS, ...FORBIDDEN },
+});
+
+export const patchPreferencesRoute = createRoute({
+  method: 'patch',
+  path: '/preferences',
+  tags: ['Account'],
+  summary: 'Change preferences',
+  security: BEARER,
+  request: {
+    body: { content: { 'application/json': { schema: PreferencesPatchSchema } }, required: true },
+  },
+  responses: {
+    200: {
+      description: 'The preferences after the change.',
+      content: { 'application/json': { schema: PreferencesSchema } },
+    },
+    ...SIGNED_IN_ERRORS,
+  },
+});
+
+/** /api/v1/me: the signed-in user's own account. Every route requires a valid token. */
+export function meRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
+  const app = new OpenAPIHono<AuthedEnv>({ defaultHook: validationHook });
+  app.use('*', requireUser(auth));
+
+  app.openapi(getMeRoute, async (c) => {
+    const { user } = c.var;
+    const db = userDb(c.env, user.accessToken);
+    const [profile, preferences] = await Promise.all([
+      db.from('profiles').select(PROFILE_COLUMNS).eq('id', user.id).maybeSingle(),
+      db.from('user_preferences').select(PREFERENCE_COLUMNS).eq('user_id', user.id).maybeSingle(),
+    ]);
+    if (profile.error) throw dbFailure(profile.error, profile.status);
+    if (preferences.error) throw dbFailure(preferences.error, preferences.status);
+    // A still-valid token of a deleted account: treat it as signed out.
+    if (!profile.data || !preferences.data) {
+      throw new AppError('unauthorized', 'Sign in to continue.');
+    }
+    return c.json(toMe(profile.data, preferences.data, user.isAdmin), 200);
+  });
+
+  app.openapi(onboardingRoute, async (c) => {
+    const { user, traceId } = c.var;
+    const body = c.req.valid('json');
+
+    // Typed as a string, but an unset secret is undefined at runtime.
+    const secret: string | undefined = c.env.TURNSTILE_SECRET_KEY;
+    if (!secret) throw new Error('Missing setting: TURNSTILE_SECRET_KEY must be set');
+    let check;
+    try {
+      check = await verifyTurnstile(secret, {
+        token: body.turnstileToken,
+        action: ONBOARDING_TURNSTILE_ACTION,
+        hostname: new URL(c.req.url).hostname,
+        remoteIp: c.req.header('cf-connecting-ip'),
+        allowTestKeys: c.var.environment !== 'production',
+      });
+    } catch (error) {
+      log('error', 'turnstile_unavailable', { traceId, error: serializeError(error) });
+      throw new AppError(
+        'provider_unavailable',
+        'The security check is temporarily unavailable. Please try again.',
+        { cause: error },
+      );
+    }
+    if (!check.ok) {
+      log('warn', 'turnstile_rejected', { traceId, reason: check.reason });
+      throw new AppError('forbidden', 'The security check failed. Please try it again.');
+    }
+
+    // The consent choice is the user's own data: saved with their token, under RLS.
+    const preferences = await userDb(c.env, user.accessToken)
+      .from('user_preferences')
+      .update({ allow_training_providers: body.allowTrainingProviders })
+      .eq('user_id', user.id)
+      .select(PREFERENCE_COLUMNS)
+      .single();
+    if (preferences.error) throw dbFailure(preferences.error, preferences.status);
+
+    // 18+ and terms are server-only columns: written with the secret key, after the check.
+    const profile = await systemRepo(c.env).completeOnboarding(user.id, {
+      termsVersion: body.termsVersion,
+      displayName: body.displayName,
+      timezone: body.timezone,
+    });
+    log('info', 'account_onboarded', { traceId, termsVersion: body.termsVersion });
+    return c.json(toMe(profile, preferences.data, user.isAdmin), 200);
+  });
+
+  app.openapi(patchPreferencesRoute, async (c) => {
+    const { user } = c.var;
+    const { data, error, status } = await userDb(c.env, user.accessToken)
+      .from('user_preferences')
+      .update(toPreferenceUpdate(c.req.valid('json')))
+      .eq('user_id', user.id)
+      .select(PREFERENCE_COLUMNS)
+      .single();
+    if (error) throw dbFailure(error, status);
+    return c.json(toPreferences(data), 200);
+  });
+
+  return app;
+}

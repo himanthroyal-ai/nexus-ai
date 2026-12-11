@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { GeistMono } from 'geist/font/mono';
 import { GeistSans } from 'geist/font/sans';
+import { AuthProvider } from '@/components/auth/auth-provider';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { DEFAULT_THEME, THEME_INIT_SCRIPT } from '@/lib/theme';
 import './globals.css';
@@ -34,7 +35,9 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-dvh">
-        <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
+        <AuthProvider>
+          <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
+        </AuthProvider>
       </body>
     </html>
   );

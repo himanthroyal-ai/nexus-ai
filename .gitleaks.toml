@@ -11,3 +11,11 @@ paths = [
   '''(^|/)pnpm-lock\.yaml$''',
   '''(^|/)worker-configuration\.d\.ts$''',
 ]
+
+# Supabase's secret API keys (sb_secret_…) bypass row-level security; this rule makes sure they
+# are caught whatever the default rules cover.
+[[rules]]
+id = "supabase-secret-key"
+description = "Supabase secret API key"
+regex = '''sb_secret_[A-Za-z0-9_-]{20,}'''
+keywords = ["sb_secret_"]

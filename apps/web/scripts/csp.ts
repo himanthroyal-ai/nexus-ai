@@ -1,5 +1,32 @@
 import { createHash } from 'node:crypto';
 
+export interface CspSettings {
+  /** NEXT_PUBLIC_SUPABASE_URL, as built into the pages. */
+  supabaseUrl?: string | undefined;
+}
+
+/** Cloudflare Turnstile (the onboarding bot check): its script and its iframe. */
+const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
+
+/** Profile pictures from the sign-in providers (GitHub, Google). */
+const AVATAR_ORIGINS = [
+  'https://avatars.githubusercontent.com',
+  'https://lh3.googleusercontent.com',
+];
+
+/**
+ * The browser calls only Supabase Auth (sign-in, token refresh, sign-out); all data goes
+ * through our API. A source ending in "/" allows every path below it and nothing else.
+ */
+export function authApiSource(supabaseUrl: string | undefined): string[] {
+  if (!supabaseUrl) return [];
+  const url = new URL(supabaseUrl);
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error('NEXT_PUBLIC_SUPABASE_URL must be an http(s) URL');
+  }
+  return [`${url.origin}/auth/v1/`];
+}
+
 /**
  * Content-Security-Policy for the statically exported pages.
  *
@@ -11,15 +38,19 @@ import { createHash } from 'node:crypto';
  * `frame-ancestors` is ignored in <meta> policies, so framing is denied by `public/_headers`.
  * Styles allow 'unsafe-inline' because style attributes can't be hashed practically; style
  * injection is far less dangerous than script injection.
+ *
+ * Every page gets the same allow-list: the app moves between pages without reloading, so the
+ * policy of the page it was first loaded on stays in force.
  */
-export function buildCsp(scriptHashes: readonly string[]): string {
+export function buildCsp(scriptHashes: readonly string[], settings: CspSettings = {}): string {
   return [
     "default-src 'self'",
-    ["script-src 'self'", ...scriptHashes].join(' '),
+    ["script-src 'self'", TURNSTILE_ORIGIN, ...scriptHashes].join(' '),
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    ["img-src 'self' data: blob:", ...AVATAR_ORIGINS].join(' '),
     "font-src 'self'",
-    "connect-src 'self'",
+    ["connect-src 'self'", ...authApiSource(settings.supabaseUrl)].join(' '),
+    `frame-src ${TURNSTILE_ORIGIN}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "object-src 'none'",
@@ -60,11 +91,11 @@ export function escapeAttribute(value: string): string {
  * Returns the page with a CSP <meta> tag placed before any script, right after the charset
  * declaration (which must stay within the first 1024 bytes).
  */
-export function injectCsp(html: string): string {
+export function injectCsp(html: string, settings: CspSettings = {}): string {
   if (CSP_META.test(html)) throw new Error('Page already has a Content-Security-Policy meta tag');
 
   const meta = `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(
-    buildCsp(inlineScriptHashes(html)),
+    buildCsp(inlineScriptHashes(html), settings),
   )}"/>`;
 
   const charset = CHARSET_META.exec(html);

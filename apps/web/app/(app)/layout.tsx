@@ -1,7 +1,12 @@
+import { RequireAuth } from '@/components/auth/require-auth';
 import { AppShell } from '@/components/shell/app-shell';
 
-// Signed-in app screens share the sidebar + top bar. Screens without the shell (404 now,
-// sign-in in Phase 2) live outside this route group.
+// Signed-in app screens share the sidebar + top bar. Screens without the shell (sign-in,
+// onboarding, legal pages, 404) live outside this route group.
 export default function AppLayout({ children }: LayoutProps<'/'>) {
-  return <AppShell>{children}</AppShell>;
+  return (
+    <RequireAuth>
+      <AppShell>{children}</AppShell>
+    </RequireAuth>
+  );
 }

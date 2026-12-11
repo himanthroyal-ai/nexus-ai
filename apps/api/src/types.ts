@@ -1,4 +1,5 @@
 import type { Environment } from '@nexus/shared';
+import type { AuthUser } from './auth/jwt';
 
 declare global {
   namespace Cloudflare {
@@ -18,4 +19,9 @@ export interface AppEnv {
     spanId: string;
     environment: Environment;
   };
+}
+
+/** Routes behind requireUser(): the verified caller is `c.var.user`. */
+export interface AuthedEnv extends AppEnv {
+  Variables: AppEnv['Variables'] & { user: AuthUser };
 }

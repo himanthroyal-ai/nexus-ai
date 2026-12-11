@@ -1,11 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, signInAs, test } from './fixtures';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
-async function seriousViolations(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+async function seriousViolations(page: Page, exclude: string[] = []) {
+  let builder = new AxeBuilder({ page }).withTags(WCAG_TAGS);
+  for (const selector of exclude) builder = builder.exclude(selector);
+  const results = await builder.analyze();
   return results.violations
     .filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')
     .map((violation) => ({
@@ -15,15 +17,55 @@ async function seriousViolations(page: Page) {
     }));
 }
 
+async function useTheme(page: Page, theme: 'dark' | 'light') {
+  await page.addInitScript((value) => {
+    localStorage.setItem('nexus-theme', value);
+  }, theme);
+}
+
 for (const theme of ['dark', 'light'] as const) {
-  test(`overview has no serious accessibility violations (${theme})`, async ({ page }) => {
-    await page.addInitScript((value) => {
-      localStorage.setItem('nexus-theme', value);
-    }, theme);
+  test(`overview has no serious accessibility violations (${theme})`, async ({
+    memberPage: page,
+  }) => {
+    await useTheme(page, theme);
     await page.goto('/');
     await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
     await expect(page.getByRole('status')).toContainText('Operational');
 
+    expect(await seriousViolations(page)).toEqual([]);
+  });
+
+  test(`sign-in page has no serious accessibility violations (${theme})`, async ({ page }) => {
+    await useTheme(page, theme);
+    // Show both provider buttons, as a configured project would.
+    await page.route('**/auth/v1/settings', (route) =>
+      route.fulfill({ json: { external: { github: true, google: true } } }),
+    );
+    await page.goto('/sign-in');
+    await expect(page.getByRole('button', { name: 'Continue with GitHub' })).toBeVisible();
+
+    expect(await seriousViolations(page)).toEqual([]);
+  });
+
+  test(`onboarding has no serious accessibility violations (${theme})`, async ({
+    page,
+    newcomer,
+    baseURL,
+  }) => {
+    await useTheme(page, theme);
+    await signInAs(page, newcomer, new URL(baseURL ?? '').origin);
+    await page.goto('/onboarding');
+    await expect(page.getByRole('checkbox', { name: 'I am 18 or older.' })).toBeVisible();
+
+    // Cloudflare's widget is a third-party iframe; our own markup is what is checked here.
+    expect(await seriousViolations(page, ['iframe[src*="challenges.cloudflare.com"]'])).toEqual([]);
+  });
+}
+
+for (const path of ['/terms', '/privacy']) {
+  test(`${path} has no serious accessibility violations`, async ({ page }) => {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
   });
 }

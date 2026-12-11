@@ -14,15 +14,23 @@ export function log(level: LogLevel, message: string, fields: Record<string, unk
 }
 
 const MAX_MESSAGE_LENGTH = 500;
+const MAX_CAUSE_DEPTH = 3;
 
-/** Error details for logs (never for responses). */
-export function serializeError(error: unknown): Record<string, unknown> {
+/**
+ * Error details for logs (never for responses), including the chain of causes: a user-safe
+ * AppError often wraps the error that explains it.
+ */
+export function serializeError(error: unknown, depth = 0): Record<string, unknown> {
   if (error instanceof Error) {
-    return {
+    const serialized: Record<string, unknown> = {
       name: error.name,
       message: error.message.slice(0, MAX_MESSAGE_LENGTH),
       stack: error.stack,
     };
+    if (error.cause !== undefined && depth < MAX_CAUSE_DEPTH) {
+      serialized.cause = serializeError(error.cause, depth + 1);
+    }
+    return serialized;
   }
   return { name: 'NonError', message: String(error).slice(0, MAX_MESSAGE_LENGTH) };
 }

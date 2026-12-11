@@ -41,10 +41,11 @@ jobs:
       - run: pnpm test:coverage
       - run: pnpm build
 
+  # One job for everything that needs the local Supabase stack, so its images are pulled once.
   e2e:
-    name: End-to-end (Playwright)
+    name: Database and end-to-end
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,6 +56,20 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Database, Auth, the Data API, Storage and the gateway; nothing the tests don't use.
+      # Throwaway signing keys and settings, created on the runner (never committed). The CLI
+      # prints the stack's keys when it starts, so its output stays out of the log (errors
+      # still show).
+      - name: Start local Supabase
+        run: pnpm db:start -x realtime,imgproxy,mailpit,studio,edge-runtime,logflare,vector,supavisor > /dev/null
+      - name: Write local settings for the Worker and the web build
+        run: pnpm dev:env
+      - name: Database tests (pgTAP)
+        run: pnpm db:test
+      - name: Database lint and security advisors
+        run: pnpm db:lint
+      - name: Generated database types match the migrations
+        run: pnpm db:types && git diff --exit-code -- apps/api/src/db/database.types.ts
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm e2e
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

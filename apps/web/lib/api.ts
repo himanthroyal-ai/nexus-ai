@@ -1,10 +1,18 @@
 import {
   ErrorEnvelopeSchema,
   HealthResponseSchema,
+  MeResponseSchema,
+  PreferencesSchema,
   type ErrorBody,
   type HealthResponse,
+  type MeResponse,
+  type OnboardingRequest,
+  type Preferences,
+  type PreferencesPatch,
 } from '@nexus/shared';
+import { isAuthRetryableFetchError } from '@supabase/auth-js';
 import type { z } from 'zod';
+import { authClient } from './auth';
 import { API_ORIGIN } from './config';
 
 /** A failed API call. `body` is the server's error envelope when one was returned. */
@@ -30,27 +38,40 @@ export interface RequestOptions {
   timeoutMs?: number;
 }
 
+export interface SendOptions extends RequestOptions {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  /** Sent as JSON. */
+  body?: unknown;
+}
+
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 /**
- * GETs a JSON resource and validates it against `schema`, so a contract mismatch fails loudly
- * here instead of deep inside the UI.
+ * Sends one request and validates the JSON reply against `schema`, so a contract mismatch
+ * fails loudly here instead of deep inside the UI.
  */
-export async function apiGet<T>(
+async function send<T>(
   path: string,
   schema: z.ZodType<T>,
-  options: RequestOptions = {},
+  options: SendOptions,
+  accessToken?: string,
 ): Promise<T> {
   const timeout = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
 
+  const headers: Record<string, string> = { accept: 'application/json' };
+  if (options.body !== undefined) headers['content-type'] = 'application/json';
+  if (accessToken !== undefined) headers.authorization = `Bearer ${accessToken}`;
+
   const response = await fetch(`${API_ORIGIN}${path}`, {
-    method: 'GET',
-    headers: { accept: 'application/json' },
+    method: options.method ?? 'GET',
+    headers,
+    ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
     signal,
   });
 
-  const payload: unknown = await response.json().catch(() => null);
+  const payload: unknown =
+    response.status === 204 ? undefined : await response.json().catch(() => null);
 
   if (!response.ok) {
     const envelope = ErrorEnvelopeSchema.safeParse(payload);
@@ -64,6 +85,88 @@ export async function apiGet<T>(
   return parsed.data;
 }
 
+/** GETs a public JSON resource. */
+export function apiGet<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  options: RequestOptions = {},
+): Promise<T> {
+  return send(path, schema, { ...options, method: 'GET' });
+}
+
+function isUnauthorized(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 401;
+}
+
+async function currentAccessToken(): Promise<string> {
+  // Refreshes the token first when it is about to expire.
+  const { data, error } = await authClient().getSession();
+  if (error) throw error;
+  if (!data.session) throw new ApiError(401, null, 'Sign in to continue.');
+  return data.session.access_token;
+}
+
+/**
+ * Calls an endpoint as the signed-in user. When the API refuses the token (for example
+ * because this device's clock is off), the session is refreshed once and the call repeated;
+ * a 401 means nothing ran on the server, so repeating is safe. If the token is still refused,
+ * this device signs out, which sends the user back to the sign-in page.
+ */
+export async function apiRequest<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  options: SendOptions = {},
+): Promise<T> {
+  const accessToken = await currentAccessToken();
+  try {
+    return await send(path, schema, options, accessToken);
+  } catch (error) {
+    if (!isUnauthorized(error)) throw error;
+  }
+
+  const { data, error } = await authClient().refreshSession();
+  // Offline or the auth server is down: keep the session and let the caller offer a retry.
+  if (error && isAuthRetryableFetchError(error)) throw error;
+  if (data.session) {
+    try {
+      return await send(path, schema, options, data.session.access_token);
+    } catch (retryError) {
+      if (!isUnauthorized(retryError)) throw retryError;
+    }
+  }
+
+  await authClient()
+    .signOut({ scope: 'local' })
+    .catch(() => undefined);
+  throw new ApiError(401, null, 'Your session has ended. Sign in again.');
+}
+
 export function fetchHealth(options?: RequestOptions): Promise<HealthResponse> {
   return apiGet('/api/v1/health', HealthResponseSchema, { timeoutMs: 5_000, ...options });
+}
+
+export function fetchMe(options?: RequestOptions): Promise<MeResponse> {
+  return apiRequest('/api/v1/me', MeResponseSchema, options);
+}
+
+export function completeOnboarding(
+  body: OnboardingRequest,
+  options?: RequestOptions,
+): Promise<MeResponse> {
+  return apiRequest('/api/v1/me/onboarding', MeResponseSchema, {
+    ...options,
+    method: 'POST',
+    body,
+  });
+}
+
+export function updatePreferences(
+  patch: PreferencesPatch,
+  options?: RequestOptions,
+): Promise<Preferences> {
+  return apiRequest('/api/v1/me/preferences', PreferencesSchema, {
+    ...options,
+    method: 'PATCH',
+    body: patch,
+  });
 }

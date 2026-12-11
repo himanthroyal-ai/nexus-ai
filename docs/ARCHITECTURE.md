@@ -368,7 +368,7 @@ If retrieval finds nothing relevant, the answer says so instead of guessing.
 |---|---|---|---|---|
 | Local | `next dev` | `wrangler dev` | Supabase in Docker | Ollama + your free API keys (Workers AI calls count against your daily neurons) |
 | CI | static build + Playwright | Workers test pool | Supabase in Docker (migrations + pgTAP), only when DB code changes | Fakes; live smoke tests on demand |
-| Production | Worker static assets | Same Worker, `/api/*` (`*.workers.dev`, free) | Supabase Free project (Mumbai region) | Groq, Workers AI, Gemini (opt-in) |
+| Production | Worker static assets | Same Worker, `/api/*` (`*.workers.dev`, free) | Supabase Free project (Singapore, `ap-southeast-1`: next to the TurnRunner, which runs where the spike's requests landed) | Groq, Workers AI, Gemini (opt-in) |
 
 **Scheduled jobs.** These use ≤ 3 of the account's 5 cron triggers. Cron also gets only 10 ms of CPU, so each job just calls a SQL function.
 - **Hourly:** usage rollups.

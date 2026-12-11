@@ -38,7 +38,7 @@ function fromHttpException(error: HTTPException): unknown {
 }
 
 /** Builds the JSON error envelope response; logs anything that is our fault. */
-export function errorResponse(c: Context<AppEnv>, error: unknown): Response {
+export function errorResponse<E extends AppEnv>(c: Context<E>, error: unknown): Response {
   // requestContext runs first, so the trace id is normally set already.
   const traceId = (c.get('traceId') as string | undefined) ?? newTraceId();
   const normalized = error instanceof HTTPException ? fromHttpException(error) : error;
@@ -72,9 +72,9 @@ export function validationErrorMessage(error: ZodError): string {
   return `Invalid request. ${details.join('; ')}`;
 }
 
-export function validationHook(
+export function validationHook<E extends AppEnv>(
   result: { success: true } | { success: false; error: ZodError },
-  c: Context<AppEnv>,
+  c: Context<E>,
 ): Response | undefined {
   if (result.success) return undefined;
   return errorResponse(c, new AppError('bad_request', validationErrorMessage(result.error)));

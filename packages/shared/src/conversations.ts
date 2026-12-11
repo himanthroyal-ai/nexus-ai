@@ -1,0 +1,43 @@
+import { z } from 'zod';
+
+export const ConversationSchema = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  pinned: z.boolean(),
+  archived: z.boolean(),
+  projectId: z.uuid().nullable(),
+  modelPreference: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type Conversation = z.infer<typeof ConversationSchema>;
+
+/** One page of the sidebar: pinned first, then most recently updated. */
+export const ConversationPageSchema = z.object({
+  items: z.array(ConversationSchema),
+  /** Pass as `cursor` to get the next page; null on the last page. */
+  nextCursor: z.string().nullable(),
+});
+export type ConversationPage = z.infer<typeof ConversationPageSchema>;
+
+const TitleSchema = z.string().trim().max(200);
+const ModelPreferenceSchema = z.string().min(1).max(128);
+
+export const CreateConversationSchema = z.strictObject({
+  title: TitleSchema.optional(),
+  projectId: z.uuid().optional(),
+  modelPreference: ModelPreferenceSchema.optional(),
+});
+export type CreateConversation = z.infer<typeof CreateConversationSchema>;
+
+export const UpdateConversationSchema = z
+  .strictObject({
+    title: TitleSchema.optional(),
+    pinned: z.boolean().optional(),
+    archived: z.boolean().optional(),
+    /** null removes the conversation from its project. */
+    projectId: z.uuid().nullable().optional(),
+    modelPreference: ModelPreferenceSchema.nullable().optional(),
+  })
+  .refine((patch) => Object.keys(patch).length > 0, 'Send at least one field to change.');
+export type UpdateConversation = z.infer<typeof UpdateConversationSchema>;

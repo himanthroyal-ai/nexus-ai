@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 
-test.describe('app shell', () => {
-  test('renders the overview with a live API status', async ({ page }) => {
+test.describe('app shell (signed in)', () => {
+  test('renders the overview with a live API status', async ({ memberPage: page }) => {
     await page.goto('/');
 
     await expect(page).toHaveTitle('Overview · NEXUS AI');
@@ -15,7 +15,7 @@ test.describe('app shell', () => {
     await expect(panel).toContainText(/\d+ ms/);
   });
 
-  test('re-checks the API on demand', async ({ page }) => {
+  test('re-checks the API on demand', async ({ memberPage: page }) => {
     await page.goto('/');
     await expect(page.getByRole('status')).toContainText('Operational');
 
@@ -25,7 +25,7 @@ test.describe('app shell', () => {
     await expect(page.getByRole('status')).toContainText('Operational');
   });
 
-  test('switches theme and remembers it after a reload', async ({ page }) => {
+  test('switches theme and remembers it after a reload', async ({ memberPage: page }) => {
     await page.goto('/');
     const html = page.locator('html');
     await expect(html).toHaveClass(/\bdark\b/);
@@ -40,7 +40,7 @@ test.describe('app shell', () => {
   });
 
   test('collapses and expands the sidebar, keeping focus on the toggle', async ({
-    page,
+    memberPage: page,
     isMobile,
   }) => {
     test.skip(isMobile, 'The sidebar is a drawer on small screens');
@@ -61,7 +61,10 @@ test.describe('app shell', () => {
     await expect(sidebar).toBeHidden();
   });
 
-  test('opens and closes the navigation drawer on small screens', async ({ page, isMobile }) => {
+  test('opens and closes the navigation drawer on small screens', async ({
+    memberPage: page,
+    isMobile,
+  }) => {
     test.skip(!isMobile, 'Desktop shows the sidebar column instead');
     await page.goto('/');
 
@@ -77,9 +80,11 @@ test.describe('app shell', () => {
     await expect(drawer).toBeHidden();
   });
 
-  test('offers a skip link to the main content', async ({ page, isMobile }) => {
+  test('offers a skip link to the main content', async ({ memberPage: page, isMobile }) => {
     test.skip(isMobile, 'Keyboard navigation');
     await page.goto('/');
+    // The shell appears once the account has loaded.
+    await expect(page.getByRole('heading', { name: 'Welcome to NEXUS AI' })).toBeVisible();
     await page.keyboard.press('Tab');
     const skip = page.getByRole('link', { name: 'Skip to content' });
     await expect(skip).toBeFocused();
@@ -95,7 +100,8 @@ test.describe('not found', () => {
     expect(response?.status()).toBe(404);
     await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
 
+    // Signed out, the way home leads to the sign-in page.
     await page.getByRole('link', { name: 'Back to NEXUS AI' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to NEXUS AI' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sign in to NEXUS AI' })).toBeVisible();
   });
 });

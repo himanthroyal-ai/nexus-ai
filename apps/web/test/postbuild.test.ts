@@ -114,6 +114,38 @@ describe('postbuild', () => {
     expect(html.indexOf('Content-Security-Policy')).toBeLessThan(html.indexOf('<script'));
   });
 
+  it('builds the policy from the settings the pages were built with', async () => {
+    await put('index.html', PAGE);
+    await postbuild(outDir, { csp: { supabaseUrl: 'https://abc.supabase.co' } });
+    expect(await read('index.html')).toContain(
+      "connect-src 'self' https://abc.supabase.co/auth/v1/;",
+    );
+  });
+
+  it('checks every text file for secrets and reports how many it read', async () => {
+    await put('index.html', PAGE);
+    await put('_next/static/chunks/app.js', 'console.log(1)');
+    await put('_next/static/media/font.woff2', 'binary');
+    const result = await postbuild(outDir, { env: {} });
+    expect(result.scannedFiles).toBe(2);
+  });
+
+  it('stops before changing anything when the output contains a secret', async () => {
+    await put('index.html', PAGE);
+    await put('_next/static/chunks/app.js', 'const key="sb_secret_abc123"');
+    await expect(postbuild(outDir)).rejects.toThrow(
+      /output contains secrets\.\n {2}_next\/static\/chunks\/app\.js: a Supabase secret key/,
+    );
+    expect(await read('index.html')).toBe(PAGE);
+  });
+
+  it('stops when a public build setting is named like a secret', async () => {
+    await put('index.html', PAGE);
+    await expect(
+      postbuild(outDir, { env: { NEXT_PUBLIC_SUPABASE_SECRET_KEY: 'x' } }),
+    ).rejects.toThrow(/NEXT_PUBLIC_SUPABASE_SECRET_KEY would be published/);
+  });
+
   it('refuses an output folder without pages', async () => {
     await put('__next._tree.txt', 'tree');
     await expect(postbuild(outDir)).rejects.toThrow(/No HTML files found/);

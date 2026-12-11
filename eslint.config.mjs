@@ -19,6 +19,8 @@ export default defineConfig(
     'blob-report/',
     '**/worker-configuration.d.ts',
     '**/next-env.d.ts',
+    // Generated from the local database by `pnpm db:types`; CI checks it is current.
+    'apps/api/src/db/database.types.ts',
     // Throwaway measurement code (Phase 1 runtime spike); deleted after the report.
     'spikes/',
   ]),
@@ -59,5 +61,43 @@ export default defineConfig(
   {
     files: ['**/test/**/*.ts', 'e2e/**/*.ts'],
     rules: { '@typescript-eslint/no-non-null-assertion': 'off' },
+  },
+
+  // Secret-key quarantine (SECURITY §3.4). The Supabase secret key bypasses Row Level
+  // Security: only apps/api/src/db/system-db.ts may read it, and only system-repo.ts may
+  // import that module. Everything else works with the user's own token.
+  {
+    files: ['apps/**/*.{ts,tsx}', 'packages/**/*.ts'],
+    ignores: ['apps/api/src/db/system-db.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...[
+          "MemberExpression[property.name='SUPABASE_SECRET_KEY']",
+          "MemberExpression[property.value='SUPABASE_SECRET_KEY']",
+          "ObjectPattern > Property[key.name='SUPABASE_SECRET_KEY']",
+        ].map((selector) => ({
+          selector,
+          message: 'Only apps/api/src/db/system-db.ts may read the Supabase secret key.',
+        })),
+      ],
+    },
+  },
+  {
+    files: ['apps/**/*.{ts,tsx}', 'packages/**/*.ts'],
+    ignores: ['apps/api/src/db/system-repo.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '(^|/)system-db(\\.ts)?$',
+              message: 'Use system-repo.ts: it is the only module allowed to use the secret key.',
+            },
+          ],
+        },
+      ],
+    },
   },
 );

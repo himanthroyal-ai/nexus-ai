@@ -123,7 +123,7 @@ Full matrix from SECURITY.md §15 plus performance tests; consolidated **TEST_RE
 
 ### Phase 11 — Free deployment · M
 - **Hosting:** one Cloudflare Worker serving the static UI, `/api/*` and cron, plus Durable Objects.
-- **Database:** Supabase production project (Mumbai region), with migrations applied via CI.
+- **Database:** Supabase production project (Singapore region, next to the Durable Objects), with migrations applied via CI.
 - **Secrets and CI:** secrets per environment; GitHub Actions deploy jobs; nightly encrypted database dump.
 - **Smoke tests:** run against production.
 - **Cost checklist** (FREE_TIER_MATRIX §7): every dashboard shows the free plan, no payment method on any account, and the quota guard is active.
@@ -140,8 +140,9 @@ Measured, before/after: API latency (p50/p95), DB query plans, embedding batchin
 |---|---|---|
 | Phase 1 | GitHub (you already have the `gh` CLI) | Repository + CI. **Private until the project is complete** (a $12/month free CI credit, blocked rather than billed when used up); made public afterwards, with your go-ahead and a full secret scan first. |
 | Phase 1 | Cloudflare (free, no card) ✅ connected | Runtime spike (done); then Workers, Workers AI, Durable Objects, Turnstile |
-| Phase 2 | Supabase (free) | Production DB/Auth/Storage (local dev runs in Docker) |
-| Phase 2 | GitHub OAuth app + Google OAuth client | "Sign in with GitHub/Google" |
+| Phase 2 | Supabase (free) ✅ account ready | Production DB/Auth/Storage. The project itself is created in Phase 11: until then everything runs on the local stack in Docker, and an idle Free project pauses after 7 days. |
+| Phase 2 | GitHub OAuth app for local use | A real sign-in test on your machine |
+| Phase 11 | GitHub OAuth app + Google OAuth client for the live site | "Sign in with GitHub/Google" in production |
 | Phase 3 | GroqCloud (free) | First real model API key |
 | Phase 4 | Google AI Studio (optional) | Gemini opt-in provider (never link billing) |
 | Phase 8 | Tavily, Exa, Firecrawl (free, no card) | Web search chain |

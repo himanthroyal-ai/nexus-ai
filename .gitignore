@@ -22,9 +22,12 @@ blob-report/
 .env.*
 !.env.example
 !apps/web/.env.development
+!apps/web/.env.production
 .dev.vars
 .dev.vars.*
 !.dev.vars.example
+# Local Supabase JWT signing key (private key; `pnpm db:keys` regenerates it)
+supabase/signing_keys.json
 
 # OS / editor
 .DS_Store

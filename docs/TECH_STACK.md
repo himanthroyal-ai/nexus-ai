@@ -18,9 +18,9 @@
 | Auth verification | **jose** (JWKS, ES256) | Standard, Workers-compatible; JWKS cached at module scope. |
 | Coordination state | **Durable Objects (SQLite-backed)** | Atomic, strongly consistent quota/breaker/rate-limit state with no external subrequests and no billing path. Replaces Upstash. |
 | Database | **Supabase Postgres** + **pgvector** (`halfvec`) + **pg_trgm** | Relational data, vectors and full-text search in one place, with RLS. |
-| Data access | **supabase-js** (PostgREST + Storage) with **RPCs for hot paths** | Runs as the user so RLS applies; one round trip per turn phase. Can be slimmed to `postgrest-js` if Phase 2 measurements show CPU or bundle cost. |
-| Auth | **Supabase Auth**: GitHub + Google OAuth first; email/password once a free SMTP provider is verified | Built-in SMTP only sends 2 emails/hour, and only to team addresses. |
-| Bot protection | **Cloudflare Turnstile** (free) via Supabase's CAPTCHA integration | Stops scripted signups from draining shared quotas. |
+| Data access | **`@supabase/postgrest-js`** with **RPCs for hot paths** | Runs as the user so RLS applies; one round trip per turn phase. Since Phase 2 the Worker uses PostgREST's client on its own instead of all of `supabase-js`: it needs nothing else yet. Storage access is added in Phase 6. |
+| Auth | **Supabase Auth**: GitHub + Google OAuth first; email/password once a free SMTP provider is verified | Built-in SMTP only sends 2 emails/hour, and only to team addresses. The browser uses `@supabase/auth-js` directly (PKCE). |
+| Bot protection | **Cloudflare Turnstile** (free) on onboarding, verified by the Worker | Stops scripted signups from draining shared quotas. Supabase's CAPTCHA integration doesn't cover OAuth sign-ins. |
 | File storage | **Supabase Storage** (private buckets, signed upload URLs) | 1 GB free, no card. R2 is avoided because it can bill. |
 | AI providers | **Groq**, **Workers AI**, **Gemini (opt-in)**, **Ollama (dev)** | See §2. |
 | Embeddings | **EmbeddingGemma 2** (Workers AI) → 512-dim `halfvec` | Multilingual, ~65M free tokens/day, no training on inputs, open weights. |
@@ -108,6 +108,7 @@ The Free Worker gets 10 ms of CPU per request, but **time spent waiting on netwo
 ## 6. Dependency budget
 
 - **Worker bundle target: < 1 MB** (startup must finish within 1 s; smaller means faster cold starts). Allowed runtime deps: `hono`, `@hono/zod-openapi`, `zod`, `jose`, `@supabase/supabase-js` (or its sub-clients). Every addition needs a reason in the PR.
+  - *Measured in Phase 2:* **582 KiB minified, 137 KiB gzipped**, now with `jose` and `@supabase/postgrest-js`.
   - *Measured in Phase 1:* **528 KiB minified, 119 KiB gzipped**. Zod is most of it: its 64 bundled error-message locales (364 KiB before minification) are pulled in although we use none. Trimming them is a Phase 12 item. Local startup profiling showed ~32 ms. On Cloudflare, the larger, unminified spike bundle (814 KiB, 131 KiB gzipped) started in 24 ms, far inside the 1 s limit.
 - **Frontend:** heavy modules (pdfjs, mammoth, Shiki grammars, Pyodide) are **lazy-loaded** on the screens that need them; the chat screen's initial JS stays lean.
 - **No provider SDKs:** thin `fetch` adapters with shared error, usage and streaming handling.
@@ -135,8 +136,8 @@ All versions are exact (no `^`), and pnpm's supply-chain gate holds back anythin
 | Where | Variables (names only; values never committed) |
 |---|---|
 | Web (public, baked into the static build) | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` |
-| API Worker (secrets via `wrangler secret put`; local `.dev.vars`) | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `TAVILY_API_KEY`, `EXA_API_KEY`, `FIRECRAWL_API_KEY`, `LOG_HMAC_KEY`, later `BYOK_ENCRYPTION_KEY` |
+| API Worker (secrets via `wrangler secret put`; local `.dev.vars`) | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `TURNSTILE_SECRET_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `TAVILY_API_KEY`, `EXA_API_KEY`, `FIRECRAWL_API_KEY`, `LOG_HMAC_KEY`, later `BYOK_ENCRYPTION_KEY` |
 | API Worker bindings (`wrangler.jsonc`) | `AI` (Workers AI), `ASSETS` (static UI), `QUOTA` + `USER_LIMITER` (Durable Objects), cron schedules (≤ 3 of the account's 5) |
 | GitHub Actions secrets | `CLOUDFLARE_API_TOKEN` (Workers-edit scope only), `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `BACKUP_PUBLIC_KEY` |
 
-`.env.example` / `.dev.vars.example` files document every variable. CI fails if a secret-named variable shows up in the client bundle.
+`.env.example` / `.dev.vars.example` files document every variable. The web build stops if a secret shows up in its output (`apps/web/scripts/leak-guard.ts`).

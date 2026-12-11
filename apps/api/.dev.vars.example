@@ -1,4 +1,13 @@
-# Local-only secrets for `wrangler dev`. Copy to .dev.vars (git-ignored) and fill in.
-# Phase 1 needs none. Later phases add, for example:
-# SUPABASE_SECRET_KEY=
-# GROQ_API_KEY=
+# Settings the Worker reads. Locally they live in apps/api/.dev.vars (git-ignored), which
+# `pnpm dev:env` writes from the running local Supabase stack. Production values are set with
+# `wrangler secret put` (Phase 11). `pnpm types` reads the names from this file.
+# Never put real values here.
+
+# Supabase project URL, e.g. https://<project-ref>.supabase.co
+SUPABASE_URL=
+# Publishable key (sb_publishable_…). Public: the browser has it too.
+SUPABASE_PUBLISHABLE_KEY=
+# Secret key (sb_secret_…). Bypasses Row Level Security: only src/db/system-db.ts reads it.
+SUPABASE_SECRET_KEY=
+# Cloudflare Turnstile secret, for verifying the onboarding challenge.
+TURNSTILE_SECRET_KEY=

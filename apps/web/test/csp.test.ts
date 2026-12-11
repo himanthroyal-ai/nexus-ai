@@ -53,14 +53,63 @@ describe('injectCsp', () => {
   });
 });
 
+/** The policy as a map of directive name to its sources. */
+function directives(csp: string): Map<string, string[]> {
+  return new Map(
+    csp.split('; ').map((directive) => {
+      const [name = '', ...sources] = directive.split(' ');
+      return [name, sources];
+    }),
+  );
+}
+
 describe('buildCsp', () => {
   it('locks down everything except same-origin resources and hashed scripts', () => {
     const csp = buildCsp(["'sha256-abc'"]);
-    expect(csp).toContain("script-src 'self' 'sha256-abc'");
     expect(csp).toContain("object-src 'none'");
     expect(csp).toContain("base-uri 'none'");
-    expect(csp).toContain("connect-src 'self'");
     expect(csp).not.toContain('unsafe-eval');
     expect(csp).not.toMatch(/script-src[^;]*unsafe-inline/);
+    expect(directives(csp).get('script-src')).toEqual([
+      "'self'",
+      'https://challenges.cloudflare.com',
+      "'sha256-abc'",
+    ]);
+  });
+
+  it('lets the Turnstile check load its script and frame, and nothing else frame', () => {
+    const policy = directives(buildCsp([]));
+    expect(policy.get('frame-src')).toEqual(['https://challenges.cloudflare.com']);
+    expect(policy.get('default-src')).toEqual(["'self'"]);
+  });
+
+  it('shows profile pictures from the sign-in providers only', () => {
+    expect(directives(buildCsp([])).get('img-src')).toEqual([
+      "'self'",
+      'data:',
+      'blob:',
+      'https://avatars.githubusercontent.com',
+      'https://lh3.googleusercontent.com',
+    ]);
+  });
+
+  it('lets the browser reach Supabase Auth, and no other Supabase API', () => {
+    const policy = directives(buildCsp([], { supabaseUrl: 'https://abc.supabase.co/' }));
+    expect(policy.get('connect-src')).toEqual(["'self'", 'https://abc.supabase.co/auth/v1/']);
+  });
+
+  it('keeps only the origin of the Supabase URL it is given', () => {
+    const policy = directives(buildCsp([], { supabaseUrl: 'http://127.0.0.1:54321/rest/v1?x=1' }));
+    expect(policy.get('connect-src')).toEqual(["'self'", 'http://127.0.0.1:54321/auth/v1/']);
+  });
+
+  it('allows only same-origin connections in a build without Supabase settings', () => {
+    expect(directives(buildCsp([], { supabaseUrl: '' })).get('connect-src')).toEqual(["'self'"]);
+    expect(directives(buildCsp([])).get('connect-src')).toEqual(["'self'"]);
+  });
+
+  it('rejects a Supabase URL that is not http(s)', () => {
+    expect(() => buildCsp([], { supabaseUrl: 'javascript:alert(1)' })).toThrow(/http\(s\)/);
+    expect(() => buildCsp([], { supabaseUrl: 'not a url' })).toThrow();
   });
 });

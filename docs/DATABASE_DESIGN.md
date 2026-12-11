@@ -48,7 +48,7 @@ Conventions: `id uuid primary key default gen_random_uuid()`, `created_at timest
 | Table | Key columns | Notes |
 |---|---|---|
 | `auth.users` | managed by Supabase Auth | This **is** the `users` table from the brief. We never duplicate it. |
-| `profiles` | `id` (PK, FK → `auth.users` cascade), `display_name` (≤ 80), `avatar_url`, `timezone`, `onboarded_at`, `age_confirmed_at` (18+), `terms_accepted_at`, `terms_version` | Created by trigger on signup. The API refuses chat until age and terms are confirmed (Gemini's terms require adult users). **No role column**: admin is `auth.jwt()->'app_metadata'->>'role' = 'admin'`, which only the service key can set. |
+| `profiles` | `id` (PK, FK → `auth.users` cascade), `display_name` (≤ 80), `avatar_url`, `timezone` (IANA-style name, shape-checked only), `onboarded_at`, `age_confirmed_at` (18+), `terms_accepted_at`, `terms_version` | Created by trigger on signup. The API refuses chat until age and terms are confirmed (Gemini's terms require adult users). **No role column**: admin is `auth.jwt()->'app_metadata'->>'role' = 'admin'`, which only the service key can set. |
 | `user_preferences` | `user_id` (PK/FK), `custom_instructions` (≤ 4000), `response_style` (`balanced`/`concise`/`detailed`), `preferred_language` (BCP-47), `default_model` (`auto` or model id), `memory_enabled`, `memory_auto_extract`, `web_search_default`, `allow_training_providers` (bool, default **false**), `theme` | `allow_training_providers` gates providers whose *free* tier may use prompts for training (Gemini; see FREE_TIER_MATRIX §2.1). Even with opt-in, the router never sends them private context (ARCHITECTURE ADR-016). |
 | `projects` | `owner_id`, `name` (≤ 120), `description`, `instructions` (≤ 4000), `archived_at` | Sidebar "Projects": groups chats + knowledge bases + project-level instructions. `unique (id, owner_id)`. |
 
@@ -73,7 +73,7 @@ The **memory policy** (what may be stored) lives in code and is enforced before 
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `documents` | `owner_id`, `title`, `filename`, `mime_type`, `size_bytes`, `sha256`, `storage_path`, `status` (`uploaded`/`parsing`/`embedding`/`ready`/`failed`), `error`, `parser`, `page_count`, `chunk_count`, `token_count`, `language`, `fts_config regconfig` (default `english`) | `unique (owner_id, sha256)` deduplicates re-uploads. `unique (id, owner_id)`. Original file lives in the private Storage bucket `documents/{owner_id}/{document_id}`. |
+| `documents` | `owner_id`, `title`, `filename`, `mime_type`, `size_bytes`, `sha256`, `storage_path`, `status` (`uploaded`/`parsing`/`embedding`/`ready`/`failed`), `error`, `parser`, `page_count`, `chunk_count`, `token_count`, `language`, `fts_config text` (default `english`; an allow-listed configuration name, see §9) | `unique (owner_id, sha256)` deduplicates re-uploads. `unique (id, owner_id)`. Original file lives in the private Storage bucket `documents/{owner_id}/{document_id}`. |
 | `document_chunks` | `document_id` (FK⇢owner), `owner_id`, `ordinal`, `content` (≤ 8000 chars), `token_count`, `page_start`, `page_end`, `heading_path` (e.g. "2 Methods › 2.1 Data"), `char_start`, `char_end`, `fts tsvector generated always as (to_tsvector(fts_config, content)) stored`, `embedding halfvec(512)`, `embedding_model` | GIN on `fts`; btree `(owner_id, document_id)`; `unique (document_id, ordinal)`. |
 
 **Embedding standard:** `@cf/google/embeddinggemma-2` (Cloudflare Workers AI) truncated to **512 dimensions** (Matryoshka) and re-normalized, stored as `halfvec(512)` = 1,032 bytes per vector. `embedding_model` records `embeddinggemma-2@512`, so a future model change is detectable row by row. Queries and documents use the model's recommended prefixes (`task: search result | query: …` / `title: … | text: …`); this lives in `core.rag`, so ingestion and search can never disagree.
@@ -108,15 +108,18 @@ All tables have RLS **enabled**; `anon` has no grants on any application table.
 |---|---|---|---|---|
 | profiles, user_preferences | own | trigger only | own (no role fields exist) | via account deletion |
 | projects, conversations, knowledge_bases | own | own | own | own |
-| messages, message_citations | own | own¹ | own (`status`, `content` of own pending rows only) | own (cascade from conversation) |
+| messages | own | own: a `user` message, or an empty `pending` assistant placeholder¹ | own: an unfinished answer may only become `cancelled` (column grant: `status`) | own (cascade from conversation) |
+| message_citations | own | — (service, `finalize_turn`) | — | cascade |
 | message_feedback, memory_items | own | own | own | own |
-| documents, document_chunks, knowledge_base_documents | own | own | own | own |
+| documents | own | — (service, until the Phase 6 upload pipeline) | own (`title` only) | own |
+| document_chunks | own | — (service) | — (service) | cascade |
+| knowledge_base_documents | own | own | — | own |
 | tool_definitions, model_providers, models | all authenticated | — (service) | admin² | — |
 | agent_runs, tool_executions | own | — (service) | — (service) | cascade |
 | model_usage, user_daily_usage | own | — (service) | — (service) | — |
 | audit_logs | own | — (service) | — | — (retention cron) |
 
-"own" = `owner_id = (select auth.uid())` (the sub-select form is evaluated once per statement — Supabase's recommended pattern for RLS performance). ¹ A user writing fake rows into *their own* conversation can only affect themselves; the Worker validates role/ordering on the API path anyway. ² `(select auth.jwt()->'app_metadata'->>'role') = 'admin'`.
+"own" = `owner_id = (select auth.uid())` (the sub-select form is evaluated once per statement — Supabase's recommended pattern for RLS performance). ¹ Answers, `system` and `tool` messages are written only by the server (`finalize_turn`), so nobody can plant instructions or fake answers in a conversation through the Data API (§9). ² `(select auth.jwt()->'app_metadata'->>'role') = 'admin'`.
 
 **Service key discipline:** the Worker holds the secret key only for server-written tables and admin work. When it uses that key it must set `owner_id` from the verified JWT `sub` — never from the request — and a unit test asserts no service-key code path reads `owner_id` from request input.
 
@@ -179,5 +182,16 @@ Default per-user quotas (configurable, enforced server-side): 25 documents, 3,00
 
 - Forward-only SQL files `supabase/migrations/<timestamp>_<name>.sql`, generated with the Supabase CLI and reviewed in PRs.
 - Backward compatible by default: add columns nullable/with defaults → back-fill → enforce; never rename/drop in the same release that stops using a column.
-- Every migration is applied to a local Supabase (Docker) in CI, followed by pgTAP RLS tests, before `supabase db push` to production.
+- Every migration is applied to a local Supabase (Docker) in CI, followed by pgTAP RLS tests, before `supabase db push` to production. Since Phase 2 the same CI job also lints the schema, runs the security advisors and checks that the generated TypeScript types match.
 - Seed data (`supabase/seed.sql`): providers, models, tool definitions — no user data.
+
+## 9. Phase 2 implementation notes
+
+Decisions made while writing the migrations, beyond what the sections above planned:
+
+- **Only the server writes answers.** Through the Data API a user can insert just two kinds of message: their own `user` message, or an empty `pending` assistant placeholder. The only change they can make is to stop an unfinished answer (`cancelled`). Answer text and every `system` or `tool` message are written by `finalize_turn` with the secret key. Without this, a user could plant fake instructions or answers in their own history and replay them to the model; the prompt builder (Phase 3) also replays only `user` and `assistant` rows.
+- **Citations are written by the server** (`finalize_turn`), and a chunk citation must point at the same owner's chunk (composite foreign key). Deleting the document keeps the quote and sets `chunk_id` to null.
+- **The server creates document rows for now.** Users can read, rename and delete their documents; creating one waits for the Phase 6 upload pipeline, which validates the file first.
+- **`fts_config` is `text`, not `regconfig`:** an allow-listed configuration name, turned into a `regconfig` by `private.text_search_config()` (`simple` when none fits).
+- **`profiles.timezone` is shape-checked only** (an IANA-style name of at most 64 characters). Code that formats dates with it falls back to UTC for a zone it doesn't know.
+- **Advisor notes at info level are accepted for now:** some foreign keys have no index of their own, and some indexes are unused on an empty database. Phase 12 re-checks both with real data. There are no warnings at warning level or above, and CI fails if one appears.

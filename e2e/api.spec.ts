@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { localSupabase } from './support/supabase';
 
 const TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
 
@@ -36,5 +37,10 @@ test.describe('API through the Worker', () => {
     const html = await response.text();
     expect(html).toMatch(/<meta http-equiv="Content-Security-Policy" content="[^"]*'sha256-/);
     expect(html).not.toContain('unsafe-eval');
+
+    // The build read the same Supabase settings as the pages: only its Auth API is reachable.
+    const policy = /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(html)?.[1] ?? '';
+    const connect = policy.split('; ').find((directive) => directive.startsWith('connect-src'));
+    expect(connect).toBe(`connect-src 'self' ${localSupabase().url}/auth/v1/`);
   });
 });

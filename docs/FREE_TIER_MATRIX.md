@@ -262,8 +262,8 @@ Every provider's free quota is **shared by all users** (per project, organizatio
 | Real CPU of a streamed 1K/4K-token turn in a Free Worker | Confirms the 10 ms budget, or triggers the fallback runtime (ADR-015) | ✅ Answered by the Phase 1 spike (below) |
 | Rate Limiting binding available on Free (U) | Per-IP burst limits | ✅ Answered by the Phase 1 spike (below) |
 | Gemini per-project limits | Router configuration | When you create the key (read from AI Studio) |
-| Free custom SMTP for auth emails (U) | Email/password sign-up and reset | Phase 2 |
-| pgvector version on your project | Iterative scans for HNSW | Phase 2 |
+| Free custom SMTP for auth emails (U) | Email/password sign-up and reset | Moved to Phase 11: not checked in Phase 2, so sign-in is GitHub and Google only |
+| pgvector version on your project | Iterative scans for HNSW | Local stack: 0.8.2 on Postgres 17 (iterative scans need 0.8.0). The hosted project is checked when it is created (Phase 11). |
 | EmbeddingGemma 2 on Ollama = same model as Cloudflare's? (U) | Local/production vector compatibility | Phase 5 |
 
 ### Phase 1 spike results (2026-12-11)

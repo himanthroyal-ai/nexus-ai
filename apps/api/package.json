@@ -7,8 +7,8 @@
     "dev": "node scripts/ensure-assets-dir.mjs && wrangler dev --port 8787 --var ENVIRONMENT:development --var DEV_WEB_ORIGIN:http://localhost:3100",
     "preview": "wrangler dev --port 8787 --var ENVIRONMENT:test",
     "build": "node scripts/ensure-assets-dir.mjs && wrangler deploy --dry-run --outdir dist",
-    "types": "node scripts/ensure-assets-dir.mjs && wrangler types --strict-vars false",
-    "types:check": "node scripts/ensure-assets-dir.mjs && wrangler types --strict-vars false --check",
+    "types": "node scripts/ensure-assets-dir.mjs && wrangler types --strict-vars false --env-file .dev.vars.example",
+    "types:check": "node scripts/ensure-assets-dir.mjs && wrangler types --strict-vars false --env-file .dev.vars.example --check",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node scripts/ensure-assets-dir.mjs && vitest run",
     "test:coverage": "node scripts/ensure-assets-dir.mjs && vitest run --coverage"
@@ -17,7 +17,9 @@
     "@hono/zod-openapi": "1.6.4",
     "@nexus/core": "workspace:*",
     "@nexus/shared": "workspace:*",
+    "@supabase/postgrest-js": "2.120.0",
     "hono": "4.13.24",
+    "jose": "6.2.19",
     "zod": "4.6.7"
   },
   "devDependencies": {
