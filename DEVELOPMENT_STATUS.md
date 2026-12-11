@@ -4,8 +4,9 @@ _Last updated: 2026-12-11_
 
 ## Current phase
 
-**Phase 2 — Database & authentication: built and tested locally, including a real GitHub sign-in.** All four exit criteria pass on this machine (see below). One step remains, and it needs your approval:
-- **Commit and push.** Phase 2 isn't committed yet, so CI on GitHub hasn't run its new database job.
+**Phase 2 — Database & authentication: complete.** Every exit criterion is met:
+- green locally and in CI on GitHub (pull request #4);
+- a real GitHub sign-in worked from start to finish.
 
 **Phase 3** (chat engine) starts only after your approval.
 
@@ -15,7 +16,7 @@ _Last updated: 2026-12-11_
 |---|---|
 | 0 Research & planning | ✅ Complete |
 | 1 Project foundation | ✅ Complete (2026-12-11) |
-| 2 Database & authentication | 🟡 Built and tested locally, including a real GitHub sign-in (2026-12-11). CI on GitHub runs after the push. |
+| 2 Database & authentication | ✅ Complete (2026-12-11) |
 | 3 Chat engine | ⏳ |
 | 4 Model provider system | ⏳ |
 | 5 Memory engine | ⏳ |
@@ -110,7 +111,7 @@ _Last updated: 2026-12-11_
 | Accessibility (axe, WCAG 2.2 AA rules) | 0 serious or critical issues: overview, sign-in and onboarding in dark and light; Terms; Privacy; the 404 page | — |
 | Secret scan (gitleaks 8.30.1) | No leaks in the 191 files that would be committed. The first scan flagged a test fixture shaped like a private key; the test now builds it at run time. | — |
 | Build | Static export ✅: 8 pages, each with its own CSP; the leak guard checked 52 output files. Worker bundle 581.77 KiB (136.79 KiB gzipped) against a 64 MiB limit. | — |
-| CI on GitHub | Last run: Phase 1, all three jobs green. Phase 2 runs there after the push. | — |
+| **CI on GitHub** (pull request #4, Ubuntu 24.04) | All three jobs passed in 3 min 37 s:<br>• 200 unit tests;<br>• database: 114 pgTAP tests, no lint or advisor warnings, and the generated types match;<br>• end-to-end: 79 passed, 3 skipped by design;<br>• gitleaks over the full history: no leaks.<br>The bundle size is identical to the Windows build. | Same as local |
 
 Run them yourself with `pnpm check`, `pnpm e2e` and the `pnpm db:*` commands. See [README.md](README.md).
 
@@ -209,7 +210,7 @@ Still open:
 
 Not deployed:
 - The spike's two Workers ran on your Cloudflare account on 2026-12-11 and were deleted the same day.
-- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai), up to the end of Phase 1. Phase 2 is not committed yet. The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
+- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrives through pull request #4. The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
 
 ## Account security (2026-12-11)
 
@@ -221,5 +222,5 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Commit and push Phase 2** to the private repo, with your approval, and check that CI passes on GitHub.
-2. **Phase 3** (chat engine), with your approval.
+1. **Phase 3** (chat engine), with your approval.
+2. **Dependabot's update requests:** merge the Tailwind patch (#1) once it has caught up with Phase 2. Decline the major updates of the Node.js types (#2: we run Node 24) and of TypeScript (#3: version 7 fails CI, and the tooling doesn't support it yet), and tell Dependabot to skip those major versions.

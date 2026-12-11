@@ -46,7 +46,7 @@ Exit: your approval of the architecture.
 
 Exit: all checks green locally **and** in CI; `/api/health` returns 200 under `wrangler dev`; the shell renders in both themes; the Playwright smoke test passes; the spike report is written up with real numbers.
 
-### Phase 2 — Database & authentication · M
+### Phase 2 — Database & authentication · M (complete 2026-12-11)
 1. Local Supabase (Docker) + CLI scripts.
 2. Migrations for every table in DATABASE_DESIGN (identity, conversations, memory, documents, agents, usage, audit), with constraints, indexes and triggers.
 3. RLS policies + Storage policies; pgTAP isolation suite.
