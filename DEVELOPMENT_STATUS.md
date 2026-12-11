@@ -4,7 +4,9 @@ _Last updated: 2026-12-12_
 
 ## Current phase
 
-**Phase 3 — Chat engine: every task done and every exit criterion met locally; the pull request is next** (approved 2026-12-11, branch `phase-3-chat-engine`). Tasks, each verified on its own:
+**Phase 3 — Chat engine: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #5, waiting for your approval to merge), and a live answer from Groq streamed through the whole app. **Next: Phase 4, the model provider system, once you approve it.**
+
+Phase 3 tasks (approved 2026-12-11, branch `phase-3-chat-engine`), each verified on its own:
 
 - [x] 1. **Provider layer:** the `ChatModel` interface in `packages/core`; the Groq adapter (OpenAI-compatible streaming, cancellation, usage, typed errors, hidden reasoning); a scripted test model that production refuses. _59 tests, against a faked Groq; the live check against the real Groq passed in task 8._
 - [x] 2. **Database:** `begin_regenerate` (a new answer to an existing question), a per-user daily message cap (40 a day), rolling summaries, and answers left open by a dead turn are closed. _142 pgTAP tests pass (28 new)._
@@ -43,7 +45,7 @@ _Last updated: 2026-12-12_
 |---|---|
 | Unit tests for context and branching | ✅ 77 tests in `packages/core` for the context builder and the message tree. |
 | A live end-to-end streamed answer from the real provider | ✅ `pnpm e2e:live` passed on 2026-12-12: Groq streamed the answer in 57 pieces, the app saved and showed it, and a follow-up used the history (task 8). |
-| End-to-end tests for send, stop, edit, regenerate, branch switch and an interrupted stream | ✅ `e2e/chat.spec.ts`, on desktop and mobile. |
+| End-to-end tests for send, stop, edit, regenerate, branch switch and an interrupted stream | ✅ `e2e/chat.spec.ts`, on desktop and mobile, locally and in CI. |
 
 **Phase 2 — Database & authentication: complete** (2026-12-11). Every exit criterion was met, locally and in CI on GitHub (pull request #4), and a real GitHub sign-in worked from start to finish.
 
@@ -54,7 +56,7 @@ _Last updated: 2026-12-12_
 | 0 Research & planning | ✅ Complete |
 | 1 Project foundation | ✅ Complete (2026-12-11) |
 | 2 Database & authentication | ✅ Complete (2026-12-11) |
-| 3 Chat engine | 🟡 Done locally; pull request next |
+| 3 Chat engine | ✅ Complete (2026-12-12) |
 | 4 Model provider system | ⏳ |
 | 5 Memory engine | ⏳ |
 | 6 Document intelligence & RAG | ⏳ |
@@ -75,6 +77,17 @@ _Last updated: 2026-12-12_
 | The API rejects missing, expired and forged tokens | ✅ Tested in Cloudflare's runtime: no token, a malformed header, an expired token, an unsigned one (`alg: none`), HS256 algorithm confusion, an untrusted key, an unknown key id, another issuer or audience, the `anon` and `service_role` roles, anonymous users and a subject that isn't a user id. If the signing keys can't be fetched, the API answers 503 and lets no request through. |
 
 ## Completed modules
+
+### Phase 3 (2026-12-12)
+
+The task list under "Current phase" has the details and the tests. In short:
+
+- **Database:** two migrations (`chat_engine`, `chat_search`). They add regenerating answers, rolling summaries, the daily cap, the closing of answers left open, and chat search ([DATABASE_DESIGN §10](docs/DATABASE_DESIGN.md)).
+- **Worker (`apps/api`):** the `TurnRunner` Durable Object and the turn endpoints, typed stream events, the Groq adapter and the offline test model.
+- **`packages/core`:** the `ChatModel` interface, the context builder and the message tree.
+- **Web (`apps/web`):** the chat page, safe Markdown, stop, retry, edit, regenerate, branches, ratings, and the sidebar's chats with rename, pin, delete, search and live titles.
+- **Tests and tooling:** `e2e/chat.spec.ts` and `e2e/sidebar.spec.ts` run against the offline model. `pnpm e2e:live` is the hand-run live check against Groq.
+- **Docs:** README (real answers locally, the live check), ARCHITECTURE §5.1 and §6 (titles, the `title` event), and DATABASE_DESIGN §5 and §10.
 
 ### Phase 2 (2026-12-11)
 
@@ -133,11 +146,9 @@ _Last updated: 2026-12-12_
   Every action is pinned to a commit. Dependabot proposes updates weekly, holding back releases newer than 7 days.
 - **Runtime spike** ([spikes/runtime](spikes/runtime/README.md)): two throwaway Workers and scripts that measure CPU on the real Free plan through `wrangler tail`. It ran on 2026-12-11 (results below), and both Workers were then deleted.
 
-## Test results (2026-12-11, local, Windows)
+## Test results (local on Windows, and in CI on GitHub)
 
-| Suite | Result | Coverage (statements) |
-|---|---|---|
-Phase 3 so far (task 7 finished):
+Phase 3 (2026-12-12):
 
 | Suite | Result | Coverage (statements) |
 |---|---|---|
@@ -145,13 +156,14 @@ Phase 3 so far (task 7 finished):
 | `packages/core` | 77 passed | 96.7% |
 | `apps/web` unit | 156 passed | 92.1% |
 | `apps/api` (in Cloudflare's runtime) | 179 passed | 91.1%. The routes for a single conversation and for preferences are tested end to end against the real database instead (`e2e/account-api.spec.ts`). |
-| Database (pgTAP) | 159 passed, on the local database with the Phase 3 migrations applied. CI rebuilds it from scratch. | — |
+| Database (pgTAP) | 159 passed, locally and in CI, where the database is built from scratch. | — |
 | Database lint and advisors | No issues. The security and performance checks ran; health checks need a hosted project. The generated database types match the schema. | — |
 | End-to-end (Playwright: desktop, mobile) | 106 passed, 10 skipped by design (desktop-only or mobile-only checks), 0 failed. Retries are off locally, so nothing passed on a second try. | — |
 | Accessibility (axe, WCAG 2.2 AA rules) | 0 serious or critical issues. Checked: overview, sign-in and onboarding in dark and light; the chat with a formatted answer; the sidebar's chats and search results in dark and light; Terms; Privacy; the 404 page. | — |
-| Secret scan (gitleaks 8.30.1) | No leaks in the 247 files that would be committed, or in the 7 commits of history. It now also knows the shape of a Groq key. | — |
+| Secret scan (gitleaks 8.30.1) | No leaks in the 249 files of the Phase 3 commit or in the full history, locally and in CI. It now also knows the shape of a Groq key, and your real key's value appears in no committed file and no build output. | — |
 | Build | Static export ✅: 8 pages and the icon, each page with its own CSP; the leak guard checked 59 output files. Worker bundle 615.02 KiB (148.61 KiB gzipped) against a 64 MiB limit. | — |
 | Live Groq check (`pnpm e2e:live`, 2026-12-12) | Passed twice: a streamed answer, its title and a follow-up from Groq, saved and shown by the app | — |
+| **CI on GitHub** (pull request #5, Ubuntu 24.04) | All three jobs passed in 4 min 51 s:<br>• 425 unit tests;<br>• database: 159 pgTAP tests on a freshly built database, no lint or advisor warnings, and the generated types match;<br>• end-to-end: 106 passed, 10 skipped by design;<br>• gitleaks over the full history: no leaks.<br>The bundle size is identical to the Windows build. | Same as local |
 
 Phase 2 (2026-12-11):
 
@@ -269,7 +281,7 @@ Still open:
 
 Not deployed:
 - The spike's two Workers ran on your Cloudflare account on 2026-12-11 and were deleted the same day.
-- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrives through pull request #4. The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
+- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, and Phase 3 arrives through pull request #5. The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
 
 ## Account security (2026-12-11)
 
@@ -282,7 +294,7 @@ Not deployed:
 
 ## Next recommended task
 
-1. **The Phase 3 pull request**, after your go-ahead: commit, push `phase-3-chat-engine`, open the pull request, and merge once CI passes and you approve.
-2. **Phase 4 (model provider system)**, once you approve it.
+1. **Merge pull request #5**, once you approve it: `main` is fast-forwarded to the tested commits, as for Phase 2.
+2. **Phase 4 (model provider system)**, once you approve it: Gemini, Workers AI and Ollama adapters, the router, fallbacks and quota tracking.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.
