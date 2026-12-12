@@ -4,7 +4,9 @@ _Last updated: 2026-12-12_
 
 ## Current phase
 
-**Phase 4 — Model provider system: built and verified locally** (approved 2026-12-12, branch `phase-4-model-providers`). Nothing is committed yet: committing, pushing and the pull request wait for your OK. Gemini's and Ollama's live checks wait on their setup. Tasks, each verified on its own:
+**Phase 4 — Model provider system: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #6, waiting for your approval to merge), and live answers from Groq and Workers AI streamed through the whole app. Gemini and Ollama get their live checks once they're set up. **Next: Phase 5, the memory engine, once you approve it.**
+
+Phase 4 tasks (approved 2026-12-12, branch `phase-4-model-providers`), each verified on its own:
 
 - [x] 1. **Model registry** (`packages/core/src/models/registry.ts`): every free model NEXUS may call, in one typed list. Done 2026-12-12.
   - **8 models:**
@@ -154,9 +156,9 @@ _Last updated: 2026-12-12_
 
 | Criterion | Status |
 |---|---|
-| Contract tests for each adapter | ✅ locally (task 2); CI at the gate |
-| Simulated 429, 5xx and timeout tests prove fallback and circuit breakers | ✅ locally (task 4); CI at the gate |
-| A quota-exhaustion test | ✅ locally (task 5); CI at the gate |
+| Contract tests for each adapter | ✅ locally and in CI (task 2) |
+| Simulated 429, 5xx and timeout tests prove fallback and circuit breakers | ✅ locally and in CI (task 4) |
+| A quota-exhaustion test | ✅ locally and in CI (task 5) |
 | A live smoke test for each configured provider | ✅ Groq and Workers AI, the two configured, passed `pnpm test:live` and `pnpm e2e:live` on 2026-12-12 (task 7). Gemini and Ollama get theirs once they're set up. |
 
 **What I'll need from you,** each with exact steps when we get there:
@@ -182,7 +184,7 @@ _Last updated: 2026-12-12_
 | 1 Project foundation | ✅ Complete (2026-12-11) |
 | 2 Database & authentication | ✅ Complete (2026-12-11) |
 | 3 Chat engine | ✅ Complete (2026-12-12) |
-| 4 Model provider system | 🟡 In progress |
+| 4 Model provider system | ✅ Complete (2026-12-12) |
 | 5 Memory engine | ⏳ |
 | 6 Document intelligence & RAG | ⏳ |
 | 7 Agentic system | ⏳ |
@@ -202,6 +204,17 @@ _Last updated: 2026-12-12_
 | The API rejects missing, expired and forged tokens | ✅ Tested in Cloudflare's runtime: no token, a malformed header, an expired token, an unsigned one (`alg: none`), HS256 algorithm confusion, an untrusted key, an unknown key id, another issuer or audience, the `anon` and `service_role` roles, anonymous users and a subject that isn't a user id. If the signing keys can't be fetched, the API answers 503 and lets no request through. |
 
 ## Completed modules
+
+### Phase 4 (2026-12-12)
+
+The task list under "Current phase" has the details and the tests. In short:
+
+- **Database:** three migrations (`model_routing`, `quota`, `model_picker`). They add the model a chat prefers, the fair-share cap that shrinks with the free capacity left, usage records for every model call with daily totals, and the fallback notice saved with each answer ([DATABASE_DESIGN §5](docs/DATABASE_DESIGN.md)).
+- **Worker (`apps/api`):** adapters for Gemini, Workers AI and Ollama; the `ModelCoordinator` Durable Object for every model's health and quota; fallback in the turn; the per-user burst limit; the hourly job; and the model list and daily count endpoints.
+- **`packages/core`:** the model registry, the router, the circuit breaker and the quota counting.
+- **Web (`apps/web`):** the model picker, the fallback notice and the daily usage meter.
+- **Tests and tooling:** live checks for each configured provider (`pnpm e2e:live`, `pnpm --filter @nexus/api test:live`), and Workers AI through your Cloudflare token in development.
+- **Docs:** ARCHITECTURE (folders as built, §5.1, §7), DATABASE_DESIGN, FREE_TIER_MATRIX (capacity re-counted) and README (more AI providers).
 
 ### Phase 3 (2026-12-12)
 
@@ -314,7 +327,7 @@ Phase 3 tasks (approved 2026-12-11, branch `phase-3-chat-engine`), each verified
 
 ## Test results (local on Windows, and in CI on GitHub)
 
-Phase 4 (2026-12-12, local on Windows; CI runs when the pull request opens):
+Phase 4 (2026-12-12):
 
 | Suite | Result | Coverage (statements) |
 |---|---|---|
@@ -326,9 +339,10 @@ Phase 4 (2026-12-12, local on Windows; CI runs when the pull request opens):
 | Database lint and advisors | No issues. The security and performance checks ran; health checks need a hosted project. | — |
 | End-to-end (Playwright: desktop, mobile) | 118 passed, 14 skipped by design (desktop-only or mobile-only checks), 0 failed. No error-level server logs; every warning came from a test that stages a failure. | — |
 | Accessibility (axe, WCAG 2.2 AA rules) | 0 serious or critical issues. New: the chat with the model menu open, in dark and light. | — |
-| Secret scan (gitleaks 8.30.1) | No leaks in the 105 new or changed files, or in the history's 9 commits. Your Groq key and Cloudflare token appear in none of the 296 repository files and none of the 68 build files. | — |
+| Secret scan (gitleaks 8.30.1) | No leaks in the 105 files of the Phase 4 commit or in the full history, locally and in CI. Your Groq key and Cloudflare token appear in none of the 296 repository files and none of the 68 build files. | — |
 | Build | Static export ✅: 8 pages and the icon, each page with its own CSP; the leak guard checked 59 output files. Worker bundle 650.91 KiB (160.63 KiB gzipped) against a 64 MiB limit. | — |
 | Live checks (by hand, 2026-12-12) | `pnpm e2e:live`: 2 passed (Groq end to end; the picker with 5 real models, and the chosen one answering). `pnpm test:live`: 9 passed for Groq and Workers AI; Gemini and Ollama skipped until set up. | — |
+| **CI on GitHub** (pull request #6, Ubuntu 24.04) | All three jobs passed in 4 min 25 s:<br>• 738 unit tests, and the Worker types match its configuration;<br>• database: 198 pgTAP tests on a freshly built database, no lint or advisor warnings, and the generated types match;<br>• end-to-end: 118 passed, 14 skipped by design;<br>• gitleaks over the full history: no leaks.<br>The bundle size is identical to the Windows build. | Same as local |
 
 Phase 3 (2026-12-12):
 
@@ -477,7 +491,7 @@ Still open:
 
 Not deployed:
 - The spike's two Workers ran on your Cloudflare account on 2026-12-11 and were deleted the same day.
-- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, and Phase 3 through pull request #5 (merged 2026-12-12). The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
+- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, Phase 3 through pull request #5 (merged 2026-12-12), and Phase 4 arrives through pull request #6. The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
 
 ## Account security (2026-12-11)
 
@@ -490,8 +504,8 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Your OK to commit and push Phase 4 and open its pull request.** CI then runs everything again on GitHub. Once it's green, I record that here, and the merge waits for your OK, as before.
-2. **When you're ready:** a free Gemini key (exact steps then), and if you'd like Ollama's live check, the Qwen 3.5 4B download.
-3. **Then Phase 5 (memory engine),** once you approve it.
+1. **Merge pull request #6**, once you approve it: `main` is fast-forwarded to the tested commits, as for Phases 2 and 3.
+2. **Phase 5 (memory engine)**, once you approve it: embeddings, remembering what matters about you (with your control over it), and using it in answers.
+3. **When you're ready:** a free Gemini key (exact steps then), and if you'd like Ollama's live check, the Qwen 3.5 4B download.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.
