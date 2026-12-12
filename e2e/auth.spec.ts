@@ -238,7 +238,11 @@ test.describe('signed in', () => {
     await deleteTestUser(member);
 
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Sign in to NEXUS AI' })).toBeVisible();
+    // The app finds out by itself, in four steps (the API refuses the token, the refresh fails,
+    // it signs out, then goes to sign-in), which can take several seconds in a full parallel run.
+    await expect(page.getByRole('heading', { name: 'Sign in to NEXUS AI' })).toBeVisible({
+      timeout: 15_000,
+    });
     expect(await page.evaluate((key) => localStorage.getItem(key), AUTH_STORAGE_KEY)).toBeNull();
   });
 });

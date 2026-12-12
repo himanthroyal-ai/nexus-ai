@@ -30,6 +30,8 @@ function message(
     createdAt: T0,
     feedback: null,
     fallback: null,
+    memories: [],
+    forgottenMemories: 0,
     ...fields,
   };
 }
@@ -159,6 +161,20 @@ describe('chatReducer: a turn', () => {
       content: 'Hello',
       fallback: { from: 'groq:openai/gpt-oss-120b', reason: 'rate_limited' },
     });
+  });
+
+  it('lists the memories the answer used when its stream says so', () => {
+    const used = [
+      { id: '00000000-0000-4000-8000-0000000000e1', kind: 'fact', content: 'Has a dog' },
+    ] as const;
+    const state = run(
+      firstTurnState('Hi'),
+      event(meta('u1', 'a1')),
+      event({ type: 'delta', text: 'Hello' }),
+      event({ type: 'memories', memories: [...used] }),
+    );
+    expect(find(state, 'a1')).toMatchObject({ memories: used, forgottenMemories: 0 });
+    expect(find(state, 'u1')?.memories).toEqual([]);
   });
 
   it('shows an answer no model could take without a model', () => {

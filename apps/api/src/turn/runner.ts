@@ -11,8 +11,10 @@ import { turnRepo } from '../db/turn-repo';
 import { userDb } from '../db/user-db';
 import { log, serializeError } from '../log';
 import { largestLimits, modelCatalog } from '../providers';
+import { embedderFor } from '../providers/embeddings';
 import { modelHealth } from '../routing/health';
 import { eventStream, SSE_HEADERS } from './events';
+import { embedQuery } from './memory';
 import { runTurn, settleWithin, type TurnDeps, type TurnRequest } from './turn';
 
 export const BUSY_MESSAGE =
@@ -45,6 +47,11 @@ function runningTurn(): RunningTurn {
  */
 export class TurnRunner extends DurableObject {
   private current: RunningTurn | undefined;
+  /**
+   * The user had memory off at this conversation's last turn: its message isn't embedded, as
+   * nothing would be looked up. One turn late when they switch it back on.
+   */
+  private memoryOff = false;
 
   /** Starts a turn. Returns its event stream, or a JSON error envelope if it can't start. */
   async start(request: TurnRequest): Promise<Response> {
@@ -67,16 +74,44 @@ export class TurnRunner extends DurableObject {
         throw new AppError('payload_too_large', MESSAGE_TOO_LONG);
       }
       const turns = turnRepo(userDb(this.env, request.accessToken));
+      const embedder = embedderFor(this.env);
       // First the models' state: how much of today's free allowance is left sets the daily
-      // cap that saving the message checks (fair share).
-      const snapshot = await health.snapshot(request.traceId, models.available);
-      const began = await (action.kind === 'send'
+      // cap that saving the message checks (fair share). Beside it, a new message's
+      // embedding, with which saving it also finds the user's memories.
+      const [snapshot, query] = await Promise.all([
+        health.snapshot(request.traceId, models.available),
+        action.kind === 'send' && embedder && !this.memoryOff
+          ? embedQuery(embedder, action.content, request.traceId)
+          : undefined,
+      ]);
+      let began = await (action.kind === 'send'
         ? turns.beginTurn(request.conversationId, action.parentId, action.content, {
             capacityLeft: snapshot.capacityLeft,
+            query,
           })
         : turns.beginRegenerate(request.conversationId, action.assistantId, {
             capacityLeft: snapshot.capacityLeft,
           }));
+      this.memoryOff = began.preferences?.memory_enabled === false;
+      // A regenerated answer's question is known only now.
+      let recall = query;
+      if (action.kind === 'regenerate' && embedder && !this.memoryOff) {
+        const question = began.thread.at(-1);
+        recall =
+          question?.role === 'user'
+            ? await embedQuery(embedder, question.content, request.traceId)
+            : undefined;
+        if (recall) {
+          try {
+            began = { ...began, memories: await turns.matchMemories(recall) };
+          } catch (error) {
+            log('warn', 'memory_lookup_skipped', {
+              traceId: request.traceId,
+              error: serializeError(error),
+            });
+          }
+        }
+      }
 
       const { body, sink } = eventStream(() => {
         turn.controller.abort();
@@ -89,6 +124,8 @@ export class TurnRunner extends DurableObject {
         turns,
         system: systemRepo(this.env),
         now: () => Date.now(),
+        embedder,
+        queryEmbedding: recall,
       };
       const finished = runTurn(deps, request, began, sink, turn.controller.signal).then(
         (result) => {

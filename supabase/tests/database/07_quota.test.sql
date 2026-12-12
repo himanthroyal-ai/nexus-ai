@@ -19,7 +19,7 @@ select ok(
   bool_and(has_function_privilege('authenticated', f, 'execute'))
   and not bool_or(has_function_privilege('anon', f, 'execute')),
   'signed-in users, and only they, begin turns with the share of the allowance left')
-from unnest(array['public.begin_turn(uuid, uuid, text, real)',
+from unnest(array['public.begin_turn(uuid, uuid, text, real, extensions.halfvec, text)',
                   'public.begin_regenerate(uuid, uuid, real)']) as f;
 select ok(
   not bool_or(has_function_privilege(r, f, 'execute')),

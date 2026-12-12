@@ -72,16 +72,19 @@ test.describe('account', () => {
     expect(me.preferences.allowTrainingProviders).toBe(false);
   });
 
-  test('onboarding records consent, 18+ and the terms', async ({ request, alice }) => {
+  test('onboarding records consent, the memory choice, 18+ and the terms', async ({
+    request,
+    alice,
+  }) => {
     const response = await request.post('/api/v1/me/onboarding', {
       headers: as(alice),
-      data: { ...ONBOARDING, allowTrainingProviders: true },
+      data: { ...ONBOARDING, allowTrainingProviders: true, memoryEnabled: false },
     });
     expect(response.status()).toBe(200);
     expect(MeResponseSchema.parse(await response.json())).toMatchObject({
       onboarded: true,
       profile: { timezone: 'Asia/Kolkata' },
-      preferences: { allowTrainingProviders: true },
+      preferences: { allowTrainingProviders: true, memoryEnabled: false },
     });
 
     const me = MeResponseSchema.parse(

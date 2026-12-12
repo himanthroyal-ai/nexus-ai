@@ -134,6 +134,19 @@ describe('POST /api/v1/me/onboarding', () => {
     });
   });
 
+  it('saves the memory choice with the consent, when one is made', async () => {
+    const requests = fakeServices(TEST_KEY_PASS);
+
+    const response = await onboard({ ...VALID_BODY, memoryEnabled: false });
+
+    expect(response.status).toBe(200);
+    const choice = find(requests, '/rest/v1/user_preferences');
+    expect(JSON.parse(choice?.body ?? '')).toEqual({
+      allow_training_providers: false,
+      memory_enabled: false,
+    });
+  });
+
   it('accepts a real-key result only for this action and hostname', async () => {
     fakeServices(REAL_KEY_PASS);
     expect((await onboard(VALID_BODY, 'production')).status).toBe(200);

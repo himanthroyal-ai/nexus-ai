@@ -1,0 +1,63 @@
+{
+  "memories": [
+    { "id": "veg", "kind": "fact", "content": "Is vegetarian" },
+    { "id": "gluten", "kind": "fact", "content": "Can't eat gluten" },
+    { "id": "nurse", "kind": "fact", "content": "Works as a nurse on night shifts in Pune" },
+    { "id": "dog", "kind": "fact", "content": "Has a golden retriever called Max" },
+    {
+      "id": "rust",
+      "kind": "fact",
+      "content": "Has been learning Rust for a year, for embedded projects"
+    },
+    {
+      "id": "family",
+      "kind": "fact",
+      "content": "Lives in Bengaluru with her husband and two kids"
+    },
+    { "id": "windows", "kind": "fact", "content": "Uses Windows 11 at work" },
+    { "id": "guitar", "kind": "fact", "content": "Plays the guitar" },
+    { "id": "ca", "kind": "fact", "content": "Is studying for the CA exams in May 2027" },
+    { "id": "berlin", "kind": "episodic", "content": "Is moving to Berlin in March 2027" },
+    {
+      "id": "japan",
+      "kind": "episodic",
+      "content": "Is going to Japan for two weeks in April 2027"
+    },
+    {
+      "id": "marathon",
+      "kind": "episodic",
+      "content": "Is running the Mumbai marathon in January 2027"
+    }
+  ],
+  "queries": [
+    {
+      "text": "What should I cook for dinner tonight?",
+      "relevant": ["veg", "gluten"],
+      "maybe": ["family"]
+    },
+    { "text": "Recommend a good bread recipe", "relevant": ["gluten"], "maybe": ["veg"] },
+    { "text": "How do I keep my dog cool in summer?", "relevant": ["dog"] },
+    {
+      "text": "Help me set up a toolchain for programming microcontrollers",
+      "relevant": ["rust"],
+      "maybe": ["windows"]
+    },
+    { "text": "What documents do I need to rent a flat in Germany?", "relevant": ["berlin"] },
+    { "text": "Teach me some useful Japanese phrases", "relevant": ["japan"] },
+    { "text": "How should I train for a long-distance race?", "relevant": ["marathon"] },
+    { "text": "Make me a study timetable for the next few months", "relevant": ["ca"] },
+    { "text": "How can I sleep better during the day?", "relevant": ["nurse"] },
+    { "text": "Suggest a weekend outing for my family", "relevant": ["family"], "maybe": ["dog"] },
+    { "text": "Recommend some songs I can learn on my instrument", "relevant": ["guitar"] },
+    {
+      "text": "Which laptop should I buy for work?",
+      "relevant": ["windows"],
+      "maybe": ["nurse", "rust"]
+    },
+    { "text": "Explain how photosynthesis works", "relevant": [] },
+    { "text": "What is the capital of Australia?", "relevant": [] },
+    { "text": "Write a haiku about the sea", "relevant": [] },
+    { "text": "How do I convert a PDF to Word?", "relevant": [], "maybe": ["windows"] },
+    { "text": "What's the difference between a virus and bacteria?", "relevant": [] }
+  ]
+}

@@ -5,7 +5,7 @@ built to run entirely on free tiers. The UI is a static Next.js export served by
 Cloudflare Worker, which also serves the API under `/api/*`. Accounts, sign-in and data live
 in Supabase (Postgres with Row Level Security).
 
-**Status:** Phase 4 (model providers) is complete; Phase 5 (memory) is next. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)
+**Status:** Phase 4 (model providers) is complete; Phase 5 (memory) is built and verified locally, with CI next. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)
 for progress and [docs/](docs/) for the architecture, stack, free-tier limits, database
 design, security model, UI design and roadmap.
 
@@ -68,6 +68,8 @@ end-to-end tests run against it, so they never call an AI provider. In a message
 model, `[[slow]]`, `[[fail]]`, `[[fallback]]`, `[[cut]]`, `[[busy]]`, `[[long]]` and
 `[[markdown]]` change how it answers (`apps/api/src/providers/scripted.ts`). There are two
 offline models, so `[[fallback]]`, which fails only the first, shows another model taking over.
+For memory, `[[remember]]` makes the message a memory, and `[[update]]` replaces the first one
+the model was shown; an offline embedder finds memories that share words with a question.
 
 ### Real answers locally (Groq)
 
@@ -138,13 +140,14 @@ always passes and says it is for testing only.
 | `pnpm build` | Static export (with per-page CSP) + Worker dry-run bundle |
 | `pnpm e2e` | Playwright against the production build on desktop and mobile, with axe accessibility checks (needs the local stack) |
 | `pnpm e2e:live` | The live check against the real providers: Groq, and the model picker with the models set up here (needs your `GROQ_API_KEY`; by hand only, about five free requests a run) |
-| `pnpm --filter @nexus/api test:live` | Each provider that is set up, against the real service (by hand only) |
+| `pnpm --filter @nexus/api test:live` | Each provider that is set up, against the real service, and the memory relevance floor with the app's own embedder (by hand only). The floor's report is printed, for `packages/eval/reports` |
+| `pnpm --filter @nexus/eval eval:memory` | The memory extraction evaluation: precision and recall with the app's prompt, parser and memory policy. By hand only: about 40 free Groq requests. The report lands in `packages/eval/reports` |
 | `pnpm db:test` | pgTAP tests of the schema, Row Level Security and database functions |
 | `pnpm db:lint` | Schema lint plus Supabase's security and performance advisors; fails on any warning |
 | `pnpm db:types` | Regenerates `apps/api/src/db/database.types.ts` from the local database |
 | `pnpm format` | Apply Prettier |
 
-CI (`.github/workflows/ci.yml`) runs all of the above except the two live checks on Linux, plus a gitleaks secret scan,
+CI (`.github/workflows/ci.yml`) runs all of the above except the two live checks and the memory evaluation on Linux, plus a gitleaks secret scan,
 and fails if the generated database types differ from the committed ones.
 
 ## Repository layout
@@ -153,10 +156,11 @@ and fails if the generated database types differ from the committed ones.
 apps/web         Next.js static export (UI)
 apps/api         Cloudflare Worker: serves apps/web/out and the API under /api/*
 packages/shared  Zod contracts shared by UI and API (errors, health, SSE events, chats,
-                 models, usage)
+                 models, usage, memories)
 packages/core    Runtime-agnostic domain logic (errors, tracing, the chat-model interface,
                  context builder, message tree, model registry, router, circuit breaker,
-                 quota)
+                 quota, embeddings, memory policy and ranking)
+packages/eval    Evaluation datasets, scoring and reports (runs call real models by hand)
 supabase/        Local stack config, migrations, seed and pgTAP tests
 scripts/         Local set-up helpers (signing key, settings files)
 e2e/             Playwright end-to-end tests

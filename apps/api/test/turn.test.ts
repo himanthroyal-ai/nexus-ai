@@ -9,15 +9,17 @@ import {
   type ChatChunk,
   type ChatModel,
   type ChatRequest,
+  type EmbeddingModel,
   type ModelInfo,
+  type RecalledMemory,
   type ProviderId,
   type Reservation,
   type Settlement,
 } from '@nexus/core';
 import type { StreamEvent } from '@nexus/shared';
 import { env } from 'cloudflare:workers';
-import { describe, expect, it } from 'vitest';
-import type { SideCall, SummaryRecord, TurnRecord } from '../src/db/system-repo';
+import { describe, expect, it, vi } from 'vitest';
+import type { MemoryToSave, SideCall, SummaryRecord, TurnRecord } from '../src/db/system-repo';
 import type { TurnContext } from '../src/db/turn-repo';
 import type { ModelCatalog } from '../src/providers';
 import { coordinatorHealth, NO_HEALTH, type HealthSnapshot } from '../src/routing/health';
@@ -126,6 +128,7 @@ function began(overrides: Partial<TurnContext> = {}): TurnContext {
       response_style: 'concise',
       preferred_language: 'en',
     },
+    memories: [],
     ...overrides,
   };
 }
@@ -162,6 +165,13 @@ interface HarnessOptions {
   readonly health?: HealthSnapshot;
   /** Whether the coordinator records each reservation (default true). */
   readonly reserved?: boolean;
+  readonly embedder?: EmbeddingModel;
+  readonly saveMemories?: () => Promise<{
+    added: number;
+    reinforced: number;
+    superseded: number;
+    refused: string[];
+  }>;
 }
 
 interface Harness {
@@ -179,6 +189,14 @@ interface Harness {
   readonly sideCalls: { ownerId: string; traceId: string; calls: SideCall[] }[];
   /** Each pause before a retry, in milliseconds. */
   readonly waits: number[];
+  /** What save_memories was given. */
+  readonly saved: {
+    ownerId: string;
+    source: { conversationId: string; messageId: string };
+    model: string;
+    memories: MemoryToSave[];
+    duplicateSimilarity: number;
+  }[];
 }
 
 /**
@@ -196,8 +214,10 @@ function harness(chat: ChatModel, side: ChatModel, options: HarnessOptions = {})
   const reservations: Harness['reservations'] = [];
   const sideCalls: Harness['sideCalls'] = [];
   const waits: Harness['waits'] = [];
+  const saved: Harness['saved'] = [];
   let clock = 1_000;
   return {
+    saved,
     finalized,
     summaries,
     titles,
@@ -239,6 +259,7 @@ function harness(chat: ChatModel, side: ChatModel, options: HarnessOptions = {})
           return Promise.resolve(true);
         },
         dailyUsage: () => Promise.reject(new Error('not used')),
+        matchMemories: () => Promise.reject(new Error('not used')),
       },
       system: {
         finalizeTurn(ownerId, assistantId, record) {
@@ -253,7 +274,16 @@ function harness(chat: ChatModel, side: ChatModel, options: HarnessOptions = {})
           sideCalls.push({ ownerId, traceId, calls: [...calls] });
           return Promise.resolve();
         },
+        saveMemories(ownerId, source, model, memories, duplicateSimilarity) {
+          saved.push({ ownerId, source, model, memories: [...memories], duplicateSimilarity });
+          return (
+            options.saveMemories?.() ??
+            Promise.resolve({ added: memories.length, reinforced: 0, superseded: 0, refused: [] })
+          );
+        },
       },
+      embedder: options.embedder,
+      nonce: () => 'n0nce1234567890ab',
       now: () => (clock += 50),
     },
   };
@@ -1194,6 +1224,353 @@ describe('runTurn: free quota', () => {
     });
     expect(groqChat.requests).toEqual([]);
     expect(workersChat.requests).toHaveLength(1);
+  });
+});
+
+describe('runTurn: memory', () => {
+  const recalled = (
+    fields: Partial<RecalledMemory> & Pick<RecalledMemory, 'id' | 'content'>,
+  ): RecalledMemory => ({
+    kind: 'fact',
+    importance: 0.8,
+    pinned: false,
+    standing: false,
+    similarity: 0.8,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    lastAccessedAt: null,
+    ...fields,
+  });
+  const MEMORIES = [
+    recalled({
+      id: 'mem-pref',
+      kind: 'preference',
+      standing: true,
+      similarity: 0.4,
+      content: 'Prefers metric units',
+    }),
+    recalled({ id: 'mem-dog', similarity: 0.8, content: 'Has a dog named Bruno' }),
+    recalled({ id: 'mem-far', similarity: 0.5, content: 'Works as a nurse' }),
+  ];
+
+  /** An embedder that records what it was given. */
+  function fakeEmbedder() {
+    const calls: { texts: string[]; purpose: string }[] = [];
+    const embedder: EmbeddingModel = {
+      id: 'test-embedding@512',
+      provider: 'scripted',
+      dimensions: 3,
+      embed(texts, purpose) {
+        calls.push({ texts: [...texts], purpose });
+        return Promise.resolve({
+          vectors: texts.map((_, index) => [index, 1, 0]),
+          tokens: 5 * texts.length,
+          neurons: 0,
+        });
+      },
+    };
+    return { embedder, calls };
+  }
+
+  /** The thread with `content` as the message to answer. */
+  const asking = (content: string): TurnContext['thread'] => [
+    ...began().thread.slice(0, -1),
+    { id: 'u2', parent_id: 'a1', role: 'user', content, status: 'complete' },
+  ];
+
+  const extraction = (memories: unknown[]) => [text(JSON.stringify({ memories })), stop];
+
+  const play = async (deps: TurnDeps, context: TurnContext, request: TurnRequest = REQUEST) => {
+    const recorded = recordingSink();
+    const result = await runTurn(
+      deps,
+      request,
+      context,
+      recorded.sink,
+      new AbortController().signal,
+    );
+    await result.followUp;
+    return { result, writes: recorded.writes };
+  };
+
+  it('puts the memories about the message into the prompt, and shows which it used', async () => {
+    const chat = fakeModel('chat-model', [text('Bruno will love it.'), stop]);
+    const { deps, finalized } = harness(chat, fakeModel('side', []));
+
+    const { writes } = await play(deps, began({ memories: MEMORIES }));
+
+    const system = chat.requests[0]?.messages[0]?.content ?? '';
+    expect(system).toContain(
+      [
+        '<<memories:n0nce1234567890ab>>',
+        '- (fact) Has a dog named Bruno',
+        '- (preference) Prefers metric units',
+        '<</memories:n0nce1234567890ab>>',
+      ].join('\n'),
+    );
+    expect(system).not.toContain('Works as a nurse');
+    expect(finalized[0]?.record.memoryIds).toEqual(['mem-dog', 'mem-pref']);
+    const end = writes.at(-1) ?? [];
+    expect(end.map((event) => event.type)).toEqual(['memories', 'usage', 'done']);
+    expect(end[0]).toEqual({
+      type: 'memories',
+      memories: [
+        { id: 'mem-dog', kind: 'fact', content: 'Has a dog named Bruno' },
+        { id: 'mem-pref', kind: 'preference', content: 'Prefers metric units' },
+      ],
+    });
+  });
+
+  it('uses no memories when memory is off, or when no answer was written', async () => {
+    const chat = fakeModel('chat-model', [text('Sure.'), stop]);
+    const off = harness(chat, fakeModel('side', []));
+    const { writes } = await play(
+      off.deps,
+      began({ memories: MEMORIES, preferences: { memory_enabled: false } }),
+    );
+    expect(chat.requests[0]?.messages[0]?.content).not.toContain('<<memories:');
+    expect(off.finalized[0]?.record.memoryIds).toEqual([]);
+    expect(writes.flat().some((event) => event.type === 'memories')).toBe(false);
+
+    const failing = harness(
+      fakeModel('chat-model', [new ChatModelError('unavailable', 'Down')]),
+      fakeModel('side', []),
+    );
+    const failed = await play(failing.deps, began({ memories: MEMORIES }));
+    expect(failing.finalized[0]?.record.memoryIds).toEqual([]);
+    expect(failed.writes.flat().some((event) => event.type === 'memories')).toBe(false);
+  });
+
+  it('never sends a prompt with memories to a provider that may train on it', async () => {
+    const firstModel = async (memories: RecalledMemory[]) => {
+      const trains = {
+        entry: entry('trains', { provider: 'gemini', id: 'gemini:trains', qualityPrior: 1 }),
+        chat: fakeModel('trains', [text('Trained.'), stop]),
+      };
+      const { deps } = harness(fakeModel('chat-model', [text('Hi.'), stop]), fakeModel('s', []), {
+        more: [trains],
+      });
+      const withGemini: TurnDeps = {
+        ...deps,
+        models: { ...deps.models, available: new Set(['scripted', 'gemini']) },
+      };
+      const { writes } = await play(
+        withGemini,
+        began({
+          memories,
+          preferences: { allow_training_providers: true, default_model: 'gemini:trains' },
+        }),
+        { ...REQUEST, country: 'IN' },
+      );
+      const events = writes.flat();
+      const meta = events.find((event) => event.type === 'meta');
+      const fallback = events.find((event) => event.type === 'fallback');
+      return {
+        model: meta?.type === 'meta' ? meta.model?.id : undefined,
+        reason: fallback?.type === 'fallback' ? fallback.reason : undefined,
+      };
+    };
+
+    expect(await firstModel([])).toEqual({ model: 'gemini:trains', reason: undefined });
+    expect(await firstModel(MEMORIES)).toEqual({
+      model: 'scripted:chat-model',
+      reason: 'private_context',
+    });
+  });
+
+  it('remembers what a new message says about the user, after the answer', async () => {
+    const side = fakeModel(
+      'side',
+      extraction([
+        {
+          action: 'add',
+          kind: 'preference',
+          content: 'Prefers metric units',
+          importance: 0.7,
+          confidence: 0.9,
+        },
+      ]),
+    );
+    const { embedder, calls } = fakeEmbedder();
+    const { deps, saved, sideCalls } = harness(
+      fakeModel('chat-model', [text('Noted.'), stop]),
+      side,
+      {
+        embedder,
+      },
+    );
+    const query = {
+      vector: [1, 0, 0],
+      model: embedder.id,
+      call: {
+        purpose: 'embed' as const,
+        provider: 'scripted',
+        model: embedder.id,
+        inputTokens: 9,
+        outputTokens: 0,
+        latencyMs: 12,
+        outcome: 'ok' as const,
+      },
+    };
+
+    await play(
+      { ...deps, queryEmbedding: query },
+      began({ thread: asking('Remember that I prefer metric units') }),
+    );
+
+    const [request] = side.requests;
+    expect(request?.messages[0]?.content.startsWith("You keep a user's long-term memory")).toBe(
+      true,
+    );
+    expect(request?.messages[1]?.content).toContain(
+      '<<message:n0nce1234567890ab>>\nRemember that I prefer metric units\n',
+    );
+    expect(calls).toEqual([{ texts: ['Prefers metric units'], purpose: 'document' }]);
+    expect(saved).toEqual([
+      {
+        ownerId: USER_ID,
+        source: { conversationId: CONVERSATION_ID, messageId: 'u2' },
+        model: 'test-embedding@512',
+        memories: [
+          {
+            action: 'add',
+            targetId: undefined,
+            kind: 'preference',
+            content: 'Prefers metric units',
+            importance: 0.7,
+            confidence: 0.9,
+            vector: [0, 1, 0],
+          },
+        ],
+        duplicateSimilarity: 0.98,
+      },
+    ]);
+    // The query's embedding, the extraction and the new memory's embedding are all recorded.
+    expect(sideCalls[0]?.calls.map((call) => call.purpose)).toEqual([
+      'embed',
+      'memory_extract',
+      'embed',
+    ]);
+  });
+
+  it('makes no extra call for a message with nothing lasting in it', async () => {
+    const side = fakeModel('side', extraction([]));
+    const { embedder, calls } = fakeEmbedder();
+    const { deps, saved } = harness(fakeModel('chat-model', [text('Yes.'), stop]), side, {
+      embedder,
+    });
+
+    await play(deps, began());
+
+    expect(side.requests).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(saved).toEqual([]);
+  });
+
+  it.each([
+    ['memory is off', { preferences: { memory_enabled: false } }, REQUEST, true],
+    ['remembering is off', { preferences: { memory_auto_extract: false } }, REQUEST, true],
+    [
+      'the answer was regenerated',
+      {},
+      { ...REQUEST, action: { kind: 'regenerate' as const, assistantId: 'a1' } },
+      true,
+    ],
+    ['no answer could be written', {}, REQUEST, false],
+  ])('remembers nothing when %s', async (_case, overrides, request, answers) => {
+    const side = fakeModel(
+      'side',
+      extraction([
+        { action: 'add', kind: 'fact', content: 'Likes tea', importance: 0.5, confidence: 0.9 },
+      ]),
+    );
+    const { embedder } = fakeEmbedder();
+    const chat = fakeModel('chat-model', [
+      answers ? text('Noted.') : new ChatModelError('unavailable', 'Down'),
+      stop,
+    ]);
+    const { deps, saved } = harness(chat, side, { embedder });
+
+    await play(
+      deps,
+      began({ thread: asking('Remember that I like tea'), ...(overrides as Partial<TurnContext>) }),
+      request,
+    );
+
+    expect(side.requests).toEqual([]);
+    expect(saved).toEqual([]);
+  });
+
+  it('shows the model the saved memories most like the message, and saves an update', async () => {
+    const side = fakeModel(
+      'side',
+      extraction([
+        {
+          action: 'update',
+          id: 'm1',
+          kind: 'fact',
+          content: 'Lives in Mumbai',
+          importance: 0.8,
+          confidence: 0.95,
+        },
+      ]),
+    );
+    const { embedder } = fakeEmbedder();
+    const { deps, saved } = harness(fakeModel('chat-model', [text('Got it.'), stop]), side, {
+      embedder,
+    });
+
+    await play(
+      deps,
+      began({
+        thread: asking('I live in Mumbai now'),
+        memories: [recalled({ id: 'mem-city', content: 'Lives in Pune', similarity: 0.85 })],
+      }),
+    );
+
+    expect(side.requests[0]?.messages[1]?.content).toContain('[m1] (fact) Lives in Pune');
+    expect(saved[0]?.memories).toEqual([
+      expect.objectContaining({
+        action: 'update',
+        targetId: 'mem-city',
+        content: 'Lives in Mumbai',
+      }),
+    ]);
+  });
+
+  it('only logs a reply it cannot read, or a failed save', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { embedder } = fakeEmbedder();
+
+    const unreadable = harness(
+      fakeModel('chat-model', [text('Noted.'), stop]),
+      fakeModel('side', [text('Sure, I will remember that!'), stop]),
+      { embedder },
+    );
+    const first = await play(
+      unreadable.deps,
+      began({ thread: asking('Remember that I like tea') }),
+    );
+    expect(first.result.status).toBe('complete');
+    expect(unreadable.saved).toEqual([]);
+
+    const failing = harness(
+      fakeModel('chat-model', [text('Noted.'), stop]),
+      fakeModel(
+        'side',
+        extraction([
+          { action: 'add', kind: 'fact', content: 'Likes tea', importance: 0.5, confidence: 0.9 },
+        ]),
+      ),
+      { embedder, saveMemories: () => Promise.reject(new Error('database down')) },
+    );
+    const second = await play(failing.deps, began({ thread: asking('Remember that I like tea') }));
+    expect(second.result.status).toBe('complete');
+
+    const logged = warn.mock.calls.map((call) => JSON.stringify(call[0]));
+    expect(logged.some((line) => line.includes('memory_reply_unreadable'))).toBe(true);
+    expect(logged.some((line) => line.includes('memory_failed'))).toBe(true);
+    // Never the memories' text.
+    expect(logged.some((line) => line.includes('tea'))).toBe(false);
   });
 });
 

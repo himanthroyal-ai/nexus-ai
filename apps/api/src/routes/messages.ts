@@ -27,7 +27,7 @@ import { BEARER, NOT_FOUND, SIGNED_IN_ERRORS, TURN_REFUSALS } from './responses'
 // One literal string, so postgrest-js can infer the row type from it. The rating is the
 // caller's own: Row Level Security shows nobody else's.
 const MESSAGE_COLUMNS =
-  'id, parent_id, role, content, status, error_code, model, provider, input_tokens, output_tokens, latency_ms, created_at, fallback_from, fallback_reason, message_feedback(rating, reason)';
+  'id, parent_id, role, content, status, error_code, model, provider, input_tokens, output_tokens, latency_ms, created_at, fallback_from, fallback_reason, message_feedback(rating, reason), message_citations(ordinal, source_type, memory_items(id, kind, content))';
 /** The newest messages a conversation shows. Older ones stay saved. */
 const MAX_MESSAGES = 500;
 
@@ -47,10 +47,19 @@ type MessageRow = Pick<
   | 'created_at'
   | 'fallback_from'
   | 'fallback_reason'
-> & { message_feedback: Pick<Tables<'message_feedback'>, 'rating' | 'reason'> | null };
+> & {
+  message_feedback: Pick<Tables<'message_feedback'>, 'rating' | 'reason'> | null;
+  /** Its sources; a memory's is null once the memory is forgotten. */
+  message_citations: (Pick<Tables<'message_citations'>, 'ordinal' | 'source_type'> & {
+    memory_items: Pick<Tables<'memory_items'>, 'id' | 'kind' | 'content'> | null;
+  })[];
+};
 
 // The database checks role and status; parsing also narrows them to the contract's types.
 function toMessage(row: MessageRow): Message {
+  const used = row.message_citations
+    .filter((citation) => citation.source_type === 'memory')
+    .sort((a, b) => a.ordinal - b.ordinal);
   return MessageSchema.parse({
     id: row.id,
     parentId: row.parent_id,
@@ -71,6 +80,10 @@ function toMessage(row: MessageRow): Message {
     // The database keeps both or neither.
     fallback:
       row.fallback_from === null ? null : { from: row.fallback_from, reason: row.fallback_reason },
+    memories: used.flatMap(({ memory_items: memory }) =>
+      memory ? [{ id: memory.id, kind: memory.kind, content: memory.content }] : [],
+    ),
+    forgottenMemories: used.filter((citation) => citation.memory_items === null).length,
   });
 }
 

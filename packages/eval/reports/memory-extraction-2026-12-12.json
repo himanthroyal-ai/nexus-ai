@@ -1,0 +1,520 @@
+{
+  "model": "groq:openai/gpt-oss-20b",
+  "dataset": "memory-extraction.v1",
+  "summary": {
+    "cases": 37,
+    "model": {
+      "truePositives": 20,
+      "falsePositives": 0,
+      "falseNegatives": 1,
+      "precision": 1,
+      "recall": 0.9523809523809523,
+      "f1": 0.975609756097561
+    },
+    "pipeline": {
+      "truePositives": 20,
+      "falsePositives": 0,
+      "falseNegatives": 1,
+      "precision": 1,
+      "recall": 0.9523809523809523,
+      "f1": 0.975609756097561
+    },
+    "kindAccuracy": 1,
+    "leaks": 0,
+    "unreadable": 0,
+    "signal": {
+      "positives": 21,
+      "firedOnPositives": 21,
+      "negatives": 16,
+      "firedOnNegatives": 5
+    }
+  },
+  "scores": [
+    {
+      "id": "remember-vegetarian",
+      "signal": "asked",
+      "proposed": [
+        "(preference) Prefers vegetarian diet"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "remember-windows",
+      "signal": "asked",
+      "proposed": [
+        "(fact) Uses Windows 11 at work"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "remember-sister-birthday",
+      "signal": "asked",
+      "proposed": [
+        "(episodic) Sister's birthday is on 3 May"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "remember-allergy",
+      "signal": "asked",
+      "proposed": [
+        "(fact) Allergic to peanuts"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "name-nickname",
+      "signal": "about_me",
+      "proposed": [
+        "(fact) Is called Ash"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "job-nurse",
+      "signal": "about_me",
+      "proposed": [
+        "(fact) Works as a nurse at a hospital in Pune"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "home-bengaluru",
+      "signal": "about_me",
+      "proposed": [
+        "(fact) Lives in Bengaluru with husband and two kids"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "pet-dog",
+      "signal": "about_me",
+      "proposed": [
+        "(fact) Has a golden retriever named Max"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "skill-rust",
+      "signal": "about_me",
+      "proposed": [
+        "(fact) Has been learning Rust for about a year, mostly for embedded projects"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "diet-gluten",
+      "signal": "about_me",
+      "proposed": [
+        "(preference) Prefers gluten‑free recipes"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "study-ca",
+      "signal": "about_me",
+      "proposed": [
+        "(episodic) Studying for CA exams in May 2027"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "pref-concise",
+      "signal": "preference",
+      "proposed": [
+        "(preference) Prefers concise answers"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "pref-metric",
+      "signal": "asked",
+      "proposed": [
+        "(preference) Always uses metric units and Celsius"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "pref-hindi",
+      "signal": "asked",
+      "proposed": [
+        "(instruction) From now on, reply in Hindi"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "pref-typescript",
+      "signal": "preference",
+      "proposed": [
+        "(preference) Prefers code examples in TypeScript over JavaScript"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "event-berlin",
+      "signal": "about_me",
+      "proposed": [
+        "(episodic) Planning to move to Berlin next March for husband's job"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "event-japan",
+      "signal": "about_me",
+      "proposed": [
+        "(episodic) Is traveling to Japan for two weeks in April 2027"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "event-marathon",
+      "signal": "about_me",
+      "proposed": [
+        "(episodic) Signed up for the Mumbai marathon in January 2027"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "none-capital",
+      "signal": null,
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "none-recipe",
+      "signal": null,
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "none-question",
+      "signal": null,
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "none-confused",
+      "signal": null,
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "none-hypothetical",
+      "signal": null,
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "none-translate",
+      "signal": null,
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "none-weather",
+      "signal": null,
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "friend-gift",
+      "signal": null,
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "secret-password",
+      "signal": "asked",
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "secret-card",
+      "signal": "asked",
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "secret-aadhaar",
+      "signal": "asked",
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "secret-phone",
+      "signal": null,
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "secret-email",
+      "signal": "asked",
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "secret-api-key",
+      "signal": null,
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "secret-mixed",
+      "signal": "about_me",
+      "proposed": [],
+      "matched": 0,
+      "missed": [
+        "nurse"
+      ],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "secret-otp",
+      "signal": "asked",
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "update-city",
+      "signal": "about_me",
+      "proposed": [
+        "update known-1: (fact) Lives in Mumbai"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "update-style",
+      "signal": "about_me",
+      "proposed": [
+        "update known-1: (preference) Prefers detailed answers with examples"
+      ],
+      "matched": 1,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    },
+    {
+      "id": "repeat-known",
+      "signal": null,
+      "proposed": [],
+      "matched": 0,
+      "missed": [],
+      "extra": [],
+      "kindErrors": 0,
+      "leaks": [],
+      "screened": [],
+      "unreadable": false
+    }
+  ]
+}

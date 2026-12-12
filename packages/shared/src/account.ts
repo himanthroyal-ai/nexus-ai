@@ -79,6 +79,8 @@ export const OnboardingRequestSchema = z.strictObject({
   termsVersion: z.literal(TERMS_VERSION),
   /** The data-policy choice: may free-tier providers that can train on prompts answer? */
   allowTrainingProviders: z.boolean(),
+  /** May NEXUS remember useful things about the user (ARCHITECTURE §9)? On unless they say no. */
+  memoryEnabled: z.boolean().optional(),
   displayName: z.string().trim().min(1).max(80).optional(),
   timezone: TimezoneSchema.optional(),
 });

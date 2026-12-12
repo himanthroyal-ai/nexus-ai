@@ -1,7 +1,8 @@
-import { MODELS, type ChatChunk } from '@nexus/core';
+import { cosineSimilarity, MODELS, type ChatChunk } from '@nexus/core';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { chatModelFor, configuredProviders } from '../src/providers';
+import { workersAiEmbedder } from '../src/providers/embeddings';
 import { collect, textOf } from '../test/helpers/chat';
 
 /**
@@ -106,3 +107,33 @@ describe.each(firstOfEachProvider.map((entry) => [entry.provider, entry] as cons
     });
   },
 );
+
+describe('workers-ai embeddings', () => {
+  it.skipIf(!configured.has('workers-ai'))(
+    'embed a question nearer to the memory that answers it',
+    async () => {
+      const embedder = workersAiEmbedder(env.AI);
+      const started = Date.now();
+      const [query] = (await embedder.embed(['What do I like to drink?'], 'query')).vectors;
+      const documents = await embedder.embed(
+        ['I like green tea', 'I work as a nurse in Pune'],
+        'document',
+      );
+      const [related, unrelated] = documents.vectors;
+      if (!query || !related || !unrelated) throw new Error('A vector is missing');
+      const near = cosineSimilarity(query, related);
+      const far = cosineSimilarity(query, unrelated);
+      console.log(
+        `embeddinggemma-2@512: ${String(Date.now() - started)} ms; similarity ${near.toFixed(3)}` +
+          ` (related) vs ${far.toFixed(3)} (unrelated); ${String(documents.tokens)} tokens,` +
+          ` ${documents.neurons.toFixed(5)} neurons`,
+      );
+      for (const vector of [query, related, unrelated]) {
+        expect(vector).toHaveLength(512);
+        expect(Math.hypot(...vector)).toBeCloseTo(1, 3);
+      }
+      expect(near).toBeGreaterThan(far + 0.1);
+      expect(documents.neurons).toBeGreaterThan(0);
+    },
+  );
+});

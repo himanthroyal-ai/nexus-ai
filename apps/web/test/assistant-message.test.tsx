@@ -24,6 +24,8 @@ const ANSWER: ChatMessage = {
   createdAt: '2026-12-12T10:00:00.000Z',
   feedback: null,
   fallback: { from: 'groq:openai/gpt-oss-120b', reason: 'rate_limited' },
+  memories: [],
+  forgottenMemories: 0,
 };
 
 function show(message: ChatMessage, streaming = false) {

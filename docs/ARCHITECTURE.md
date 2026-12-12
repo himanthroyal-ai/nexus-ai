@@ -65,15 +65,16 @@ flowchart LR
 
 ## 3. Repository and module structure
 
-As built through Phase 4:
+As built through Phase 5:
 
 ```
 nexus-ai/
 ├─ apps/
 │  ├─ web/                 Next.js (App Router, static export): UI only, no secrets
-│  │  ├─ app/              routes: (auth) sign-in, callback, onboarding · (app) overview, chat · (legal)
-│  │  ├─ components/       chat (messages, composer, model picker), conversations, shell, usage,
-│  │  │                    status, auth, ui (Radix-based primitives)
+│  │  ├─ app/              routes: (auth) sign-in, callback, onboarding · (app) overview, chat,
+│  │  │                    memory · (legal)
+│  │  ├─ components/       chat (messages, composer, model picker, memory chip), conversations,
+│  │  │                    memory, shell, usage, status, auth, ui (Radix-based primitives)
 │  │  ├─ lib/              typed API client, SSE reader, chat state, labels, Supabase Auth client
 │  │  └─ hooks/            health check
 │  └─ api/                 Cloudflare Worker: serves the static UI + /api/*
@@ -83,21 +84,24 @@ nexus-ai/
 │     ├─ src/db/           Supabase repositories: the user's token for user RPCs, the secret key
 │     │                    for system RPCs
 │     ├─ src/providers/    model adapters on one OpenAI-compatible base (Groq, Gemini, Ollama),
-│     │                    Workers AI (binding), the offline test model
+│     │                    Workers AI (binding), the offline test model, embedders
 │     ├─ src/routing/      ModelCoordinator Durable Object (health and quota), the picker's view
-│     ├─ src/turn/         TurnRunner Durable Object (ADR-015): routing, fallback, saving a turn
+│     ├─ src/turn/         TurnRunner Durable Object (ADR-015): routing, fallback, memories,
+│     │                    saving a turn
 │     └─ src/scheduled.ts  the hourly job (it calls SQL functions)
 ├─ packages/
-│  ├─ core/                runtime-agnostic engines (pure TS, no I/O), see §4: conversation/ and
-│  │                       models/ (registry, router, health, quota) so far
-│  └─ shared/              Zod API contracts, SSE event types, error codes
+│  ├─ core/                runtime-agnostic engines (pure TS, no I/O), see §4: conversation/,
+│  │                       models/ (registry, router, health, quota) and memory/ (policy,
+│  │                       extraction, ranking) so far
+│  ├─ shared/              Zod API contracts, SSE event types, error codes
+│  └─ eval/                datasets (JSONL), scoring, runners and committed reports
 ├─ e2e/                    Playwright tests; *.live.ts run by hand against the real providers
 ├─ supabase/               migrations/, seed.sql, tests/ (pgTAP), config.jsonc
 ├─ spikes/runtime/         the Phase 1 CPU spike (its Workers are deleted; the scripts remain)
 └─ docs/
 ```
 
-Still to come, as each phase needs them: `packages/eval` (Phase 5), Web Workers for document parsing and the code sandbox (Phases 6 and 8), and the memory, RAG, agent and research engines in `packages/core` (Phases 5–8). Per-user limits use Cloudflare's Rate Limiting binding instead of a `UserLimiter` Durable Object (§7).
+Still to come, as each phase needs them: Web Workers for document parsing and the code sandbox (Phases 6 and 8), and the RAG, agent and research engines in `packages/core` (Phases 6–8). Per-user limits use Cloudflare's Rate Limiting binding instead of a `UserLimiter` Durable Object (§7).
 
 **Ports and adapters.** `packages/core` holds all decision-making logic and depends only on interfaces: `ChatModel`, `EmbeddingModel`, `Reranker`, `SearchProvider`, `PageFetcher`, `Repositories`, `QuotaStore`, `Clock`, `Tracer`. Three things plug into them:
 - `apps/api` supplies the real implementations.
@@ -288,6 +292,7 @@ The browser uses `POST` with a `fetch` stream, not `EventSource`, because `Event
 | `citations` | `[n]` → source (document/page/snippet, or URL/title) |
 | `checks` | Verification results for the trust strip |
 | `title` | The chat's new automatic title (see §5.1). The sidebar and the browser tab update at once. |
+| `memories` | The memories the answer used (§9), with the answer's end: the "memory used" chip lists them |
 | `usage` | Tokens, latency, quota-remaining hint |
 | `error` | Code, user-safe message, retryable flag, trace id |
 | `done` | Final status |
@@ -344,11 +349,14 @@ For a model with context window `C` and output reserve `O`, the budget is `C −
 ## 9. Memory, RAG and research
 
 ### Memory
-- **When it runs:** only when a turn contains durable signals (a stated preference, facts about the user, an explicit "remember…"). It uses the cheapest capable model.
-- **Filtering:** candidates pass the memory policy (no secrets, PII or transient chatter), are embedded, and are deduped against existing memories; high similarity means merge or supersede.
-- **Ranking:** retrieval score = similarity × importance × recency decay × pin boost.
-- **Expiry:** episodic memories expire (90 days by default unless reinforced); preferences don't.
-- **Privacy:** memories never go to training-tier providers.
+As built in Phase 5 (`packages/core/src/memory`, `apps/api/src/turn`):
+- **Looking up:** a new message is embedded (EmbeddingGemma 2, DATABASE_DESIGN §3.4) while the turn reads the models' state, and `begin_turn` returns the nearest 8 of the user's memories plus up to 8 standing ones (preferences, instructions and pinned memories, which apply to every answer). A regenerated answer looks them up once its question is known. If the embedding fails or takes over 1.5 s, the answer goes on without memories.
+- **Ranking:** score = similarity × importance × recency × pin. A fact's weight halves after a year without being used, an episodic memory's after 30 days; standing memories don't fade, and pinned ones count 1.5×. Facts and events must be about the message (cosine similarity ≥ 0.64, calibrated on labelled pairs: 12 of 13 relevant memories pass and 4 of 184 unrelated ones, `packages/eval/reports`); standing memories always qualify. The best fit the model's own budget: at most 5% of it and 8 memories.
+- **In the prompt:** after the user's instructions, fenced as data with a random nonce (SECURITY §4). A prompt with memories is private context, so the router never sends it to a training-tier provider (ADR-016).
+- **Remembering:** after the answer, off its path, and only when the message carries a durable signal (a quick pattern check: an explicit "remember…", something lasting about the user, a standing preference). The cheapest capable model, never a training-tier one, proposes memories, seeing the saved ones most like the message so it can update one instead of repeating it. The memory policy in code then refuses secrets, payment details, government IDs, contact details, transcripts and injection attempts, whatever the model proposed; at most 3 a turn.
+- **Repeats and contradictions:** decided by the model. Embedding similarity can't tell them apart (measured: paraphrases 0.86–0.97, contradictions 0.87–0.95), so the database merges only identical or near-identical text (≥ 0.98). A contradiction replaces the old memory, which stays as history for 90 days.
+- **Expiry:** episodic memories expire after 90 days unless an answer uses them again; the hourly job deletes expired ones. At most 500 memories per user.
+- **Privacy and control:** the memory manager lists, edits (re-checked and re-indexed), pins and forgets memories, and switches memory and automatic remembering off. Answers record the memories they used by id only, so forgetting one leaves no copy of its text; forgetting is written to the audit log as a count.
 
 ### RAG
 1. **Hybrid retrieval:** full-text + vector, fused with Reciprocal Rank Fusion (RRF) over the user's selected knowledge bases; top 20–30.

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { UsedMemorySchema } from './memories';
 import { FallbackReasonSchema } from './sse';
 
 /**
@@ -74,6 +75,10 @@ export const MessageSchema = z.object({
   feedback: FeedbackSchema.nullable(),
   /** Set when another model wrote the answer, as its stream said (`fallback` event). */
   fallback: FallbackNoticeSchema.nullable(),
+  /** The memories the answer used that are still saved, in the order it ranked them. */
+  memories: z.array(UsedMemorySchema),
+  /** How many memories it used that have since been forgotten. */
+  forgottenMemories: z.number().int().nonnegative(),
 });
 export type Message = z.infer<typeof MessageSchema>;
 

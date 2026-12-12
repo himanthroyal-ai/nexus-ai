@@ -4,7 +4,169 @@ _Last updated: 2026-12-12_
 
 ## Current phase
 
-**Phase 4 — Model provider system: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #6, waiting for your approval to merge), and live answers from Groq and Workers AI streamed through the whole app. Gemini and Ollama get their live checks once they're set up. **Next: Phase 5, the memory engine, once you approve it.**
+**Phase 5 — Memory engine: built and verified locally** (approved 2026-12-12, branch `phase-5-memory-engine`). Every task is done and every check passes on this computer; the phase is complete once CI passes on GitHub and the pull request is merged. NEXUS learns lasting things about you (preferences, facts you share, things you ask it to remember), uses them in later answers and shows when it did. You can see, edit, pin and delete every memory, switch memory off, or forget everything. Tasks, each verified on its own:
+
+- [x] 1. **Embeddings.** Done 2026-12-12; the turn starts using them in task 5.
+  - **The model:** EmbeddingGemma 2 on Workers AI, asked for 512 dimensions, with the model's own query and document prefixes (`packages/core/src/embedding-model.ts`, `apps/api/src/providers/embeddings.ts`). Checked live: Workers AI takes the texts as `input` with `dimensions: 512`, and returns unit-length vectors with the tokens and neurons used. 25 tokens cost 0.0038 neurons, so the 1,500 neurons kept back each day cover about 9.7 million tokens; embedding calls are recorded, not reserved.
+  - **Similarity runs high with this model:** "What do I like to drink?" scored 0.83 against "I like green tea", but still 0.66 against "I work as a nurse in Pune". Memory lookup must therefore judge similarity against that baseline; task 7 calibrates the threshold.
+  - **Offline:** with the offline chat models (tests, `pnpm preview`), an offline stand-in hashes words, so texts that share words come out alike. Its vectors carry their own id (`offline-hash@512`), so they are never compared with real ones.
+  - **Failures:** calls give up after 3 seconds. Workers AI's errors keep their meaning (allowance used up until midnight UTC, busy, timeout), and with Workers AI off there is no embedder, so memory waits (ARCHITECTURE §12).
+  - **Tests:** 7 in core (prefixes, vectors, the stand-in's similarity), 13 for the adapter (request, order, batches of 32, usage, malformed replies, errors, time limit, cancelling), and a live check in `pnpm test:live`.
+- [x] 2. **What may be remembered** (`packages/core/src/memory`). Done 2026-12-12; the turn starts calling it in task 5.
+  - **The quick check** (`memorySignal`): the user asks to remember something ("remember", "from now on", "always use…"), says something lasting about themselves ("I'm a nurse", "my dog…", "I can't eat gluten"), or sets a preference for answers ("be more concise", "use Celsius"). Everything else, like "I have a question about…" or "I am a bit confused", makes no extra model call. The patterns are English; the evaluation (task 7) measures what they miss.
+  - **Extraction** (`memoryExtractionRequest`, `parseMemoryExtraction`):
+    - The model sees only what the user wrote, and the saved memories most like it, both fenced as data with a random nonce.
+    - It replies in JSON: new memories, and updates of known ones when the user changes or contradicts something.
+    - The parser takes only well-formed proposals for memories it showed, drops repeats, and keeps at most 3 a turn.
+  - **The policy** (`screenMemory`), applied to every proposal in code, whatever the model says. Never stored:
+    - secrets (passwords, codes, keys and tokens, recognised by their wording or shape);
+    - payment details (card numbers by their checksum, IBANs, UPI handles, account numbers);
+    - government IDs (Aadhaar, PAN, SSN, passport numbers);
+    - contact details (email addresses, phone numbers, street addresses);
+    - transcripts, and text that tries to instruct the model.
+    - Dates, times, ages and version numbers aren't mistaken for any of these.
+  - **Tests:** 82 in core: what the quick check notices and lets pass, 24 kinds of sensitive text refused and 10 harmless ones kept, the prompt as sent, and the parser's handling of prose, code fences, malformed or unknown proposals and the limit.
+- [x] 3. **Database** (migration `20261212150000_memory_engine.sql`). Done 2026-12-12; the turn starts using it in task 5.
+  - **Looking up:** `begin_turn` now takes the message's embedding and returns the memories to consider. A regenerated answer, whose question is only known afterwards, uses `match_memories`. Both search only the person's own live memories, made by the same embedding model, and nothing while their memory is off. The candidates are the 8 nearest, plus up to 8 standing ones (preferences, instructions and pinned memories), because those apply to every answer however unlike the message they are: "Prefers concise answers" scored only 0.61 against "Explain how neural networks work".
+  - **Saving** (`save_memories`, server only), in one transaction:
+    - a new memory with the same text as a live one strengthens it instead;
+    - an update replaces the old memory, which stays as history for 90 days;
+    - episodic memories expire after 90 days;
+    - nothing is saved while memory or automatic remembering is off, and nothing new once a person keeps 500.
+  - **Why the vectors don't decide what's a repeat.** Measured live with EmbeddingGemma 2: paraphrases scored 0.86–0.97, but contradictions 0.87–0.95 ("Has a dog named Bruno" against "Has a cat named Bruno": 0.95), and unrelated memories 0.70–0.73. So the extraction model, which sees the similar saved memories, decides what repeats or changes one. The database merges only near-identical text (0.98 and up).
+  - **Answers record the memories they used** (`message_citations.memory_id`), without their text, and each use counts. Forgetting a memory clears the link, and also forgets the older versions it replaced, so a forgotten fact can't come back. An answer is still saved if one of its memories was deleted meanwhile.
+  - **Expiry:** the hourly job now also deletes expired memories (`purge_expired_memories`).
+  - **Tests:** 29 pgTAP tests (227 in all), including the isolation test at the database level: another user can't read, find, change, delete, replace or claim someone's memories, even with an identical vector. 1 more API test for the hourly job. Database lint and advisors: no issues.
+- [x] 4. **Keeping memories tidy and ranked** (`packages/core/src/memory/ranking.ts`). Done 2026-12-12.
+  - **Tidy:** repeats and contradictions are handled as task 3 describes: the extraction model decides, and the database merges only identical or near-identical text and keeps replaced versions as history.
+  - **Ranking:** similarity × importance × recency × pinned (ARCHITECTURE §9).
+    - A fact's weight halves after a year without coming up, and an episodic memory's after 30 days. Preferences, instructions and pinned memories don't fade, and pinned ones count 1.5×.
+    - A fact or episodic memory must be about the message: similarity 0.64 or more, as calibrated in task 7. Standing memories always qualify.
+    - The best go in, up to 8, within 5% of the context budget (ARCHITECTURE §8).
+  - **In the prompt:** the memories are fenced as data, with a note that the model should follow the user's preferences and standing instructions unless they conflict with its rules, use the rest only where it helps, and mention them only when it matters.
+  - **Tests:** 8 in core (335 in all): the score, recency by kind, standing memories, the floor, the order, the count, the budget, and the block's wording within its token allowance.
+- [x] 5. **Using memories in answers.** Done 2026-12-12; the end-to-end tests come in task 8.
+  - **Looking up:** a new message is embedded while the turn reads the models' state, so this rarely adds to the wait, and `begin_turn` returns the memories to consider. A regenerated answer looks them up once its question is known. If the embedding takes over 1.5 s or fails, the answer goes on without memories. When the person's memory was off at the conversation's last turn, the message isn't embedded at all.
+  - **In the prompt:** ranked as task 4 describes, fitted to each model's own budget (a fallback model may hold more or fewer), placed after the user's instructions and fenced as data.
+  - **Privacy:** a prompt with memories is private context, so a provider that may train on prompts (Gemini) is never used for it, even with the person's opt-in or when they chose it; the answer then says why another model answered.
+  - **"Memory used":** a chip under the answer ("2 memories") opens the list of memories it used, with a link to manage them. The answer records them (task 3), so the chip is still there after a reload; one forgotten since is only counted.
+  - **Remembering:** after a new message with a lasting signal (task 2), with memory and automatic remembering on:
+    - the cheapest capable model, never one that may train on prompts, proposes memories, seeing the saved ones most like the message;
+    - the policy screens the proposals, then they are embedded and saved.
+    - This runs after the answer, so it never delays it or the next message. A failure is only logged, and the logs never hold a memory's text.
+    - Nothing is remembered from a regenerated answer, or after an answer that failed.
+  - **Usage:** each embedding and extraction call is recorded in `model_usage` (`embed`, `memory_extract`) with the turn's other side calls.
+  - **Offline:** for the end-to-end tests, the offline model answers an extraction: `[[remember]]` in a message makes it a memory, and `[[update]]` replaces the first memory shown.
+  - **Tests:**
+    - API: 15 new, 11 of them for the turn itself: the prompt, the order, the event, the citations, memory off, an answer that failed, training providers kept out, remembering and updating, nothing without a signal or with remembering off, and failures that are only logged.
+    - Core: 3 for the context builder.
+    - Web: 4 for the chip and the chat state.
+- [x] 6. **The memory manager.** Done 2026-12-12.
+  - **The Memory page** (sidebar → Memory):
+    - Everything NEXUS remembers, by kind (preferences, instructions, about you, events and plans), pinned ones first, each with how often answers used it.
+    - Search, edit, pin, forget, and "forget everything" behind a confirmation.
+    - The two switches: using memories in answers, and remembering new things automatically.
+    - Changes show at once and go back, with a notice, if the server refuses them.
+  - **The API** (`/api/v1/memories`):
+    - list, edit or pin (`PATCH`), forget one, and forget everything (`DELETE`);
+    - an edited text passes the same memory policy as an extracted one, with a plain reason when it doesn't (for example "A memory can't hold passwords, codes, keys or tokens."), and is indexed again, so answers find it by its new meaning;
+    - forgetting goes through the server (`forget_memories`), which writes the audit log entry: how many, never what (SECURITY §11).
+  - **Onboarding** asks too: "Remember useful things about me", on unless switched off, as UI_DESIGN §5 plans.
+  - **Fixed on the way:** in task 3, forgetting a memory deleted the versions it replaced through a trigger. A bulk delete ("forget everything", or the hourly purge) would then have failed whenever a replaced version existed. A cascading key does it now, safely; a pgTAP test forgets everything with a replaced version in place.
+  - **Tests:**
+    - pgTAP: 7 new (234 in all), including the audit entries and that nobody forgets someone else's memory.
+    - API: 13 for the routes, and 1 for onboarding.
+    - Web: 9 for the page and its API calls.
+- [x] 7. **Evaluation** (`packages/eval`, new). Done 2026-12-12. The reports are in `packages/eval/reports`.
+  - **Remembering the right things** (`pnpm --filter @nexus/eval eval:memory`, by hand): 37 labelled messages go through the app's own prompt, parser and memory policy, with the model the app uses for this (Groq's free `gpt-oss-20b`).
+    - 21 messages hold something to keep: things to remember, facts about the person, preferences, plans, and changes to a saved memory.
+    - 16 hold nothing to keep: questions and requests, a friend's taste, and 8 with secrets or personal data (a password, a card number, an Aadhaar number, a phone number, an email address, an API key, a one-time code, and a job mentioned together with a password).
+    - **Results:** precision 100%, so nothing was remembered that shouldn't be, and recall 95.2% (20 of 21 found). Every kind was right and every reply readable. The quick check let all 21 through, so the app as a whole scores the same.
+    - **Secrets and personal data stored: 0.** The one miss was on the safe side: from "I'm a nurse, and my hospital login password is …", the model kept nothing rather than "is a nurse".
+  - **Using the right memories** (the relevance floor from task 4): one person's 12 memories against 17 questions, 197 labelled pairs, measured with the app's own embedder by `pnpm --filter @nexus/api test:live`.
+    - At 0.64, 12 of the 13 memories that matter reach the answer, along with 4 of the 184 that don't (precision 75%, recall 92.3%).
+    - At 0.67 none that don't matter would get in, but 3 of the 13 would be lost. Missing a memory costs more than an extra one, which the prompt tells the model to use only where it helps, so the floor is 0.64.
+    - It is measured in the API's live tests because Workers AI's REST API needs a permission your Cloudflare token doesn't have. Wrangler reaches Workers AI without it, so nothing on your account had to change.
+  - **What the evaluation changed:**
+    - **The quick check** now skips questions and hypotheticals ("Should I use tabs instead of spaces?"). It also notices plans, commitments and changes in someone's life ("I'm moving to…", "I signed up for…", "I moved from Pune to Mumbai"), and preferences like "use TypeScript rather than JavaScript". The run before the last change let through 20 of the 21 messages; it missed the move to Mumbai.
+    - **The extraction prompt** now asks for memories in the language of the user's message.
+    - **Two labels were refined after the first run.** "Call me Ash" now needs the whole word, so "Asha" no longer counts as a match. A message that repeats a saved memory with a new detail (the dog is turning five) may also be remembered.
+  - **Tests:**
+    - 13 in the new package: scoring, the datasets, and both report sections, so a report table can't silently lose a column.
+    - New quick-check cases in core (357 in all).
+    - The floor's live check, which fails if recall drops below 85% or precision below 60%.
+- [x] 8. **Tests, docs and the gate.** Done 2026-12-12; the pull request waits for your OK.
+  - **End to end** (`e2e/memory.spec.ts`, desktop and mobile):
+    - a message asking NEXUS to remember something becomes a memory, and an answer in another chat uses it and shows "Used 1 memory", still there after a reload;
+    - the Memory page lists, pins, edits (refusing a password) and forgets, and "forget everything" asks first;
+    - nothing is remembered while memory is off, and a secret is never stored, even when asked;
+    - accessibility of the Memory page in dark and light.
+  - **Isolation:** in the database (task 3), and through the API: someone else gets "not found" for your memories, and "forget everything" forgets none of yours.
+  - **Policy:** unit tests for every kind of sensitive text (task 2), the evaluation's 8 messages with secrets and personal data (task 7), and the end-to-end check above.
+  - **Docs:** ARCHITECTURE (memory as built, the `memories` event), DATABASE_DESIGN (the memory functions, and answers that record their memories), the README (the offline markers, the evaluation, the new package) and this file.
+  - **Fixed on the way:**
+    - The first full end-to-end run caught a race in a new memory test. Pinning and forgetting show at once, and the test asked the server before it had answered. The test now waits for the server: for "Forgotten.", as you would see it.
+    - A sign-in test from Phase 2 ("a deleted account is signed out") failed once with 12 test workers running at once. Finding out that an account is gone takes four steps, which went past its 5-second limit; the next run took 5.9 s in all. That step now allows 15 s.
+    - The evaluation's reports are kept exactly as the runs write them, outside the formatting check.
+
+**Phase 5 exit criteria** (from the roadmap)
+
+| Criterion | Status |
+|---|---|
+| A labelled extraction set gives measured precision and recall (a recorded baseline, not an assumption) | ✅ 37 labelled messages, run with the app's own prompt, parser, policy and model: precision 100%, recall 95.2%. The relevance floor is measured too: precision 75%, recall 92.3% at 0.64. Both reports are in `packages/eval/reports` (task 7). |
+| The isolation test proves user A never sees user B's memories | ✅ pgTAP: another user can't read, find, change, delete, replace or claim someone's memories, even with an identical vector (task 3). End to end: the API gives a stranger "not found" for someone else's memory, and their "forget everything" forgets nothing of anyone else's. |
+| Policy tests confirm secrets and personal data are never stored | ✅ Unit tests refuse 24 kinds of sensitive text (task 2); the evaluation stored none of the secrets or personal data in its 8 such messages (task 7); end to end, a secret asked to be remembered is never stored. |
+
+**What I'll need from you:** your OK to commit Phase 5, push the branch and open the pull request. CI then runs on GitHub.
+
+**Phase 4 — Model provider system: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #6, merged 2026-12-12). Its tasks and tests are under "Completed modules". Still open from Phase 4, whenever you like:
+
+- **A free Gemini key** from Google AI Studio, in a project with no billing. Linking billing would end its free quota.
+- **Optional:** downloading Qwen 3.5 4B (about 3.3 GB) for Ollama's live check. Ollama itself is already installed and running on this computer (checked 2026-12-12), with only `qwen2.5-coder:3b` downloaded.
+
+**Phase 3 — Chat engine: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #5, merged 2026-12-12). Its tasks and tests are under "Completed modules".
+
+**Phase 2 — Database & authentication: complete** (2026-12-11). Every exit criterion was met, locally and in CI on GitHub (pull request #4), and a real GitHub sign-in worked from start to finish.
+
+## Phases
+
+| Phase | Status |
+|---|---|
+| 0 Research & planning | ✅ Complete |
+| 1 Project foundation | ✅ Complete (2026-12-11) |
+| 2 Database & authentication | ✅ Complete (2026-12-11) |
+| 3 Chat engine | ✅ Complete (2026-12-12) |
+| 4 Model provider system | ✅ Complete (2026-12-12) |
+| 5 Memory engine | 🟡 Built and verified locally; CI next |
+| 6 Document intelligence & RAG | ⏳ |
+| 7 Agentic system | ⏳ |
+| 8 Web research & multimodal | ⏳ |
+| 9 Advanced frontend | ⏳ |
+| 10 Testing & security | ⏳ |
+| 11 Free deployment | ⏳ |
+| 12 Optimization | ⏳ |
+
+## Phase 2 exit criteria
+
+| Criterion | Status |
+|---|---|
+| Migrations apply to a fresh database | ✅ `pnpm db:reset` rebuilt the local database from all 9 migrations and the seed without errors. CI starts from an empty database on every run. |
+| The RLS suite passes for all tables (two-user tests) | ✅ 114 pgTAP tests pass. All 21 tables have Row Level Security switched on, and every one of them is covered by the tests. |
+| Auth end-to-end tests pass | ✅ 12 sign-in tests and 10 account API tests pass on desktop and mobile, whether or not a sign-in provider is switched on. They simulate GitHub's side.<br>**A real GitHub sign-in also worked** on 2026-12-11, with your OAuth app "NEXUS AI (local)": GitHub, back to the app, the set-up page, then the app, with no failed request on the server. The account was saved as onboarded, with the terms version and your choices. |
+| The API rejects missing, expired and forged tokens | ✅ Tested in Cloudflare's runtime: no token, a malformed header, an expired token, an unsigned one (`alg: none`), HS256 algorithm confusion, an untrusted key, an unknown key id, another issuer or audience, the `anon` and `service_role` roles, anonymous users and a subject that isn't a user id. If the signing keys can't be fetched, the API answers 503 and lets no request through. |
+
+## Completed modules
+
+### Phase 4 (2026-12-12)
+
+In short:
+
+- **Database:** three migrations (`model_routing`, `quota`, `model_picker`). They add the model a chat prefers, the fair-share cap that shrinks with the free capacity left, usage records for every model call with daily totals, and the fallback notice saved with each answer ([DATABASE_DESIGN §5](docs/DATABASE_DESIGN.md)).
+- **Worker (`apps/api`):** adapters for Gemini, Workers AI and Ollama; the `ModelCoordinator` Durable Object for every model's health and quota; fallback in the turn; the per-user burst limit; the hourly job; and the model list and daily count endpoints.
+- **`packages/core`:** the model registry, the router, the circuit breaker and the quota counting.
+- **Web (`apps/web`):** the model picker, the fallback notice and the daily usage meter.
+- **Tests and tooling:** live checks for each configured provider (`pnpm e2e:live`, `pnpm --filter @nexus/api test:live`), and Workers AI through your Cloudflare token in development.
+- **Docs:** ARCHITECTURE (folders as built, §5.1, §7), DATABASE_DESIGN, FREE_TIER_MATRIX (capacity re-counted) and README (more AI providers).
 
 Phase 4 tasks (approved 2026-12-12, branch `phase-4-model-providers`), each verified on its own:
 
@@ -152,7 +314,7 @@ Phase 4 tasks (approved 2026-12-12, branch `phase-4-model-providers`), each veri
   - **`pnpm dev:env` now also copies `OLLAMA_BASE_URL`** from your environment variables, like the keys. Before, running it again would have deleted an Ollama address added by hand. It accepts only an address on this computer.
   - **The gate:** all green; see "Test results" below.
 
-**Phase 4 exit criteria** (from the roadmap)
+**Phase 4 exit criteria**
 
 | Criterion | Status |
 |---|---|
@@ -161,60 +323,10 @@ Phase 4 tasks (approved 2026-12-12, branch `phase-4-model-providers`), each veri
 | A quota-exhaustion test | ✅ locally and in CI (task 5) |
 | A live smoke test for each configured provider | ✅ Groq and Workers AI, the two configured, passed `pnpm test:live` and `pnpm e2e:live` on 2026-12-12 (task 7). Gemini and Ollama get theirs once they're set up. |
 
-**What I'll need from you,** each with exact steps when we get there:
-
-- **A free Gemini key** from Google AI Studio, in a project with no billing. Linking billing would end its free quota.
-- ~~Possibly a Cloudflare sign-in for Workers AI~~: not needed, because your current token works (checked 2026-12-12).
-- **Optional:** downloading Qwen 3.5 4B (about 3.3 GB) for Ollama's live check. Ollama itself is already installed and running on this computer (checked 2026-12-12), with only `qwen2.5-coder:3b` downloaded.
-
-**Checked first (both resolved 2026-12-12):**
+**Checked before Phase 4 (both resolved 2026-12-12):**
 
 - **Workers AI in tests:** solved as described in task 2: tests, CI and `pnpm preview` run with Workers AI off and need no Cloudflare login.
 - **Model catalogues:** re-checked for task 1 (FREE_TIER_MATRIX's 2026-12-12 log entry).
-
-**Phase 3 — Chat engine: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #5, merged 2026-12-12). Its tasks and tests are under "Completed modules".
-
-**Phase 2 — Database & authentication: complete** (2026-12-11). Every exit criterion was met, locally and in CI on GitHub (pull request #4), and a real GitHub sign-in worked from start to finish.
-
-## Phases
-
-| Phase | Status |
-|---|---|
-| 0 Research & planning | ✅ Complete |
-| 1 Project foundation | ✅ Complete (2026-12-11) |
-| 2 Database & authentication | ✅ Complete (2026-12-11) |
-| 3 Chat engine | ✅ Complete (2026-12-12) |
-| 4 Model provider system | ✅ Complete (2026-12-12) |
-| 5 Memory engine | ⏳ |
-| 6 Document intelligence & RAG | ⏳ |
-| 7 Agentic system | ⏳ |
-| 8 Web research & multimodal | ⏳ |
-| 9 Advanced frontend | ⏳ |
-| 10 Testing & security | ⏳ |
-| 11 Free deployment | ⏳ |
-| 12 Optimization | ⏳ |
-
-## Phase 2 exit criteria
-
-| Criterion | Status |
-|---|---|
-| Migrations apply to a fresh database | ✅ `pnpm db:reset` rebuilt the local database from all 9 migrations and the seed without errors. CI starts from an empty database on every run. |
-| The RLS suite passes for all tables (two-user tests) | ✅ 114 pgTAP tests pass. All 21 tables have Row Level Security switched on, and every one of them is covered by the tests. |
-| Auth end-to-end tests pass | ✅ 12 sign-in tests and 10 account API tests pass on desktop and mobile, whether or not a sign-in provider is switched on. They simulate GitHub's side.<br>**A real GitHub sign-in also worked** on 2026-12-11, with your OAuth app "NEXUS AI (local)": GitHub, back to the app, the set-up page, then the app, with no failed request on the server. The account was saved as onboarded, with the terms version and your choices. |
-| The API rejects missing, expired and forged tokens | ✅ Tested in Cloudflare's runtime: no token, a malformed header, an expired token, an unsigned one (`alg: none`), HS256 algorithm confusion, an untrusted key, an unknown key id, another issuer or audience, the `anon` and `service_role` roles, anonymous users and a subject that isn't a user id. If the signing keys can't be fetched, the API answers 503 and lets no request through. |
-
-## Completed modules
-
-### Phase 4 (2026-12-12)
-
-The task list under "Current phase" has the details and the tests. In short:
-
-- **Database:** three migrations (`model_routing`, `quota`, `model_picker`). They add the model a chat prefers, the fair-share cap that shrinks with the free capacity left, usage records for every model call with daily totals, and the fallback notice saved with each answer ([DATABASE_DESIGN §5](docs/DATABASE_DESIGN.md)).
-- **Worker (`apps/api`):** adapters for Gemini, Workers AI and Ollama; the `ModelCoordinator` Durable Object for every model's health and quota; fallback in the turn; the per-user burst limit; the hourly job; and the model list and daily count endpoints.
-- **`packages/core`:** the model registry, the router, the circuit breaker and the quota counting.
-- **Web (`apps/web`):** the model picker, the fallback notice and the daily usage meter.
-- **Tests and tooling:** live checks for each configured provider (`pnpm e2e:live`, `pnpm --filter @nexus/api test:live`), and Workers AI through your Cloudflare token in development.
-- **Docs:** ARCHITECTURE (folders as built, §5.1, §7), DATABASE_DESIGN, FREE_TIER_MATRIX (capacity re-counted) and README (more AI providers).
 
 ### Phase 3 (2026-12-12)
 
@@ -327,6 +439,23 @@ Phase 3 tasks (approved 2026-12-11, branch `phase-3-chat-engine`), each verified
 
 ## Test results (local on Windows, and in CI on GitHub)
 
+Phase 5 (2026-12-12, local; CI runs when the pull request is opened):
+
+| Suite | Result | Coverage (statements) |
+|---|---|---|
+| `packages/shared` | 16 passed | 96.6% |
+| `packages/core` | 357 passed | 97.9% |
+| `packages/eval` (new) | 13 passed | 83.1%. The rest is the Groq client, which only the by-hand evaluation uses. |
+| `apps/web` unit | 208 passed | 93.6% |
+| `apps/api` (in Cloudflare's runtime) | 329 passed | 91.0% |
+| Database (pgTAP) | 234 passed. The generated database types match the schema. | — |
+| Database lint and advisors | No issues. The security and performance checks ran; health checks need a hosted project. | — |
+| End-to-end (Playwright: desktop, mobile) | 132 passed, 16 skipped by design (desktop-only or mobile-only checks), 0 failed. The memory tests also passed three runs in a row on their own. No error-level server logs; every warning came from a test that stages a failure. | — |
+| Accessibility (axe, WCAG 2.2 AA rules) | 0 serious or critical issues. New: the Memory page in dark and light. | — |
+| Secret scan (gitleaks 8.30.1) | No leaks in the 91 files Phase 5 adds or changes, or in the full history. Two made-up keys that test the memory policy are marked as such, line by line. Your Groq key and Cloudflare token appear in none of the 344 repository files and none of the 73 build files. | — |
+| Build | Static export ✅: 9 pages and the icon (new: Memory), each page with its own CSP; the leak guard checked 64 output files. Worker bundle 677.32 KiB (170.51 KiB gzipped) against a 64 MiB limit. | — |
+| Live checks and evaluation (by hand, 2026-12-12) | `pnpm test:live`: Workers AI embeddings (a related pair scored 0.83, an unrelated one 0.66) and the memory relevance floor passed. `pnpm --filter @nexus/eval eval:memory`: precision 100%, recall 95.2%, nothing secret stored (task 7). | — |
+
 Phase 4 (2026-12-12):
 
 | Suite | Result | Coverage (statements) |
@@ -419,6 +548,15 @@ Phase 4:
 16. **The turn reads the `ModelCoordinator` before the database starts the turn, instead of alongside it.** The database needs the capacity left for the fair-share cap. This adds one short round trip to the start of each answer, capped at 1 s.
 17. **The fallback notice is saved with the answer** (`messages.fallback_from` and `fallback_reason`, migration `20261212140000_model_picker.sql`). The plan only sent it while the answer streamed: a reload would have lost it, and the answer would have named its model without saying why it wasn't the one chosen.
 
+Phase 5:
+18. **The extraction model, not vector similarity, decides what repeats or changes a memory.**
+    - Measured with EmbeddingGemma 2, contradictions score as alike as paraphrases ("Has a dog named Bruno" against "Has a cat named Bruno": 0.95), so a similarity threshold would merge them.
+    - The model sees the saved memories most like the message and says what to add or update. The database merges only near-identical text (0.98 and up).
+19. **Answers record which memories they used, but not their text** (`message_citations.memory_id`, with no quote). Citations are designed to quote their source, but a quoted memory would outlive "forget" inside old answers. Forgetting a memory clears the link, and the chip counts it as forgotten.
+20. **The relevance floor is measured by the API's live tests, not by a runner in `packages/eval`.**
+    - Workers AI's REST API needs a permission your Cloudflare token doesn't have, and the live tests reach Workers AI through Wrangler without it.
+    - `packages/eval` keeps the dataset, the scoring and the report format. The test prints the report, which is saved to `packages/eval/reports`.
+
 ## Known issues
 
 1. **Next.js 16.5.1 bug, Windows builds only:**
@@ -440,6 +578,9 @@ Phase 4:
 8. **The Terms of Use and Privacy Notice are drafts.** They need your review, ideally by someone qualified, before the public launch in Phase 11.
 9. **Supabase CLI 3.6.0 is out.** We stay on 3.5.0 until an update passes the 7-day rule; Dependabot proposes it.
 10. **`pnpm db:start` prints the local stack's keys.** They work only on this machine, against the local stack, so this is harmless. CI hides that output anyway.
+11. **The memory quick check knows only English.**
+    - A lasting fact written in another language (Hindi, say) doesn't trigger remembering, unless the message also has an English cue such as "remember".
+    - The extraction model itself understands other languages. What's missing is patterns for the quick check, measured with labelled messages in those languages (see "Notes for later phases").
 
 ## Notes for later phases
 
@@ -451,7 +592,11 @@ Phase 4:
 - **Phase 9 (accessibility):** scan the sidebar's chat menu and the account menu while open. Radix menus are modal by default, and an open modal menu hides the page from screen readers while its buttons stay focusable (axe: aria-hidden-focus). The model picker is non-modal for this reason.
 - **Phase 9 (settings):** the default model (the API already accepts and checks it) and the Gemini opt-in. So far only onboarding sets the opt-in, though it promises "You can change this later". Once settings can, the picker's "you haven't opted in" should link there.
 - **Phase 4:** titles from the small model can read clipped; the live check got "Portugal's capital known for". Tune the title prompt and look at a handful of real titles.
+- **Phase 6 (documents):** reuse the embedder, the spotlighting (`fenceUntrusted`) and the retrieval scoring in `packages/eval`. EmbeddingGemma 2 scores even unrelated texts at 0.5–0.7, so calibrate the document relevance floor on labelled pairs, as task 7 of Phase 5 did, rather than picking one.
+- **Phase 9 (settings):** the memory switches live on the Memory page; settings should link there rather than repeat them.
 - **Phase 10:** consider recording consent changes in the audit log.
+- **Phase 10:** add memory poisoning to the injection tests: messages that try to plant an instruction as a memory. The policy refuses text that tries to instruct the model, but the evaluation set has no such cases yet.
+- **Phase 12:** quick-check patterns for the languages people actually write in (known issue 11), with labelled messages in those languages added to the evaluation first.
 - **Phase 11:**
   - Build what we deploy in clean CI, so a local `.env.local` (which points at 127.0.0.1) can never end up in production. Add a build check that refuses a local Supabase address in a production build.
   - Create the Supabase project in Singapore, switch on GitHub and Google with production callback URLs, and check its pgvector version.
@@ -491,7 +636,7 @@ Still open:
 
 Not deployed:
 - The spike's two Workers ran on your Cloudflare account on 2026-12-11 and were deleted the same day.
-- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, Phase 3 through pull request #5 (merged 2026-12-12), and Phase 4 arrives through pull request #6. The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
+- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, Phase 3 through pull request #5, and Phase 4 through pull request #6 (both merged 2026-12-12). The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
 
 ## Account security (2026-12-11)
 
@@ -504,8 +649,7 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Merge pull request #6**, once you approve it: `main` is fast-forwarded to the tested commits, as for Phases 2 and 3.
-2. **Phase 5 (memory engine)**, once you approve it: embeddings, remembering what matters about you (with your control over it), and using it in answers.
-3. **When you're ready:** a free Gemini key (exact steps then), and if you'd like Ollama's live check, the Qwen 3.5 4B download.
+1. **Your OK to commit Phase 5, push the branch and open the pull request.** CI then runs on GitHub. Once it passes and you approve, the pull request is merged, as before.
+2. **Phase 6 — Document intelligence & RAG**, when you approve it.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.

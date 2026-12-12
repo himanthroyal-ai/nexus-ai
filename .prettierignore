@@ -10,3 +10,5 @@ test-results/
 **/worker-configuration.d.ts
 # Docs are authored by hand (wide tables); keep their formatting as written.
 *.md
+# Evaluation reports are written by the evaluation runs; keep them as written.
+packages/eval/reports/

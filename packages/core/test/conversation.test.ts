@@ -24,6 +24,7 @@ import {
   type TreeNode,
 } from '../src/conversation';
 import { AppError } from '../src/errors';
+import type { RankedMemory } from '../src/memory';
 
 const LIMITS = { contextTokens: 8_000, outputTokens: 2_048 };
 const BUDGET = promptBudget(LIMITS);
@@ -185,6 +186,87 @@ describe('buildContext', () => {
     }
     expect(thrown).toBeInstanceOf(AppError);
     expect(thrown).toMatchObject({ code: 'payload_too_large', message: MESSAGE_TOO_LONG });
+  });
+});
+
+describe('buildContext with memories', () => {
+  const NONCE = 'n0nce1234567890ab';
+  const ranked = (count: number, size = 4): RankedMemory[] =>
+    Array.from({ length: count }, (_, i) => ({
+      id: `m${String(i).padStart(2, '0')}`,
+      kind: i === 0 ? 'preference' : 'fact',
+      content: `Memory ${String(i)} ${words(size)}`,
+      importance: 1,
+      pinned: false,
+      standing: i === 0,
+      similarity: 0.9,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      lastAccessedAt: null,
+      score: 1 - i / 100,
+    }));
+
+  it('puts the memories after the instructions and before the summary, as data', () => {
+    const context = buildContext({
+      limits: LIMITS,
+      system: 'Rules.',
+      instructions: 'Be kind.',
+      summary: 'They talked about tea.',
+      history: [],
+      message: 'Hi',
+      memories: { ranked: ranked(2), nonce: NONCE },
+    });
+    const system = context.messages[0]?.content ?? '';
+    const order = ['Rules.', 'Be kind.', `<<memories:${NONCE}>>`, 'They talked about tea.'].map(
+      (part) => system.indexOf(part),
+    );
+    expect(
+      order.every((at, index) => at >= 0 && (index === 0 || at > (order[index - 1] ?? 0))),
+    ).toBe(true);
+    expect(system).toContain(`- (preference) Memory 0 ${words(4)}`);
+    expect(context.memories.map((memory) => memory.id)).toEqual(['m00', 'm01']);
+  });
+
+  it('keeps the best that fit 5% of this model’s budget, and none when nothing was found', () => {
+    const many = buildContext({
+      limits: LIMITS,
+      system: 'Rules.',
+      history: [],
+      message: 'Hi',
+      memories: { ranked: ranked(8, 40), nonce: NONCE },
+    });
+    expect(many.memories.length).toBeGreaterThan(0);
+    expect(many.memories.length).toBeLessThan(8);
+    expect(many.memories.map((memory) => memory.id)).toEqual(
+      ranked(many.memories.length).map((memory) => memory.id),
+    );
+    const block = many.messages[0]?.content.slice(
+      many.messages[0].content.indexOf('What you know'),
+    );
+    expect(estimateTokens(block ?? '')).toBeLessThanOrEqual(Math.floor(BUDGET * 0.05));
+
+    const none = buildContext({
+      limits: LIMITS,
+      system: 'Rules.',
+      history: [],
+      message: 'Hi',
+      memories: { ranked: [], nonce: NONCE },
+    });
+    expect(none.messages[0]?.content).toBe('Rules.');
+    expect(none.memories).toEqual([]);
+  });
+
+  it('counts memories in the whole prompt, but not in the least that must fit', () => {
+    const input = {
+      system: 'Rules.',
+      history: [],
+      message: 'Hi',
+      memories: { ranked: ranked(3), nonce: NONCE },
+    };
+    const demand = contextDemand(input);
+    expect(demand.promptTokens).toBeGreaterThan(demand.minimumPromptTokens);
+    expect(demand.minimumPromptTokens).toBe(
+      contextDemand({ ...input, memories: undefined }).promptTokens,
+    );
   });
 });
 

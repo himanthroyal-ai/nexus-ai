@@ -215,10 +215,13 @@ export function meRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
       throw new AppError('forbidden', 'The security check failed. Please try it again.');
     }
 
-    // The consent choice is the user's own data: saved with their token, under RLS.
+    // The consent and memory choices are the user's own data: saved with their token, under RLS.
     const preferences = await userDb(c.env, user.accessToken)
       .from('user_preferences')
-      .update({ allow_training_providers: body.allowTrainingProviders })
+      .update({
+        allow_training_providers: body.allowTrainingProviders,
+        ...(body.memoryEnabled !== undefined && { memory_enabled: body.memoryEnabled }),
+      })
       .eq('user_id', user.id)
       .select(PREFERENCE_COLUMNS)
       .single();

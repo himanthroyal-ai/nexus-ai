@@ -58,14 +58,14 @@ Conventions: `id uuid primary key default gen_random_uuid()`, `created_at timest
 |---|---|---|
 | `conversations` | `owner_id`, `project_id` (FK⇢owner, nullable), `title` (≤ 200), `pinned`, `archived_at`, `active_leaf_id` (→ messages), `summary` (rolling), `summary_through_id`, `summary_token_count`, `model_preference` | `unique (id, owner_id)`. Index `(owner_id, pinned desc, updated_at desc)` for the sidebar; trigram index on `title`. |
 | `messages` | `conversation_id` (FK⇢owner), `owner_id`, `parent_id` (self-FK, null for root), `role` (`user`/`assistant`/`tool`/`system`), `content` (≤ 100k chars), `parts` jsonb (attachments, images), `status` (`pending`/`streaming`/`complete`/`error`/`cancelled`), `error_code`, `provider`, `model`, `input_tokens`, `output_tokens`, `latency_ms`, `trace_id`, `checks` jsonb (verification results shown as answer badges), `fallback_from` + `fallback_reason` *(Phase 4: the model chosen or first picked, and why another wrote the answer; both or neither)* | **Tree, not list.** Edit ⇒ new user sibling under the same parent. Regenerate ⇒ new assistant sibling. The visible thread = path from `conversations.active_leaf_id` to the root (recursive CTE RPC `get_thread(leaf_id)`). Indexes: `(conversation_id, created_at)`, `(parent_id)`, GIN on generated `fts tsvector` for chat search. |
-| `message_citations` | `message_id` (FK⇢owner), `owner_id`, `ordinal` (the `[n]` marker), `source_type` (`chunk`/`web`/`memory`), `chunk_id` (nullable FK, on delete set null), `url`, `title`, `quote` (≤ 1000), `verified` (bool) | Normalized so the evaluation engine can measure citation accuracy with SQL. A citation row is only written for a source that was actually retrieved in that turn — the model cannot invent one. |
+| `message_citations` | `message_id` (FK⇢owner), `owner_id`, `ordinal` (the `[n]` marker), `source_type` (`chunk`/`web`/`memory`), `chunk_id` (nullable FK, on delete set null), `memory_id` *(Phase 5; nullable FK, on delete set null)*, `url`, `title`, `quote` (≤ 1000), `verified` (bool) | Normalized so the evaluation engine can measure citation accuracy with SQL. A citation row is only written for a source that was actually retrieved in that turn — the model cannot invent one. A memory's citation (ordinals from 101) holds no quote, so forgetting the memory leaves no copy of its text. |
 | `message_feedback` | `message_id` (FK⇢owner), `owner_id`, `rating` (−1/1), `reason` (`incorrect`/`unhelpful`/`unsafe`/`bad_citation`/`other`), `comment` (≤ 2000) | `unique (message_id, owner_id)`. Feeds evaluation datasets. |
 
 ### 3.3 Memory
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `memory_items` | `owner_id`, `kind` (`preference`/`fact`/`episodic`/`instruction`), `content` (≤ 500), `embedding halfvec(512)`, `embedding_model`, `importance` (0–1), `confidence` (0–1), `source_conversation_id` (nullable, on delete set null), `source_message_id`, `pinned` (user-confirmed), `access_count`, `last_accessed_at`, `expires_at` (nullable), `superseded_by` (self-FK) | Users can list, edit, pin and delete every row (memory manager UI). Contradictions are resolved by superseding, not silent overwrite. Expired rows are purged by a daily cron. Index `(owner_id, kind)`; vector index strategy in §5. |
+| `memory_items` | `owner_id`, `kind` (`preference`/`fact`/`episodic`/`instruction`), `content` (≤ 500), `embedding halfvec(512)`, `embedding_model`, `importance` (0–1), `confidence` (0–1), `source_conversation_id` (nullable, on delete set null), `source_message_id`, `pinned` (user-confirmed), `access_count`, `last_accessed_at`, `expires_at` (nullable), `superseded_by` (self-FK, *on delete cascade*: forgetting a memory forgets the versions it replaced) | Users can list, edit, pin and delete every row (memory manager UI). Contradictions are resolved by superseding, not silent overwrite; the replaced version is kept 90 days. Expired rows are purged by the hourly cron. Index `(owner_id, kind)`; vector index strategy in §5. At most 500 live memories per user. |
 
 The **memory policy** (what may be stored) lives in code and is enforced before insert: never raw transcripts, never secrets/credentials/payment data/government IDs, only durable user-centric facts above a confidence threshold, at most *N* new items per conversation turn.
 
@@ -136,21 +136,23 @@ A request gets at most 50 external subrequests, and every round trip to Postgres
 
 | Function | Caller | Purpose |
 |---|---|---|
-| `begin_turn(conversation_id, parent_id, content, capacity_left?, query_embedding?, kb_ids?)` | user | Inserts the user message and an assistant placeholder. Returns the active thread, rolling summary, preferences, and memory + chunk candidates when an embedding is supplied. Refuses once the daily cap is reached; *(Phase 4)* `capacity_left`, the share of today's free model capacity left, lowers that cap below half. |
+| `begin_turn(conversation_id, parent_id, content, capacity_left?, query_embedding?, embedding_model?, kb_ids?)` | user | Inserts the user message and an assistant placeholder. Returns the active thread, rolling summary, preferences, and memory + chunk candidates when an embedding is supplied *(memories: Phase 5; the nearest 8 by the same embedding model, plus up to 8 standing ones; none while memory is off)*. Refuses once the daily cap is reached; *(Phase 4)* `capacity_left`, the share of today's free model capacity left, lowers that cap below half. |
 | `finalize_turn(owner_id, assistant_id, content, status, citations, checks, usage)` | system | Completes the assistant message, writes citations, `model_usage` and `user_daily_usage` in one transaction. |
 | `begin_regenerate(conversation_id, assistant_id, capacity_left?)` | user | *(Phase 3)* Adds a pending answer beside an existing one, for a new answer to the same question. The old answer stays navigable. The same daily cap applies. |
 | `daily_usage(capacity_left?)` | user | *(Phase 4)* The caller's answers today, the cap in force and the full cap, for the sidebar's meter. |
 | `save_summary(owner_id, conversation_id, summary, through_id, token_count)` | system | *(Phase 3)* Stores the rolling summary of a conversation's older turns. |
 | `insert_chunks(document_id, chunks jsonb)` | user | Batch insert of chunks with embeddings during ingestion. |
 | `agent_checkpoint(owner_id, run_id, state, steps jsonb)` | system | Buffered write of agent run state and tool executions. |
-| `rollup_usage()`, `purge_expired()`, `keepalive()` | system (cron) | Maintenance done inside Postgres, because cron Workers also get only 10 ms of CPU. |
+| `save_memories(owner_id, conversation_id, message_id, model, memories, duplicate_similarity?)` | system | *(Phase 5)* Saves up to 3 screened memories from a turn in one transaction: new ones, reinforcements of identical or near-identical text, and replacements. Nothing while memory or automatic remembering is off, and nothing new past 500. |
+| `forget_memories(owner_id, memory_id?)` | system | *(Phase 5)* Forgets one memory or all of them, and writes the audit log entry (a count, never the text). |
+| `rollup_usage()`, `purge_expired_memories()`, `keepalive()` | system (cron) | Maintenance done inside Postgres, because cron Workers also get only 10 ms of CPU. |
 
 **Retrieval functions** (`security invoker`):
 
 | Function | Purpose |
 |---|---|
 | `hybrid_search_chunks(query_embedding halfvec, query_text text, kb_ids uuid[], match_count int, rrf_k int default 60, semantic_weight real, keyword_weight real)` | Full-text (`websearch_to_tsquery`) and vector (cosine) candidate lists, each limited to the caller's rows and selected KBs, fused with **Reciprocal Rank Fusion**. Returns chunk + document metadata for citations. Reranking happens afterwards in the Worker. |
-| `match_memories(query_embedding halfvec, match_count int, min_similarity real)` | Candidate memories by cosine similarity; final scoring (similarity × importance × recency decay × pin boost) is done in testable TypeScript. |
+| `match_memories(query halfvec, model text, count int)` | Candidate memories by exact cosine similarity, for a regenerated answer (`begin_turn` returns them for a new message): the nearest, plus the standing ones. The floor and the final scoring (similarity × importance × recency decay × pin boost) are done in testable TypeScript. |
 | `get_thread(leaf_id uuid)` | Recursive CTE returning the root→leaf path for the active branch. |
 | `search_conversations(p_query text, p_limit int default 20)` | *(Built in Phase 3.)* Sidebar search. It finds titles that contain the typed text (`ILIKE`, served by the trigram index) and messages that contain its words (full text, `websearch_to_tsquery`). Each hit comes back with a snippet of its best-matching message. See §10. |
 
@@ -212,7 +214,7 @@ The chat engine's migrations (`20261211130000_chat_engine.sql`, `20261211140000_
 - **`finalize_turn` refuses an answer that is no longer open** (`assistant_message_not_open`). The `TurnRunner` treats that as "already closed": the user stopped it, or a newer turn closed it. It is not an error.
 - **A failed answer that used no tokens doesn't count against the daily cap.**
 - **A turn gets at most the latest 100 messages of its thread.** That is far more than any context budget can hold; the rolling summary covers anything older.
-- **`begin_turn` doesn't take an embedding or knowledge bases yet.** Memory and document candidates arrive in Phases 5 and 6.
+- **`begin_turn` doesn't take knowledge bases yet.** It takes the message's embedding and returns memory candidates since Phase 5; document candidates arrive in Phase 6.
 - **Rolling summaries are written only by the server** (`save_summary`, secret key only). A user can't edit them, so they can't carry instructions into later prompts.
 - **Starting a turn, renaming and pinning move a chat to the top of the sidebar.** Each one changes the conversation row, so the `updated_at` trigger runs.
 - **Chat search** (`search_conversations`):

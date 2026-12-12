@@ -1,8 +1,9 @@
-import type { FallbackNotice } from '@nexus/shared';
+import type { FallbackNotice, MemoryKind } from '@nexus/shared';
 import { z } from 'zod';
 import type { Tables } from './database.types';
 import { dbFailure } from './errors';
 import { systemDb } from './system-db';
+import { vectorLiteral } from './turn-repo';
 
 export type ProfileRow = Tables<'profiles'>;
 
@@ -43,11 +44,37 @@ export interface TurnRecord {
   readonly failedCalls?: readonly FailedCall[] | undefined;
   /** For a failed answer: the error code the user was shown. */
   readonly errorCode?: string | undefined;
+  /** The memories the answer used, best first. */
+  readonly memoryIds?: readonly string[] | undefined;
 }
+
+/** Memory citations are numbered from here, after any [n] source marks (DATABASE_DESIGN §3.2). */
+const FIRST_MEMORY_ORDINAL = 101;
+
+/** A memory to save (save_memories): screened by the memory policy, with its embedding. */
+export interface MemoryToSave {
+  readonly action: 'add' | 'update';
+  /** For an update: the memory it replaces. */
+  readonly targetId?: string | undefined;
+  readonly kind: MemoryKind;
+  readonly content: string;
+  readonly importance: number;
+  readonly confidence: number;
+  readonly vector: readonly number[];
+}
+
+/** What save_memories did, and why it left any out. */
+const SavedMemoriesSchema = z.object({
+  added: z.number().int(),
+  reinforced: z.number().int(),
+  superseded: z.number().int(),
+  refused: z.array(z.string()),
+});
+export type SavedMemories = z.infer<typeof SavedMemoriesSchema>;
 
 /** A model call made around an answer, for a title or a summary (record_usage). */
 export interface SideCall {
-  readonly purpose: 'title' | 'summary';
+  readonly purpose: 'title' | 'summary' | 'memory_extract' | 'embed';
   readonly provider: string;
   /** `provider:model`. */
   readonly model: string;
@@ -89,8 +116,26 @@ export interface SystemRepo {
   saveSummary(ownerId: string, conversationId: string, summary: SummaryRecord): Promise<void>;
   /** Records the calls for a title or a summary, and adds their tokens to the daily usage. */
   recordUsage(ownerId: string, traceId: string, calls: readonly SideCall[]): Promise<void>;
+  /**
+   * Saves what a turn found worth remembering (at most 3), from the turn's question, with
+   * `model`'s embeddings. Nothing is saved while the owner's memory is off.
+   */
+  saveMemories(
+    ownerId: string,
+    source: { readonly conversationId: string; readonly messageId: string },
+    model: string,
+    memories: readonly MemoryToSave[],
+    duplicateSimilarity: number,
+  ): Promise<SavedMemories>;
+  /**
+   * Forgets one of the owner's memories, or all of them without `memoryId`, and records it in
+   * the audit log. Returns how many were forgotten: 0 when the memory isn't theirs or is gone.
+   */
+  forgetMemories(ownerId: string, memoryId?: string): Promise<number>;
   /** Rolls model_usage up into daily totals, and deletes raw rows past 30 days (hourly). */
   rollupUsage(): Promise<RollupResult>;
+  /** Deletes expired memories and replaced versions past their time (hourly); returns how many. */
+  purgeExpiredMemories(): Promise<number>;
 }
 
 export function systemRepo(env: Cloudflare.Env): SystemRepo {
@@ -115,6 +160,11 @@ export function systemRepo(env: Cloudflare.Env): SystemRepo {
         p_assistant_id: assistantId,
         p_content: record.content,
         p_status: record.status,
+        p_citations: (record.memoryIds ?? []).map((id, index) => ({
+          source_type: 'memory',
+          memory_id: id,
+          ordinal: FIRST_MEMORY_ORDINAL + index,
+        })),
         p_usage: {
           ...(record.provider !== undefined &&
             record.model !== undefined && { provider: record.provider, model: record.model }),
@@ -147,6 +197,27 @@ export function systemRepo(env: Cloudflare.Env): SystemRepo {
       return 'saved';
     },
 
+    async saveMemories(ownerId, source, model, memories, duplicateSimilarity) {
+      const { data, error, status } = await db.rpc('save_memories', {
+        p_owner_id: ownerId,
+        p_conversation_id: source.conversationId,
+        p_message_id: source.messageId,
+        p_model: model,
+        p_memories: memories.map((memory) => ({
+          action: memory.action,
+          ...(memory.targetId !== undefined && { target_id: memory.targetId }),
+          kind: memory.kind,
+          content: memory.content,
+          importance: memory.importance,
+          confidence: memory.confidence,
+          embedding: vectorLiteral(memory.vector),
+        })),
+        p_duplicate_similarity: duplicateSimilarity,
+      });
+      if (error) throw dbFailure(error, status);
+      return SavedMemoriesSchema.parse(data);
+    },
+
     async saveSummary(ownerId, conversationId, summary) {
       const { error, status } = await db.rpc('save_summary', {
         p_owner_id: ownerId,
@@ -176,10 +247,25 @@ export function systemRepo(env: Cloudflare.Env): SystemRepo {
       if (error) throw dbFailure(error, status);
     },
 
+    async forgetMemories(ownerId, memoryId) {
+      const { data, error, status } = await db.rpc('forget_memories', {
+        p_owner_id: ownerId,
+        ...(memoryId !== undefined && { p_memory_id: memoryId }),
+      });
+      if (error) throw dbFailure(error, status);
+      return z.number().int().nonnegative().parse(data);
+    },
+
     async rollupUsage() {
       const { data, error, status } = await db.rpc('rollup_usage');
       if (error) throw dbFailure(error, status);
       return RollupSchema.parse(data);
+    },
+
+    async purgeExpiredMemories() {
+      const { data, error, status } = await db.rpc('purge_expired_memories');
+      if (error) throw dbFailure(error, status);
+      return z.number().int().nonnegative().parse(data);
     },
   };
 }

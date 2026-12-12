@@ -11,6 +11,7 @@ import { BranchNav } from './branch-nav';
 import { CopyButton } from './copy-button';
 import { FeedbackButtons } from './feedback-buttons';
 import { Markdown } from './markdown';
+import { MemoryChip } from './memory-chip';
 
 interface AssistantMessageProps {
   readonly message: ChatMessage;
@@ -85,6 +86,7 @@ export function AssistantMessage({
               {failed || empty ? null : (
                 <FeedbackButtons feedback={message.feedback} onRate={onRate} />
               )}
+              <MemoryChip memories={message.memories} forgotten={message.forgottenMemories} />
               <TrustFacts message={message} />
             </div>
           </>

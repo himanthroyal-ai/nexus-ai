@@ -469,6 +469,7 @@ export type Database = {
           chunk_id: string | null;
           created_at: string;
           id: string;
+          memory_id: string | null;
           message_id: string;
           ordinal: number;
           owner_id: string;
@@ -483,6 +484,7 @@ export type Database = {
           chunk_id?: string | null;
           created_at?: string;
           id?: string;
+          memory_id?: string | null;
           message_id: string;
           ordinal: number;
           owner_id: string;
@@ -496,6 +498,7 @@ export type Database = {
           chunk_id?: string | null;
           created_at?: string;
           id?: string;
+          memory_id?: string | null;
           message_id?: string;
           ordinal?: number;
           owner_id?: string;
@@ -511,6 +514,13 @@ export type Database = {
             columns: ['chunk_id', 'owner_id'];
             isOneToOne: false;
             referencedRelation: 'document_chunks';
+            referencedColumns: ['id', 'owner_id'];
+          },
+          {
+            foreignKeyName: 'message_citations_memory_fk';
+            columns: ['memory_id', 'owner_id'];
+            isOneToOne: false;
+            referencedRelation: 'memory_items';
             referencedColumns: ['id', 'owner_id'];
           },
           {
@@ -1083,7 +1093,9 @@ export type Database = {
           p_capacity_left?: number;
           p_content: string;
           p_conversation_id: string;
+          p_embedding_model?: string;
           p_parent_id: string;
+          p_query_embedding?: unknown;
         };
         Returns: Json;
       };
@@ -1126,6 +1138,7 @@ export type Database = {
         };
         Returns: undefined;
       };
+      forget_memories: { Args: { p_memory_id?: string; p_owner_id: string }; Returns: number };
       get_thread: {
         Args: { p_leaf_id: string };
         Returns: {
@@ -1140,11 +1153,27 @@ export type Database = {
           status: string;
         }[];
       };
+      match_memories: {
+        Args: { p_count?: number; p_model: string; p_query: unknown };
+        Returns: Json;
+      };
+      purge_expired_memories: { Args: Record<PropertyKey, never>; Returns: number };
       record_usage: {
         Args: { p_calls: Json; p_owner_id: string; p_trace_id: string };
         Returns: undefined;
       };
       rollup_usage: { Args: Record<PropertyKey, never>; Returns: Json };
+      save_memories: {
+        Args: {
+          p_conversation_id: string;
+          p_duplicate_similarity?: number;
+          p_memories: Json;
+          p_message_id: string;
+          p_model: string;
+          p_owner_id: string;
+        };
+        Returns: Json;
+      };
       save_summary: {
         Args: {
           p_conversation_id: string;

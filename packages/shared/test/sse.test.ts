@@ -60,6 +60,12 @@ const sampleEvents: StreamEvent[] = [
     checks: [{ id: 'citations', label: '3/3 citations verified', status: 'pass' }],
   },
   { type: 'title', title: 'Rust’s speed, explained' },
+  {
+    type: 'memories',
+    memories: [
+      { id: '00000000-0000-4000-8000-0000000000e1', kind: 'preference', content: 'Prefers metric' },
+    ],
+  },
   { type: 'usage', inputTokens: 1200, outputTokens: 340, firstTokenMs: 410, totalMs: 2900 },
   {
     type: 'error',

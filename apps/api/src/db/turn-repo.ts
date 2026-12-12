@@ -1,4 +1,5 @@
-import { AppError } from '@nexus/core';
+import { AppError, type RecalledMemory } from '@nexus/core';
+import { MemoryKindSchema } from '@nexus/shared';
 import type { PostgrestError } from '@supabase/postgrest-js';
 import { z } from 'zod';
 import type { Db } from './client';
@@ -15,6 +16,31 @@ const ThreadMessageSchema = z.object({
   status: z.string(),
 });
 export type ThreadRow = z.infer<typeof ThreadMessageSchema>;
+
+/** A memory begin_turn or match_memories found (private.memory_candidates). */
+const RecalledMemorySchema = z
+  .object({
+    id: z.string(),
+    kind: MemoryKindSchema,
+    content: z.string(),
+    importance: z.number(),
+    pinned: z.boolean(),
+    standing: z.boolean(),
+    similarity: z.number(),
+    created_at: z.string(),
+    last_accessed_at: z.string().nullable(),
+  })
+  .transform((row): RecalledMemory => ({
+    id: row.id,
+    kind: row.kind,
+    content: row.content,
+    importance: row.importance,
+    pinned: row.pinned,
+    standing: row.standing,
+    similarity: row.similarity,
+    createdAt: row.created_at,
+    lastAccessedAt: row.last_accessed_at,
+  }));
 
 /** What begin_turn and begin_regenerate return (private.turn_context). */
 const TurnContextSchema = z.object({
@@ -37,9 +63,15 @@ const TurnContextSchema = z.object({
       default_model: z.string(),
       /** Consent to providers that may train on prompts (ADR-016). */
       allow_training_providers: z.boolean(),
+      /** Memories are used in answers (and looked up at all). */
+      memory_enabled: z.boolean(),
+      /** New memories are saved after answers. */
+      memory_auto_extract: z.boolean(),
     })
     .partial()
     .nullable(),
+  /** Memories for the answer to consider (begin_turn, given the message's embedding). */
+  memories: z.array(RecalledMemorySchema).default([]),
 });
 export type TurnContext = z.infer<typeof TurnContextSchema>;
 
@@ -50,6 +82,15 @@ export interface BeginOptions {
    * the user's daily cap shrinks with it (fair share). Absent when unknown.
    */
   readonly capacityLeft?: number;
+  /** The message's embedding: with it, begin_turn returns memories to consider. */
+  readonly query?: QueryVector | undefined;
+}
+
+/** An embedding to search memories with, and the model that made it. */
+export interface QueryVector {
+  readonly vector: readonly number[];
+  /** `EmbeddingModel.id`: only memories embedded by the same model are compared. */
+  readonly model: string;
 }
 
 /** Turn steps that run as the user, with their own token, so Row Level Security applies. */
@@ -71,6 +112,8 @@ export interface TurnRepo {
   setTitleIfEmpty(conversationId: string, title: string): Promise<boolean>;
   /** Today's answers against the cap that applies now, as beginTurn would count them. */
   dailyUsage(options?: BeginOptions): Promise<DailyCount>;
+  /** The user's memories to consider for a query: for a regenerated answer. */
+  matchMemories(query: QueryVector, count?: number): Promise<RecalledMemory[]>;
 }
 
 /** What daily_usage returns: today's answers, the cap that applies now and the full cap. */
@@ -87,6 +130,10 @@ export function turnRepo(db: Db): TurnRepo {
         p_parent_id: parentId,
         p_content: content,
         p_capacity_left: capacity(options),
+        ...(options?.query && {
+          p_query_embedding: vectorLiteral(options.query.vector),
+          p_embedding_model: options.query.model,
+        }),
       };
       // The generated types can't express a nullable argument; a null parent starts the thread.
       const { data, error, status } = await db.rpc('begin_turn', args as BeginTurnArgs);
@@ -122,7 +169,25 @@ export function turnRepo(db: Db): TurnRepo {
       if (error) throw dbFailure(error, status);
       return DailyCountSchema.parse(data);
     },
+
+    async matchMemories(query, count) {
+      const { data, error, status } = await db.rpc('match_memories', {
+        p_query: vectorLiteral(query.vector),
+        p_model: query.model,
+        ...(count !== undefined && { p_count: count }),
+      });
+      if (error) throw dbFailure(error, status);
+      return z.array(RecalledMemorySchema).parse(data);
+    },
   };
+}
+
+/**
+ * A vector as pgvector reads it, `[0.01235,-0.2,…]`. Five decimal places are more than
+ * `halfvec` keeps.
+ */
+export function vectorLiteral(vector: readonly number[]): string {
+  return `[${vector.map((value) => String(Math.round(value * 100_000) / 100_000)).join(',')}]`;
 }
 
 /** The share of the allowance left, to three places; undefined (left out) when unknown. */

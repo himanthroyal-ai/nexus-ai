@@ -9,6 +9,7 @@ import { apiSecurityHeaders } from './middleware/security-headers';
 import { conversationRoutes } from './routes/conversations';
 import { registerHealthRoutes } from './routes/health';
 import { meRoutes } from './routes/me';
+import { memoryRoutes } from './routes/memories';
 import { modelRoutes } from './routes/models';
 import type { AppEnv } from './types';
 
@@ -43,6 +44,7 @@ export function createApp(options: AppOptions = {}): OpenAPIHono<AppEnv> {
   v1.route('/me', meRoutes(options.auth));
   v1.route('/conversations', conversationRoutes(options.auth));
   v1.route('/models', modelRoutes(options.auth));
+  v1.route('/memories', memoryRoutes(options.auth));
   app.route('/api/v1', v1);
 
   app.openAPIRegistry.registerComponent('securitySchemes', 'bearerAuth', {

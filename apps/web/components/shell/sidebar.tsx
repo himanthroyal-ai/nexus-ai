@@ -1,6 +1,6 @@
 'use client';
 
-import { LayoutDashboardIcon, PanelLeftCloseIcon, SquarePenIcon } from 'lucide-react';
+import { BrainIcon, LayoutDashboardIcon, PanelLeftCloseIcon, SquarePenIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Suspense, type Ref } from 'react';
@@ -15,7 +15,10 @@ import { cn } from '@/lib/utils';
 import { BrandWordmark } from './brand';
 import { SIDEBAR_ID } from './constants';
 
-const NAV_ITEMS = [{ href: '/', label: 'Overview', icon: LayoutDashboardIcon }] as const;
+const NAV_ITEMS = [
+  { href: '/', label: 'Overview', icon: LayoutDashboardIcon },
+  { href: '/memory', label: 'Memory', icon: BrainIcon },
+] as const;
 
 interface SidebarContentProps {
   /** Desktop only: collapses the sidebar column. The drawer has its own close button. */

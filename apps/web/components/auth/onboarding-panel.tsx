@@ -104,6 +104,7 @@ function OnboardingForm({
   const [displayName, setDisplayName] = useState(me.profile.displayName ?? '');
   const [timezone] = useState(detectTimezone);
   const [allowTraining, setAllowTraining] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
   const [adult, setAdult] = useState(false);
   const [acceptsTerms, setAcceptsTerms] = useState(false);
   const [token, setToken] = useState<string | null>(null);
@@ -128,6 +129,7 @@ function OnboardingForm({
         confirmAdult: true,
         termsVersion: TERMS_VERSION,
         allowTrainingProviders: allowTraining,
+        memoryEnabled: rememberMe,
         ...(name ? { displayName: name } : {}),
         ...(timezone ? { timezone } : {}),
       });
@@ -192,6 +194,24 @@ function OnboardingForm({
           description="More models. They never receive your memories or files, and aren’t used in the EEA, the UK or Switzerland. You can change this later."
         />
       </fieldset>
+
+      <label className="flex cursor-pointer items-start gap-3 text-sm">
+        <input
+          type="checkbox"
+          checked={rememberMe}
+          onChange={(event) => {
+            setRememberMe(event.target.checked);
+          }}
+          className="mt-0.5 size-4 shrink-0 accent-accent-text"
+        />
+        <span>
+          <span className="font-medium">Remember useful things about me</span>
+          <span className="mt-0.5 block text-[13px] text-muted-foreground">
+            Like your preferences or your work, to tailor answers. You can see, edit and delete
+            every memory, or switch this off, on the Memory page.
+          </span>
+        </span>
+      </label>
 
       <div className="space-y-3">
         <label className="flex cursor-pointer items-start gap-3 text-sm">

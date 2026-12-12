@@ -1,0 +1,30 @@
+{
+  "name": "@nexus/eval",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Evaluation datasets, runners and reports (ARCHITECTURE \u00a710). The runs call real models: by hand only, never in CI.",
+  "sideEffects": false,
+  "exports": {
+    "./retrieval": "./src/retrieval.ts",
+    "./report": "./src/report.ts",
+    "./datasets/*": "./datasets/*"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "eval:memory": "vitest run -c vitest.eval.config.ts"
+  },
+  "dependencies": {
+    "@nexus/core": "workspace:*",
+    "@nexus/shared": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@vitest/coverage-v8": "5.1.2",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

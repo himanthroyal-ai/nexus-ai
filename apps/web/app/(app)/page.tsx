@@ -45,12 +45,14 @@ const CAPABILITIES: readonly Capability[] = [
     title: 'Smart model routing',
     description: 'Picks a capable free model per task and falls back when one is busy.',
     phase: 4,
+    ready: true,
   },
   {
     icon: BrainIcon,
     title: 'Memory you control',
     description: 'Remembers useful facts about you; view, edit or forget any of them.',
     phase: 5,
+    ready: true,
   },
   {
     icon: FileTextIcon,

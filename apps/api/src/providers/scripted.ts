@@ -19,6 +19,8 @@ import {
  * - `[[busy]]` answers with the provider's rate limit.
  * - `[[long]]` writes a long answer.
  * - `[[markdown]]` writes headings, a list, a table and code.
+ * - `[[remember]]` makes the memory extraction propose the message as a memory, and
+ *   `[[update]]` as a replacement for the first memory it was shown.
  */
 export interface ScriptedModelOptions {
   /** `side` answers with the first words of the last message, as a title or summary. */
@@ -70,7 +72,9 @@ export const SCRIPTED_MODELS: readonly ModelInfo[] = [
 const SLOW_DELAY_MS = 400;
 /** Up to three words with the whitespace after them: pieces that join back into the answer. */
 const PIECE = /(?:\S+\s*){1,3}/g;
-const MARKER = /\[\[(slow|fail|fallback|cut|busy|long|markdown)\]\]/g;
+const MARKER = /\[\[(slow|fail|fallback|cut|busy|long|markdown|remember|update)\]\]/g;
+/** How the memory extraction prompt starts (packages/core/src/memory/extraction.ts). */
+const EXTRACTION_PROMPT = "You keep a user's long-term memory";
 
 const MARKDOWN_ANSWER = [
   '## A scripted answer',
@@ -121,15 +125,18 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
         });
       }
 
+      const system = request.messages.find((m) => m.role === 'system')?.content ?? '';
       const answer =
-        role === 'side'
-          ? firstWords(text, 6)
-          : markers.has('markdown')
-            ? MARKDOWN_ANSWER
-            : markers.has('long')
-              ? longAnswer()
-              : `You said: “${text.slice(0, 120)}”. This is the offline test model, so no AI ` +
-                `provider was called. It received ${String(request.messages.length)} messages.`;
+        role === 'side' && system.startsWith(EXTRACTION_PROMPT)
+          ? scriptedMemories(last)
+          : role === 'side'
+            ? firstWords(text, 6)
+            : markers.has('markdown')
+              ? MARKDOWN_ANSWER
+              : markers.has('long')
+                ? longAnswer()
+                : `You said: “${text.slice(0, 120)}”. This is the offline test model, so no AI ` +
+                  `provider was called. It received ${String(request.messages.length)} messages.`;
 
       const cutAfter = markers.has('cut') ? 2 : Infinity;
       for (const [index, piece] of (answer.match(PIECE) ?? []).entries()) {
@@ -145,6 +152,23 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
       };
     },
   };
+}
+
+/**
+ * The offline extraction: the user's message, as one memory, when it carries [[remember]] (a
+ * new memory) or [[update]] (replacing the first one shown); otherwise nothing.
+ */
+function scriptedMemories(prompt: string): string {
+  const message = /<<message:[A-Za-z0-9]+>>\n([\s\S]*?)\n<<\/message:/.exec(prompt)?.[1] ?? '';
+  const content = message.replace(MARKER, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const memory = { kind: 'fact', content, importance: 0.8, confidence: 0.95 };
+  if (content !== '' && message.includes('[[update]]') && prompt.includes('[m1]')) {
+    return JSON.stringify({ memories: [{ action: 'update', id: 'm1', ...memory }] });
+  }
+  if (content !== '' && message.includes('[[remember]]')) {
+    return JSON.stringify({ memories: [{ action: 'add', ...memory }] });
+  }
+  return '{"memories":[]}';
 }
 
 function firstWords(text: string, count: number): string {

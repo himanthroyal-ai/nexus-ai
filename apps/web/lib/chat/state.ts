@@ -73,6 +73,8 @@ const BLANK = {
   latencyMs: null,
   feedback: null,
   fallback: null,
+  memories: [] as Message['memories'],
+  forgottenMemories: 0,
 } as const;
 
 function update(
@@ -172,6 +174,14 @@ function onEvent(state: ChatState, event: StreamEvent, now: string): ChatState {
           inputTokens: event.inputTokens,
           outputTokens: event.outputTokens,
           latencyMs: Math.round(event.totalMs),
+        })),
+      };
+    case 'memories':
+      return {
+        ...state,
+        messages: update(state.messages, assistantId, (message) => ({
+          ...message,
+          memories: event.memories,
         })),
       };
     case 'error':

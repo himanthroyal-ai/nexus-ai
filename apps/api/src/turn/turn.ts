@@ -11,9 +11,14 @@ import {
   INTERNAL_ERROR_MESSAGE,
   isAppError,
   isChatModelError,
+  MEMORY_POLICY,
+  memoryExtractionRequest,
+  memorySignal,
   MESSAGE_TOO_LONG,
+  parseMemoryExtraction,
   planSummary,
   promptBudget,
+  rankMemories,
   REQUEST_OVERHEAD_TOKENS,
   routeModels,
   SUMMARY_MAX_SHARE,
@@ -25,6 +30,7 @@ import {
   type ContextInput,
   type ContextLimits,
   type Context,
+  type EmbeddingModel,
   type Exclusion,
   type ModelInfo,
   type ModelQuota,
@@ -39,8 +45,10 @@ import type { FailedCall, SideCall, SystemRepo } from '../db/system-repo';
 import type { ThreadRow, TurnContext, TurnRepo } from '../db/turn-repo';
 import { log, serializeError } from '../log';
 import type { ModelCatalog } from '../providers';
+import { EMBEDDING_TIMEOUT_MS } from '../providers/embeddings';
 import type { CallReport, HealthSnapshot } from '../routing/health';
 import type { EventSink } from './events';
+import type { QueryEmbedding } from './memory';
 
 export type TurnAction =
   | { readonly kind: 'send'; readonly content: string; readonly parentId: string | null }
@@ -70,7 +78,16 @@ export interface TurnDeps {
   /** Reports what the turn's model calls did and used. Never fails. */
   readonly reportCalls: (report: CallReport) => Promise<void>;
   readonly turns: TurnRepo;
-  readonly system: Pick<SystemRepo, 'finalizeTurn' | 'saveSummary' | 'recordUsage'>;
+  readonly system: Pick<
+    SystemRepo,
+    'finalizeTurn' | 'saveSummary' | 'recordUsage' | 'saveMemories'
+  >;
+  /** Embeds new memories; absent when embeddings are unavailable (ARCHITECTURE §12). */
+  readonly embedder?: EmbeddingModel | undefined;
+  /** The message's embedding, made before the turn began, which found its memories. */
+  readonly queryEmbedding?: QueryEmbedding | undefined;
+  /** A random string for the fences around untrusted text (tests fix it). */
+  readonly nonce?: () => string;
   /** The time in milliseconds. */
   readonly now: () => number;
   /** Waits before a retry; rejects with a `cancelled` error when `signal` aborts. */
@@ -95,6 +112,9 @@ export const FALLBACK_DEADLINE_MS = 45_000;
 export const RETRY_DELAY_MS = 500;
 /** The most models a side task (a title, a summary) tries. */
 const SIDE_TASK_MODELS = 2;
+/** Room for the extraction's JSON, and for a reasoning model's thinking before it. */
+const MEMORY_OUTPUT_TOKENS = 600;
+const MEMORY_TIMEOUT_MS = 20_000;
 
 const TITLE_OUTPUT_TOKENS = 256;
 const TITLE_TIMEOUT_MS = 15_000;
@@ -122,6 +142,7 @@ export async function runTurn(
 ): Promise<TurnResult> {
   const started = deps.now();
   const calls = callLog(deps, request.traceId);
+  if (deps.queryEmbedding) calls.side.push(deps.queryEmbedding.call);
   const route = routeAnswer(deps, request, began, new Date(started));
   const first = route.plan.models[0];
   sink.send({
@@ -151,6 +172,8 @@ export async function runTurn(
   const totalMs = deps.now() - started;
   const usage = answer.reported ?? estimatedUsage(status, answer.context, text);
   const fallbackFrom = fallbackOrigin(answer.calls);
+  // The memories in the prompt of the model that wrote the answer, if it wrote any.
+  const usedMemories = text === '' ? [] : (answer.context?.memories ?? []);
 
   // Save before saying "done", so a reload shows exactly what the stream showed.
   let saved = false;
@@ -174,6 +197,7 @@ export async function runTurn(
       fallbackNotice: pinNotice ?? answer.notice,
       failedCalls: answer.calls.slice(0, -1).map(failedCall),
       errorCode: userError?.code,
+      memoryIds: usedMemories.map((memory) => memory.id),
     });
     saved = result === 'saved';
     // Only a turn that began later closes an open answer, and turns here run one at a time.
@@ -189,6 +213,12 @@ export async function runTurn(
     : new AppError('internal', 'The answer could not be saved. Please try again.');
   const events: StreamEvent[] = [];
   if (title !== undefined) events.push({ type: 'title', title });
+  if (saved && usedMemories.length > 0) {
+    events.push({
+      type: 'memories',
+      memories: usedMemories.map(({ id, kind, content }) => ({ id, kind, content })),
+    });
+  }
   events.push({
     type: 'usage',
     inputTokens: usage.input,
@@ -219,6 +249,7 @@ export async function runTurn(
     task: route.plan.task,
     calls: answer.calls.length,
     fallbackFrom,
+    memories: usedMemories.length,
     estimatedPromptTokens: answer.context?.promptTokens,
     inputTokens: usage.input,
     outputTokens: usage.output,
@@ -228,13 +259,16 @@ export async function runTurn(
     totalMs,
   });
 
-  // Off the user's path: the answer's report, then the title's and the summary's, and what
-  // those cost.
+  // Off the user's path: the answer's report, then the title's and the summary's, what's
+  // worth remembering from a new message, and what all those cost.
   const followUp = (async () => {
     await calls.flush();
     if (naming) await naming;
     if (finalStatus === 'complete' && answer.limits) {
       await updateSummary(deps, request, began, text, answer.limits, calls);
+    }
+    if (saved && finalStatus !== 'error' && request.action.kind === 'send') {
+      await rememberTurn(deps, request, began, calls);
     }
     await Promise.all([calls.flush(), recordSideCalls(deps, request, calls.side)]);
   })();
@@ -280,7 +314,7 @@ function routeAnswer(
 ): AnswerRoute {
   let input: Omit<ContextInput, 'limits'>;
   try {
-    input = contextInput(began, now);
+    input = contextInput(began, now, memoryInput(deps, began, now));
   } catch (error) {
     return { plan: { task: 'chat', models: [], excluded: [] }, input: undefined, failure: error };
   }
@@ -291,8 +325,9 @@ function routeAnswer(
       text: input.message,
       promptTokens: demand.promptTokens,
       minimumPromptTokens: demand.minimumPromptTokens,
-      // Memories, documents and attachments join prompts in later phases (ADR-016).
-      privateContext: false,
+      // A prompt with memories never goes to a provider that may train on it (ADR-016).
+      // Documents and attachments join in Phase 6.
+      privateContext: input.memories !== undefined,
       pinned: pinnedModel(began),
     },
     routeContext(deps, request, began),
@@ -745,8 +780,24 @@ function afterSummary(began: TurnContext, thread: readonly ThreadRow[]) {
   };
 }
 
+/** The memories the answer may use, ranked (ARCHITECTURE §9); undefined when there are none. */
+function memoryInput(deps: TurnDeps, began: TurnContext, now: Date): ContextInput['memories'] {
+  if (began.preferences?.memory_enabled === false) return undefined;
+  const ranked = rankMemories(began.memories, { now });
+  return ranked.length === 0 ? undefined : { ranked, nonce: fenceNonce(deps) };
+}
+
+/** A fresh random string for a fence around untrusted text (SECURITY §4). */
+function fenceNonce(deps: Pick<TurnDeps, 'nonce'>): string {
+  return deps.nonce?.() ?? crypto.randomUUID().replaceAll('-', '');
+}
+
 /** The prompt's parts, before they are fitted to a model. */
-function contextInput(began: TurnContext, now: Date): Omit<ContextInput, 'limits'> {
+function contextInput(
+  began: TurnContext,
+  now: Date,
+  memories: ContextInput['memories'],
+): Omit<ContextInput, 'limits'> {
   const question = began.thread.at(-1);
   if (question?.role !== 'user') {
     throw new Error('The thread must end with the message being answered');
@@ -763,6 +814,7 @@ function contextInput(began: TurnContext, now: Date): Omit<ContextInput, 'limits
     summary,
     history: messages.map(({ role, content }): ChatMessage => ({ role, content })),
     message: question.content,
+    ...(memories && { memories }),
   };
 }
 
@@ -781,9 +833,10 @@ function routeSide(
   request: TurnRequest,
   began: TurnContext,
   demand: { promptTokens: number; minimumPromptTokens: number },
+  privateContext = false,
 ): RoutePlan {
   return routeModels(
-    { purpose: 'side', text: '', ...demand, privateContext: false },
+    { purpose: 'side', text: '', ...demand, privateContext },
     routeContext(deps, request, began),
     deps.models.models,
   );
@@ -977,6 +1030,90 @@ async function updateSummary(
     });
   } catch (error) {
     log('warn', 'summary_failed', { traceId: request.traceId, ...failureFields(error) });
+  }
+}
+
+// ── Remembering (ARCHITECTURE §9) ───────────────────────────────────────────────────────────
+/**
+ * After a new message, saves what's worth remembering from it. A quick look comes first, so
+ * most turns make no model call. Then the cheapest capable model, never one that may train on
+ * prompts (its prompt holds saved memories), proposes memories; the memory policy screens them,
+ * and they are embedded and saved. A failure only means nothing new is remembered.
+ */
+async function rememberTurn(
+  deps: TurnDeps,
+  request: TurnRequest,
+  began: TurnContext,
+  calls: CallLog,
+): Promise<void> {
+  const { embedder } = deps;
+  const question = began.thread.at(-1);
+  const preferences = began.preferences;
+  if (!embedder || question?.role !== 'user') return;
+  if (preferences?.memory_enabled === false || preferences?.memory_auto_extract === false) return;
+  const signal = memorySignal(question.content);
+  if (signal === null) return;
+
+  const { traceId } = request;
+  // The saved memories most like the message, so the model can update one instead of
+  // repeating it.
+  const known = began.memories.slice(0, 8).map(({ id, kind, content }) => ({ id, kind, content }));
+  try {
+    const messages = memoryExtractionRequest({
+      message: question.content,
+      known,
+      nonce: fenceNonce(deps),
+      now: new Date(deps.now()),
+    });
+    const tokens = requestTokens(messages);
+    const reply = await sideTask(
+      deps,
+      routeSide(deps, request, began, { promptTokens: tokens, minimumPromptTokens: tokens }, true),
+      calls,
+      'memory_extract',
+      { messages: () => messages, maxOutputTokens: () => MEMORY_OUTPUT_TOKENS },
+      AbortSignal.timeout(MEMORY_TIMEOUT_MS),
+    );
+    const extraction = parseMemoryExtraction(reply, known);
+    if (extraction.unreadable) {
+      log('warn', 'memory_reply_unreadable', { traceId, signal });
+      return;
+    }
+    if (extraction.operations.length === 0) {
+      log('info', 'memories_none', { traceId, signal, refused: extraction.refused });
+      return;
+    }
+
+    const startedAt = deps.now();
+    const embedded = await embedder.embed(
+      extraction.operations.map((operation) => operation.memory.content),
+      'document',
+      AbortSignal.timeout(EMBEDDING_TIMEOUT_MS * 2),
+    );
+    calls.side.push({
+      purpose: 'embed',
+      provider: embedder.provider,
+      model: embedder.id,
+      inputTokens: embedded.tokens,
+      outputTokens: 0,
+      latencyMs: deps.now() - startedAt,
+      outcome: 'ok',
+    });
+    const saved = await deps.system.saveMemories(
+      request.userId,
+      { conversationId: request.conversationId, messageId: began.user_message_id },
+      embedder.id,
+      extraction.operations.map((operation, index) => ({
+        action: operation.action,
+        targetId: operation.action === 'update' ? operation.targetId : undefined,
+        ...operation.memory,
+        vector: embedded.vectors[index] ?? [],
+      })),
+      MEMORY_POLICY.duplicateSimilarity,
+    );
+    log('info', 'memories_saved', { traceId, signal, ...saved, screened: extraction.refused });
+  } catch (error) {
+    log('warn', 'memory_failed', { traceId, signal, ...failureFields(error) });
   }
 }
 

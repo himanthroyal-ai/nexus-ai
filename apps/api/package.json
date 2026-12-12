@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.3",
+    "@nexus/eval": "workspace:*",
     "@vitest/coverage-istanbul": "5.1.2",
     "typescript": "6.0.3",
     "vitest": "5.1.2",

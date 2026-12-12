@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ErrorBodySchema } from './errors';
+import { UsedMemorySchema } from './memories';
 
 /**
  * Server-sent events emitted while an answer is generated (ARCHITECTURE §6).
@@ -121,6 +122,12 @@ export const UsageEventSchema = z.object({
   totalMs: z.number().nonnegative(),
 });
 
+/** The memories the answer used (ARCHITECTURE §9): sent with the answer's end, when it used any. */
+export const MemoriesEventSchema = z.object({
+  type: z.literal('memories'),
+  memories: z.array(UsedMemorySchema).min(1).max(20),
+});
+
 export const ErrorEventSchema = z.object({
   type: z.literal('error'),
   error: ErrorBodySchema,
@@ -141,6 +148,7 @@ export const StreamEventSchema = z.discriminatedUnion('type', [
   CitationsEventSchema,
   ChecksEventSchema,
   TitleEventSchema,
+  MemoriesEventSchema,
   UsageEventSchema,
   ErrorEventSchema,
   DoneEventSchema,

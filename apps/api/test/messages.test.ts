@@ -589,6 +589,11 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
     minute: number,
     feedback: { rating: number; reason: string | null } | null = null,
     fallback: { from: string; reason: string } | null = null,
+    citations: {
+      ordinal: number;
+      source_type: string;
+      memory_items: { id: string; kind: string; content: string } | null;
+    }[] = [],
   ) => ({
     id,
     parent_id: parentId,
@@ -605,7 +610,10 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
     fallback_from: fallback?.from ?? null,
     fallback_reason: fallback?.reason ?? null,
     message_feedback: feedback,
+    message_citations: citations,
   });
+  const MEMORY_A = '00000000-0000-4000-8000-0000000000e1';
+  const MEMORY_B = '00000000-0000-4000-8000-0000000000e2';
 
   it('returns the whole tree, oldest first, with the visible branch', async () => {
     const conversationId = crypto.randomUUID();
@@ -616,7 +624,20 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
       if (request.url.pathname === '/rest/v1/messages') {
         // Newest first, as asked.
         return json([
-          row(ASSISTANT_ID, USER_MESSAGE_ID, 'assistant', 2, { rating: 1, reason: null }),
+          row(ASSISTANT_ID, USER_MESSAGE_ID, 'assistant', 2, { rating: 1, reason: null }, null, [
+            {
+              ordinal: 102,
+              source_type: 'memory',
+              memory_items: { id: MEMORY_B, kind: 'fact', content: 'Has a dog named Bruno' },
+            },
+            { ordinal: 1, source_type: 'chunk', memory_items: null },
+            {
+              ordinal: 101,
+              source_type: 'memory',
+              memory_items: { id: MEMORY_A, kind: 'preference', content: 'Prefers short answers' },
+            },
+            { ordinal: 103, source_type: 'memory', memory_items: null },
+          ]),
           row(
             OLD_ANSWER_ID,
             USER_MESSAGE_ID,
@@ -656,6 +677,15 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
       reason: 'rate_limited',
     });
     expect(list.messages[2]?.fallback).toBeNull();
+    // The memories an answer used, in the order it ranked them; a forgotten one is only counted.
+    expect(list.messages[2]).toMatchObject({
+      memories: [
+        { id: MEMORY_A, kind: 'preference', content: 'Prefers short answers' },
+        { id: MEMORY_B, kind: 'fact', content: 'Has a dog named Bruno' },
+      ],
+      forgottenMemories: 1,
+    });
+    expect(list.messages[1]).toMatchObject({ memories: [], forgottenMemories: 0 });
 
     const query = requests.find((request) => request.url.pathname === '/rest/v1/messages');
     expect(query?.url.searchParams.get('conversation_id')).toBe(`eq.${conversationId}`);
@@ -663,6 +693,9 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
     expect(query?.url.searchParams.get('order')).toBe('created_at.desc,id.desc');
     expect(query?.url.searchParams.get('limit')).toBe('500');
     expect(query?.url.searchParams.get('select')).toContain('message_feedback(rating,reason)');
+    expect(query?.url.searchParams.get('select')).toContain(
+      'message_citations(ordinal,source_type,memory_items(id,kind,content))',
+    );
     expect(query?.headers.get('authorization')).toBe(`Bearer ${token}`);
   });
 

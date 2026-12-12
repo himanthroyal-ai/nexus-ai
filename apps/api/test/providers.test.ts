@@ -1,4 +1,12 @@
-import { AppError, findModel, MODELS, type ChatRequest, type ModelInfo } from '@nexus/core';
+import {
+  AppError,
+  findModel,
+  memoryExtractionRequest,
+  MODELS,
+  type ChatRequest,
+  type KnownMemory,
+  type ModelInfo,
+} from '@nexus/core';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { chatModelFor, configuredProviders, largestLimits, modelCatalog } from '../src/providers';
@@ -264,6 +272,41 @@ describe('scriptedModel', () => {
     expect(chunks.filter((chunk) => chunk.type === 'text').length).toBeGreaterThan(3);
     expect(chunks.at(-2)).toEqual({ type: 'finish', reason: 'stop' });
     expect(chunks.at(-1)).toMatchObject({ type: 'usage' });
+  });
+
+  it('answers a memory extraction with what [[remember]] or [[update]] marks', async () => {
+    const side = scriptedModel({ role: 'side', delayMs: 0 });
+    const extract = async (message: string, known: KnownMemory[] = []) => {
+      const messages = memoryExtractionRequest({
+        message,
+        known,
+        nonce: 'n0nce1234567890ab',
+        now: new Date('2026-12-12T10:00:00.000Z'),
+      });
+      const { chunks } = await collect(side.stream({ messages, maxOutputTokens: 600 }, live()));
+      return JSON.parse(textOf(chunks)) as unknown;
+    };
+    const memory = { kind: 'fact', importance: 0.8, confidence: 0.95 };
+
+    expect(await extract('[[remember]] My favourite colour is teal')).toEqual({
+      memories: [{ action: 'add', content: 'My favourite colour is teal', ...memory }],
+    });
+    expect(
+      await extract('[[update]] My favourite colour is purple', [
+        { id: 'saved-id', kind: 'fact', content: 'My favourite colour is teal' },
+      ]),
+    ).toEqual({
+      memories: [
+        { action: 'update', id: 'm1', content: 'My favourite colour is purple', ...memory },
+      ],
+    });
+    expect(await extract('What is the weather like?')).toEqual({ memories: [] });
+
+    // In the chat itself, the markers are left out of the echo.
+    const { chunks } = await collect(
+      scriptedModel({ delayMs: 0 }).stream(ask('[[remember]] I like tea'), live()),
+    );
+    expect(textOf(chunks)).toContain('You said: “I like tea”');
   });
 
   it('answers side tasks with the first words of the last message', async () => {

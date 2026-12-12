@@ -1,5 +1,6 @@
 import type { ChatMessage } from '../chat-model';
 import { AppError } from '../errors';
+import { fitMemories, MEMORY_RANKING, memoryBlock, type RankedMemory } from '../memory/ranking';
 import {
   estimateMessageTokens,
   estimateTokens,
@@ -47,6 +48,8 @@ export interface ContextInput {
   readonly history: readonly ChatMessage[];
   /** The message being answered. */
   readonly message: string;
+  /** Memories the answer may use, best first (`rankMemories`), and the nonce for their fence. */
+  readonly memories?: { readonly ranked: readonly RankedMemory[]; readonly nonce: string };
 }
 
 export interface Context {
@@ -56,6 +59,8 @@ export interface Context {
   readonly promptTokens: number;
   /** How many of the oldest history messages did not fit. */
   readonly omitted: number;
+  /** The memories the prompt holds, best first. */
+  readonly memories: readonly RankedMemory[];
 }
 
 export const MESSAGE_TOO_LONG =
@@ -79,8 +84,8 @@ export function messageFits(limits: ContextLimits, system: string, message: stri
 
 /**
  * Fills the prompt budget in priority order (ARCHITECTURE §8): the system prompt and the user's
- * instructions, the current message (whole), the rolling summary, then the most recent history,
- * newest first. Retrieved documents and memories join in later phases.
+ * instructions, the current message (whole), memories (at most 5% of the budget), the rolling
+ * summary, then the most recent history, newest first. Retrieved documents join in Phase 6.
  */
 export function buildContext(input: ContextInput): Context {
   const budget = promptBudget(input.limits);
@@ -93,6 +98,15 @@ export function buildContext(input: ContextInput): Context {
   let used = estimateTokens(sections.join('\n\n')) + MESSAGE_OVERHEAD_TOKENS;
   used += estimateMessageTokens(message);
   if (used > budget) throw new AppError('payload_too_large', MESSAGE_TOO_LONG);
+
+  // Memories: the best that fit their share of this model's budget.
+  const memoryRoom = Math.min(Math.floor(budget * MEMORY_RANKING.contextShare), budget - used);
+  const memories = input.memories ? fitMemories(input.memories.ranked, memoryRoom) : [];
+  if (input.memories && memories.length > 0) {
+    const section = memoryBlock(memories, input.memories.nonce);
+    sections.push(section);
+    used += estimateTokens(section) + 1;
+  }
 
   // The summary goes into the system message; its latest part matters most.
   const summaryRoom = Math.min(Math.floor(budget * SUMMARY_MAX_SHARE), budget - used);
@@ -126,6 +140,7 @@ export function buildContext(input: ContextInput): Context {
     ],
     promptTokens: used + REQUEST_OVERHEAD_TOKENS,
     omitted: first,
+    memories,
   };
 }
 
@@ -138,7 +153,7 @@ export interface ContextDemand {
   readonly promptTokens: number;
   /**
    * The least that must fit: the system prompt, the user's instructions and the message. The
-   * summary and the history can be cut.
+   * memories, the summary and the history can be cut.
    */
   readonly minimumPromptTokens: number;
 }
@@ -150,6 +165,7 @@ export function contextDemand(input: Omit<ContextInput, 'limits'>): ContextDeman
       ...input,
       summary: undefined,
       history: [],
+      memories: undefined,
       limits: UNLIMITED,
     }).promptTokens,
   };
