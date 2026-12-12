@@ -4,7 +4,7 @@ _Last updated: 2026-12-12_
 
 ## Current phase
 
-**Phase 5 — Memory engine: built and verified locally** (approved 2026-12-12, branch `phase-5-memory-engine`). Every task is done and every check passes on this computer; the phase is complete once CI passes on GitHub and the pull request is merged. NEXUS learns lasting things about you (preferences, facts you share, things you ask it to remember), uses them in later answers and shows when it did. You can see, edit, pin and delete every memory, switch memory off, or forget everything. Tasks, each verified on its own:
+**Phase 5 — Memory engine: complete** (2026-12-12, branch `phase-5-memory-engine`). Every exit criterion was met, locally and in CI on GitHub (pull request #7, waiting for your OK to merge). NEXUS learns lasting things about you (preferences, facts you share, things you ask it to remember), uses them in later answers and shows when it did. You can see, edit, pin and delete every memory, switch memory off, or forget everything. Tasks, each verified on its own:
 
 - [x] 1. **Embeddings.** Done 2026-12-12; the turn starts using them in task 5.
   - **The model:** EmbeddingGemma 2 on Workers AI, asked for 512 dimensions, with the model's own query and document prefixes (`packages/core/src/embedding-model.ts`, `apps/api/src/providers/embeddings.ts`). Checked live: Workers AI takes the texts as `input` with `dimensions: 512`, and returns unit-length vectors with the tokens and neurons used. 25 tokens cost 0.0038 neurons, so the 1,500 neurons kept back each day cover about 9.7 million tokens; embedding calls are recorded, not reserved.
@@ -95,7 +95,7 @@ _Last updated: 2026-12-12_
     - 13 in the new package: scoring, the datasets, and both report sections, so a report table can't silently lose a column.
     - New quick-check cases in core (357 in all).
     - The floor's live check, which fails if recall drops below 85% or precision below 60%.
-- [x] 8. **Tests, docs and the gate.** Done 2026-12-12; the pull request waits for your OK.
+- [x] 8. **Tests, docs and the gate.** Done 2026-12-12; CI passed on GitHub (pull request #7).
   - **End to end** (`e2e/memory.spec.ts`, desktop and mobile):
     - a message asking NEXUS to remember something becomes a memory, and an answer in another chat uses it and shows "Used 1 memory", still there after a reload;
     - the Memory page lists, pins, edits (refusing a password) and forgets, and "forget everything" asks first;
@@ -117,7 +117,7 @@ _Last updated: 2026-12-12_
 | The isolation test proves user A never sees user B's memories | ✅ pgTAP: another user can't read, find, change, delete, replace or claim someone's memories, even with an identical vector (task 3). End to end: the API gives a stranger "not found" for someone else's memory, and their "forget everything" forgets nothing of anyone else's. |
 | Policy tests confirm secrets and personal data are never stored | ✅ Unit tests refuse 24 kinds of sensitive text (task 2); the evaluation stored none of the secrets or personal data in its 8 such messages (task 7); end to end, a secret asked to be remembered is never stored. |
 
-**What I'll need from you:** your OK to commit Phase 5, push the branch and open the pull request. CI then runs on GitHub.
+**What I'll need from you:** your OK to merge pull request #7 into `main`.
 
 **Phase 4 — Model provider system: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #6, merged 2026-12-12). Its tasks and tests are under "Completed modules". Still open from Phase 4, whenever you like:
 
@@ -137,7 +137,7 @@ _Last updated: 2026-12-12_
 | 2 Database & authentication | ✅ Complete (2026-12-11) |
 | 3 Chat engine | ✅ Complete (2026-12-12) |
 | 4 Model provider system | ✅ Complete (2026-12-12) |
-| 5 Memory engine | 🟡 Built and verified locally; CI next |
+| 5 Memory engine | ✅ Complete (2026-12-12) |
 | 6 Document intelligence & RAG | ⏳ |
 | 7 Agentic system | ⏳ |
 | 8 Web research & multimodal | ⏳ |
@@ -439,7 +439,7 @@ Phase 3 tasks (approved 2026-12-11, branch `phase-3-chat-engine`), each verified
 
 ## Test results (local on Windows, and in CI on GitHub)
 
-Phase 5 (2026-12-12, local; CI runs when the pull request is opened):
+Phase 5 (2026-12-12):
 
 | Suite | Result | Coverage (statements) |
 |---|---|---|
@@ -455,6 +455,7 @@ Phase 5 (2026-12-12, local; CI runs when the pull request is opened):
 | Secret scan (gitleaks 8.30.1) | No leaks in the 91 files Phase 5 adds or changes, or in the full history. Two made-up keys that test the memory policy are marked as such, line by line. Your Groq key and Cloudflare token appear in none of the 344 repository files and none of the 73 build files. | — |
 | Build | Static export ✅: 9 pages and the icon (new: Memory), each page with its own CSP; the leak guard checked 64 output files. Worker bundle 677.32 KiB (170.51 KiB gzipped) against a 64 MiB limit. | — |
 | Live checks and evaluation (by hand, 2026-12-12) | `pnpm test:live`: Workers AI embeddings (a related pair scored 0.83, an unrelated one 0.66) and the memory relevance floor passed. `pnpm --filter @nexus/eval eval:memory`: precision 100%, recall 95.2%, nothing secret stored (task 7). | — |
+| **CI on GitHub** (pull request #7, Ubuntu 24.04) | All three jobs passed in 4 min 49 s:<br>• 923 unit tests, and the Worker types match its configuration;<br>• database: 234 pgTAP tests on a freshly built database, no lint or advisor warnings, and the generated types match;<br>• end-to-end: 132 passed, 16 skipped by design, none needing a retry;<br>• gitleaks over the full history: no leaks.<br>The bundle size is identical to the Windows build. | Same as local |
 
 Phase 4 (2026-12-12):
 
@@ -636,7 +637,7 @@ Still open:
 
 Not deployed:
 - The spike's two Workers ran on your Cloudflare account on 2026-12-11 and were deleted the same day.
-- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, Phase 3 through pull request #5, and Phase 4 through pull request #6 (both merged 2026-12-12). The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
+- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, Phase 3 through pull request #5, and Phase 4 through pull request #6 (both merged 2026-12-12). Phase 5 is in pull request #7, waiting for your OK to merge. The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
 
 ## Account security (2026-12-11)
 
@@ -649,7 +650,7 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Your OK to commit Phase 5, push the branch and open the pull request.** CI then runs on GitHub. Once it passes and you approve, the pull request is merged, as before.
+1. **Your OK to merge pull request #7 into `main`.** CI passed on GitHub.
 2. **Phase 6 — Document intelligence & RAG**, when you approve it.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.
