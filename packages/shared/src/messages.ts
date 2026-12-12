@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FallbackReasonSchema } from './sse';
 
 /**
  * The longest message a user may send, in characters. Whether it fits the model is decided by
@@ -43,6 +44,16 @@ export const FeedbackRequestSchema = z
   });
 export type FeedbackRequest = z.infer<typeof FeedbackRequestSchema>;
 
+/**
+ * Another model wrote the answer: the one the user chose (or the router first picked), as
+ * `provider:model`, and why it didn't.
+ */
+export const FallbackNoticeSchema = z.object({
+  from: z.string(),
+  reason: FallbackReasonSchema,
+});
+export type FallbackNotice = z.infer<typeof FallbackNoticeSchema>;
+
 export const MessageSchema = z.object({
   id: z.uuid(),
   /** The message this one follows; null for a first message. Siblings share a parent. */
@@ -61,6 +72,8 @@ export const MessageSchema = z.object({
   createdAt: z.iso.datetime(),
   /** The signed-in user's rating of an answer. */
   feedback: FeedbackSchema.nullable(),
+  /** Set when another model wrote the answer, as its stream said (`fallback` event). */
+  fallback: FallbackNoticeSchema.nullable(),
 });
 export type Message = z.infer<typeof MessageSchema>;
 

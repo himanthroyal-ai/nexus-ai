@@ -47,6 +47,8 @@ describe('GET /api/v1/openapi.json', () => {
         'GET /api/v1/me',
         'POST /api/v1/me/onboarding',
         'PATCH /api/v1/me/preferences',
+        'GET /api/v1/me/usage',
+        'GET /api/v1/models',
         'GET /api/v1/conversations',
         'POST /api/v1/conversations',
         'GET /api/v1/conversations/search',

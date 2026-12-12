@@ -3,8 +3,8 @@
 //   apps/web/.env.local  the public settings built into the UI by `next dev` / `next build`
 // Run `pnpm db:start` first. The values are local-only defaults and are never printed.
 // Turnstile uses Cloudflare's published test keys, which always pass; production refuses them.
-// The Groq key comes from your GROQ_API_KEY environment variable; without one, the chat uses
-// the offline test model.
+// The AI keys come from your GROQ_API_KEY and GEMINI_API_KEY environment variables, and
+// Ollama's address from OLLAMA_BASE_URL; with none of them, the chat uses the offline test model.
 import { execFileSync, execSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -43,31 +43,43 @@ for (const name of ['API_URL', 'PUBLISHABLE_KEY', 'SECRET_KEY']) {
 }
 
 /**
- * The Groq key from the environment. On Windows, a variable set after this terminal opened is
- * only in the registry, so look there too. Only a well-formed key is used.
+ * A setting from the environment: an API key, or Ollama's address. On Windows, a variable set
+ * after this terminal opened is only in the registry, so look there too. Only a value of the
+ * expected shape is used.
  */
-function groqApiKey() {
-  let key = process.env.GROQ_API_KEY?.trim();
+function fromEnvironment(name, shape, description) {
+  let key = process.env[name]?.trim();
   if (!key && process.platform === 'win32') {
     try {
-      const registry = execFileSync('reg', ['query', 'HKCU\\Environment', '/v', 'GROQ_API_KEY'], {
+      const registry = execFileSync('reg', ['query', 'HKCU\\Environment', '/v', name], {
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'ignore'],
       });
-      key = /GROQ_API_KEY\s+REG_(?:EXPAND_)?SZ\s+(\S+)/.exec(registry)?.[1];
+      key = new RegExp(`${name}\\s+REG_(?:EXPAND_)?SZ\\s+(\\S+)`).exec(registry)?.[1];
     } catch {
       // Not set.
     }
   }
   if (!key) return undefined;
-  if (!/^gsk_[A-Za-z0-9]{20,}$/.test(key)) {
-    console.warn('GROQ_API_KEY does not look like a Groq key (gsk_…), so it was not used.');
+  if (!shape.test(key)) {
+    console.warn(`${name} does not look like ${description}, so it was not used.`);
     return undefined;
   }
   return key;
 }
 
-const groqKey = groqApiKey();
+const groqKey = fromEnvironment('GROQ_API_KEY', /^gsk_[A-Za-z0-9]{20,}$/, 'a Groq key (gsk_…)');
+const geminiKey = fromEnvironment(
+  'GEMINI_API_KEY',
+  /^AIza[A-Za-z0-9_-]{30,}$/,
+  'a Gemini key (AIza…)',
+);
+// Not a secret, and only ever this computer: the Worker refuses Ollama outside development.
+const ollamaUrl = fromEnvironment(
+  'OLLAMA_BASE_URL',
+  /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/v1\/?$/,
+  'an Ollama address on this computer (http://localhost:11434/v1)',
+);
 
 const header =
   '# Written by `pnpm dev:env` from the local Supabase stack. Local only; git-ignored.\n';
@@ -79,7 +91,10 @@ writeFileSync(
     `SUPABASE_PUBLISHABLE_KEY=${status.PUBLISHABLE_KEY}\n` +
     `SUPABASE_SECRET_KEY=${status.SECRET_KEY}\n` +
     `TURNSTILE_SECRET_KEY=${TURNSTILE_TEST_SECRET_KEY}\n` +
-    (groqKey ? `GROQ_API_KEY=${groqKey}\n` : 'CHAT_MODEL=scripted\n'),
+    (groqKey ? `GROQ_API_KEY=${groqKey}\n` : '') +
+    (geminiKey ? `GEMINI_API_KEY=${geminiKey}\n` : '') +
+    (ollamaUrl ? `OLLAMA_BASE_URL=${ollamaUrl}\n` : '') +
+    (groqKey || geminiKey || ollamaUrl ? '' : 'CHAT_MODEL=scripted\n'),
 );
 
 writeFileSync(
@@ -91,8 +106,9 @@ writeFileSync(
 );
 
 console.log('Wrote apps/api/.dev.vars and apps/web/.env.local (values not shown).');
+const copied = [groqKey && 'Groq', geminiKey && 'Gemini', ollamaUrl && 'Ollama'].filter(Boolean);
 console.log(
-  groqKey
-    ? 'Chat model: Groq (key copied from GROQ_API_KEY).'
+  copied.length > 0
+    ? `AI providers set up: ${copied.join(', ')}. Workers AI joins when CLOUDFLARE_API_TOKEN is set.`
     : 'Chat model: the offline test model. Set GROQ_API_KEY and run `pnpm dev:env` again to use Groq.',
 );

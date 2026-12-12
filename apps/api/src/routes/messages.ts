@@ -18,14 +18,16 @@ import type { Db } from '../db/client';
 import type { Tables } from '../db/database.types';
 import { dbFailure } from '../db/errors';
 import { userDb } from '../db/user-db';
+import { log, serializeError } from '../log';
 import type { TurnAction } from '../turn/turn';
 import type { AuthedEnv } from '../types';
+import { requestCountry } from './request';
 import { BEARER, NOT_FOUND, SIGNED_IN_ERRORS, TURN_REFUSALS } from './responses';
 
 // One literal string, so postgrest-js can infer the row type from it. The rating is the
 // caller's own: Row Level Security shows nobody else's.
 const MESSAGE_COLUMNS =
-  'id, parent_id, role, content, status, error_code, model, provider, input_tokens, output_tokens, latency_ms, created_at, message_feedback(rating, reason)';
+  'id, parent_id, role, content, status, error_code, model, provider, input_tokens, output_tokens, latency_ms, created_at, fallback_from, fallback_reason, message_feedback(rating, reason)';
 /** The newest messages a conversation shows. Older ones stay saved. */
 const MAX_MESSAGES = 500;
 
@@ -43,6 +45,8 @@ type MessageRow = Pick<
   | 'output_tokens'
   | 'latency_ms'
   | 'created_at'
+  | 'fallback_from'
+  | 'fallback_reason'
 > & { message_feedback: Pick<Tables<'message_feedback'>, 'rating' | 'reason'> | null };
 
 // The database checks role and status; parsing also narrows them to the contract's types.
@@ -64,6 +68,9 @@ function toMessage(row: MessageRow): Message {
       rating: row.message_feedback.rating > 0 ? 'up' : 'down',
       reason: row.message_feedback.reason,
     },
+    // The database keeps both or neither.
+    fallback:
+      row.fallback_from === null ? null : { from: row.fallback_from, reason: row.fallback_reason },
   });
 }
 
@@ -112,19 +119,44 @@ function turnRunner(env: Cloudflare.Env, userId: string, conversationId: string)
   return env.TURN_RUNNER.get(env.TURN_RUNNER.idFromName(`${userId}:${conversationId}`));
 }
 
+export const TOO_FAST_MESSAGE =
+  'You’re sending messages too quickly. Wait a minute, then try again.';
+
+/**
+ * Per user, at most 10 answers started a minute (TURN_LIMITER in wrangler.jsonc, SECURITY §8),
+ * so one person's burst can't use up the models' per-minute limits for everyone. If the limiter
+ * can't be asked, the answer goes ahead: the daily caps still hold.
+ */
+async function checkTurnRate(env: Cloudflare.Env, userId: string, traceId: string) {
+  let allowed: boolean;
+  try {
+    ({ success: allowed } = await env.TURN_LIMITER.limit({ key: userId }));
+  } catch (error) {
+    log('warn', 'turn_rate_unchecked', { traceId, error: serializeError(error) });
+    return;
+  }
+  if (!allowed) {
+    log('info', 'turn_rate_limited', { traceId });
+    throw new AppError('rate_limited', TOO_FAST_MESSAGE);
+  }
+}
+
 async function startTurn(
   env: Cloudflare.Env,
   user: AuthUser,
   traceId: string,
+  request: Request,
   conversationId: string,
   action: TurnAction,
 ): Promise<Response> {
+  await checkTurnRate(env, user.id, traceId);
   const response = await turnRunner(env, user.id, conversationId).start({
     conversationId,
     userId: user.id,
     accessToken: user.accessToken,
     traceId,
     action,
+    country: requestCountry(request),
   });
   // A copy, so the API's middleware can add its headers.
   return new Response(response.body, response);
@@ -275,12 +307,16 @@ export function registerMessageRoutes(app: OpenAPIHono<AuthedEnv>): void {
   app.openapi(sendMessageRoute, (c) => {
     const { id } = c.req.valid('param');
     const { content, parentId } = c.req.valid('json');
-    return startTurn(c.env, c.var.user, c.var.traceId, id, { kind: 'send', content, parentId });
+    return startTurn(c.env, c.var.user, c.var.traceId, c.req.raw, id, {
+      kind: 'send',
+      content,
+      parentId,
+    });
   });
 
   app.openapi(regenerateRoute, (c) => {
     const { id, messageId } = c.req.valid('param');
-    return startTurn(c.env, c.var.user, c.var.traceId, id, {
+    return startTurn(c.env, c.var.user, c.var.traceId, c.req.raw, id, {
       kind: 'regenerate',
       assistantId: messageId,
     });

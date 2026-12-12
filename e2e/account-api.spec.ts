@@ -2,12 +2,20 @@ import { test as base, expect, type APIRequestContext } from '@playwright/test';
 import {
   ConversationPageSchema,
   ConversationSchema,
+  DailyUsageSchema,
   ErrorEnvelopeSchema,
   MeResponseSchema,
+  ModelListSchema,
   PreferencesSchema,
   TERMS_VERSION,
 } from '@nexus/shared';
-import { asUser, createTestUser, deleteTestUser, type TestUser } from './support/supabase';
+import {
+  asUser,
+  completeOnboarding,
+  createTestUser,
+  deleteTestUser,
+  type TestUser,
+} from './support/supabase';
 
 /**
  * The Worker against the real local database (Phase 2 exit criteria). Each test gets two
@@ -122,9 +130,9 @@ test.describe('account', () => {
   test('requests without a valid token are refused', async ({ request, alice }) => {
     expect((await request.get('/api/v1/me')).status()).toBe(401);
 
-    // Flip one character of the signature.
+    // Change one character of the signature (always to a different one).
     const token = alice.session.access_token;
-    const forged = token.slice(0, -2) + (token.endsWith('A') ? 'B' : 'A') + token.slice(-1);
+    const forged = token.slice(0, -2) + (token.at(-2) === 'A' ? 'B' : 'A') + token.slice(-1);
     const response = await request.get('/api/v1/me', {
       headers: { authorization: `Bearer ${forged}` },
     });
@@ -248,5 +256,119 @@ test.describe('conversations', () => {
       data: { title: 'filed', projectId },
     });
     expect(ConversationSchema.parse(await own.json()).projectId).toBe(projectId);
+  });
+});
+
+test.describe('limits', () => {
+  test('one person can start at most 10 answers a minute', async ({ request, alice }, testInfo) => {
+    test.skip(testInfo.project.name === 'mobile', 'An API check: one browser is enough.');
+    await completeOnboarding(alice, TERMS_VERSION);
+
+    // Each try asks for an answer in a conversation that doesn't exist: it counts against the
+    // limit, then fails without calling a model. The limiter's minutes follow the clock, so one
+    // may end during the test; the refusal then comes later, but it still comes.
+    const statuses: number[] = [];
+    while (statuses.length < 21 && !statuses.includes(429)) {
+      const response = await request.post(`/api/v1/conversations/${crypto.randomUUID()}/messages`, {
+        headers: as(alice),
+        data: { content: 'Hello', parentId: null },
+      });
+      statuses.push(response.status());
+      if (response.status() === 429) {
+        expect(ErrorEnvelopeSchema.parse(await response.json()).error.code).toBe('rate_limited');
+      }
+    }
+
+    const refused = statuses.indexOf(429);
+    expect(refused, `statuses: ${statuses.join(' ')}`).toBeGreaterThanOrEqual(10);
+    expect(statuses.slice(0, refused).every((status) => status === 404)).toBe(true);
+  });
+});
+
+test.describe('models', () => {
+  test('lists the models, and only those or Auto can be chosen', async ({
+    request,
+    alice,
+  }, testInfo) => {
+    test.skip(testInfo.project.name === 'mobile', 'An API check: one browser is enough.');
+    await completeOnboarding(alice, TERMS_VERSION);
+
+    const listed = await request.get('/api/v1/models', { headers: as(alice) });
+    expect(listed.status()).toBe(200);
+    // `pnpm preview` offers the offline models only.
+    const { models } = ModelListSchema.parse(await listed.json());
+    expect(models.map((model) => [model.id, model.status, model.blocked])).toEqual([
+      ['scripted:scripted-chat', 'ready', null],
+      ['scripted:scripted-fast', 'ready', null],
+    ]);
+
+    const created = await request.post('/api/v1/conversations', {
+      headers: as(alice),
+      data: { modelPreference: 'scripted:scripted-fast' },
+    });
+    expect(created.status()).toBe(201);
+    const conversation = ConversationSchema.parse(await created.json());
+    expect(conversation.modelPreference).toBe('scripted:scripted-fast');
+
+    const path = `/api/v1/conversations/${conversation.id}`;
+    const unknown = await request.patch(path, {
+      headers: as(alice),
+      data: { modelPreference: 'groq:openai/gpt-oss-120b' },
+    });
+    expect(unknown.status()).toBe(400);
+    expect(ErrorEnvelopeSchema.parse(await unknown.json()).error.message).toBe(
+      'That model isn’t available here. Choose another, or Auto.',
+    );
+    for (const modelPreference of ['auto', null]) {
+      const changed = await request.patch(path, { headers: as(alice), data: { modelPreference } });
+      expect(changed.status()).toBe(200);
+      expect(ConversationSchema.parse(await changed.json()).modelPreference).toBe(modelPreference);
+    }
+
+    const unknownDefault = await request.patch('/api/v1/me/preferences', {
+      headers: as(alice),
+      data: { defaultModel: 'groq:openai/gpt-oss-120b' },
+    });
+    expect(unknownDefault.status()).toBe(400);
+    const newDefault = await request.patch('/api/v1/me/preferences', {
+      headers: as(alice),
+      data: { defaultModel: 'scripted:scripted-fast' },
+    });
+    expect(newDefault.status()).toBe(200);
+    expect(PreferencesSchema.parse(await newDefault.json()).defaultModel).toBe(
+      'scripted:scripted-fast',
+    );
+  });
+
+  test("counts each person's answers today against the cap", async ({
+    request,
+    alice,
+    bob,
+  }, testInfo) => {
+    test.skip(testInfo.project.name === 'mobile', 'An API check: one browser is enough.');
+    await completeOnboarding(alice, TERMS_VERSION);
+    await completeOnboarding(bob, TERMS_VERSION);
+    const usage = async (user: TestUser) => {
+      const response = await request.get('/api/v1/me/usage', { headers: as(user) });
+      expect(response.status()).toBe(200);
+      return DailyUsageSchema.parse(await response.json());
+    };
+
+    const before = await usage(alice);
+    expect(before).toMatchObject({ messages: 0, cap: 40, fullCap: 40 });
+    // The count starts again at midnight UTC.
+    expect(Date.parse(before.resetsAt) % 86_400_000).toBe(0);
+    expect(Date.parse(before.resetsAt) - Date.now()).toBeLessThanOrEqual(86_400_000);
+
+    const conversation = await createConversation(request, alice, 'Counted');
+    const answer = await request.post(`/api/v1/conversations/${conversation.id}/messages`, {
+      headers: as(alice),
+      data: { content: 'Hello', parentId: null },
+    });
+    expect(answer.status()).toBe(200);
+    expect(await answer.text()).toContain('event: done');
+
+    expect((await usage(alice)).messages).toBe(1);
+    expect((await usage(bob)).messages).toBe(0);
   });
 });

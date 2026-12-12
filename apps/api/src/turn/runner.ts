@@ -10,9 +10,10 @@ import { systemRepo } from '../db/system-repo';
 import { turnRepo } from '../db/turn-repo';
 import { userDb } from '../db/user-db';
 import { log, serializeError } from '../log';
-import { chatModels } from '../providers';
+import { largestLimits, modelCatalog } from '../providers';
+import { modelHealth } from '../routing/health';
 import { eventStream, SSE_HEADERS } from './events';
-import { runTurn, settleWithin, type TurnRequest } from './turn';
+import { runTurn, settleWithin, type TurnDeps, type TurnRequest } from './turn';
 
 export const BUSY_MESSAGE =
   'An answer is still being written in this conversation. Wait for it to finish, or stop it.';
@@ -52,29 +53,48 @@ export class TurnRunner extends DurableObject {
     const turn = runningTurn();
     this.current = turn;
     try {
-      const models = chatModels(this.env);
+      const models = modelCatalog(this.env);
+      const health = modelHealth(this.env);
       const { action } = request;
-      // Refuse a message that can never fit before anything is saved. The prompt here lacks
-      // the user's time zone and style, which change its length by a few tokens at most.
+      // Refuse a message that no model can hold before anything is saved. The prompt here
+      // lacks the user's time zone and style, which change its length by a few tokens at most.
       const system = chatSystemPrompt({ now: new Date() });
-      if (action.kind === 'send' && !messageFits(models.chat.info, system, action.content)) {
+      const largest = largestLimits(models);
+      if (!largest) {
+        throw new AppError('provider_unavailable', 'No AI model is set up on this server yet.');
+      }
+      if (action.kind === 'send' && !messageFits(largest, system, action.content)) {
         throw new AppError('payload_too_large', MESSAGE_TOO_LONG);
       }
       const turns = turnRepo(userDb(this.env, request.accessToken));
-      const began =
-        action.kind === 'send'
-          ? await turns.beginTurn(request.conversationId, action.parentId, action.content)
-          : await turns.beginRegenerate(request.conversationId, action.assistantId);
+      // First the models' state: how much of today's free allowance is left sets the daily
+      // cap that saving the message checks (fair share).
+      const snapshot = await health.snapshot(request.traceId, models.available);
+      const began = await (action.kind === 'send'
+        ? turns.beginTurn(request.conversationId, action.parentId, action.content, {
+            capacityLeft: snapshot.capacityLeft,
+          })
+        : turns.beginRegenerate(request.conversationId, action.assistantId, {
+            capacityLeft: snapshot.capacityLeft,
+          }));
 
       const { body, sink } = eventStream(() => {
         turn.controller.abort();
       });
-      const deps = { models, turns, system: systemRepo(this.env), now: () => Date.now() };
+      const deps: TurnDeps = {
+        models,
+        health: snapshot,
+        reserveCall: (reservation) => health.reserve(reservation, request.traceId),
+        reportCalls: (report) => health.report(report, request.traceId),
+        turns,
+        system: systemRepo(this.env),
+        now: () => Date.now(),
+      };
       const finished = runTurn(deps, request, began, sink, turn.controller.signal).then(
         (result) => {
           this.finish(turn);
-          // The rolling summary is written after the answer, off the user's path.
-          if (result.followUp) this.ctx.waitUntil(result.followUp);
+          // The health report and the rolling summary come after the answer, off its path.
+          this.ctx.waitUntil(result.followUp);
         },
         (error: unknown) => {
           this.finish(turn);

@@ -4,6 +4,7 @@ import {
   ConversationSearchSchema,
   FeedbackSchema,
   MessageListSchema,
+  ModelListSchema,
   StopResponseSchema,
   type Conversation,
   type ConversationPage,
@@ -11,6 +12,7 @@ import {
   type Feedback,
   type FeedbackRequest,
   type MessageList,
+  type ModelList,
   type SendMessage,
 } from '@nexus/shared';
 import { z } from 'zod';
@@ -47,10 +49,15 @@ export function searchConversations(
   );
 }
 
-/** Renames or pins a conversation. */
+/** Renames or pins a conversation, or chooses the model that answers in it. */
 export function updateConversation(
   conversationId: string,
-  patch: { readonly title?: string; readonly pinned?: boolean },
+  patch: {
+    readonly title?: string;
+    readonly pinned?: boolean;
+    /** `auto` or a model's id; null goes back to the user's default. */
+    readonly modelPreference?: string | null;
+  },
   options?: RequestOptions,
 ): Promise<Conversation> {
   return apiRequest(conversationPath(conversationId), ConversationSchema, {
@@ -71,11 +78,15 @@ export async function deleteConversation(
   });
 }
 
-export function createConversation(options?: RequestOptions): Promise<Conversation> {
+/** Starts a conversation; without `modelPreference`, the user's default model answers in it. */
+export function createConversation(
+  body: { readonly modelPreference?: string } = {},
+  options?: RequestOptions,
+): Promise<Conversation> {
   return apiRequest('/api/v1/conversations', ConversationSchema, {
     ...options,
     method: 'POST',
-    body: {},
+    body,
   });
 }
 
@@ -166,4 +177,9 @@ export async function clearRating(
     ...options,
     method: 'DELETE',
   });
+}
+
+/** The models the user can choose, with how each stands now: its health and free quota. */
+export function fetchModels(options?: RequestOptions): Promise<ModelList> {
+  return apiRequest('/api/v1/models', ModelListSchema, options);
 }

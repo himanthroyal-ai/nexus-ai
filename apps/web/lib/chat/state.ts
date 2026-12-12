@@ -72,6 +72,7 @@ const BLANK = {
   outputTokens: null,
   latencyMs: null,
   feedback: null,
+  fallback: null,
 } as const;
 
 function update(
@@ -94,7 +95,13 @@ function merge(local: readonly ChatMessage[], server: readonly Message[]): ChatM
     const mine = byId.get(saved.id);
     if (!mine) return saved;
     if (isOpen(saved) && !isOpen(mine)) return mine;
-    return { ...saved, error: mine.error, interrupted: mine.interrupted };
+    return {
+      ...saved,
+      error: mine.error,
+      interrupted: mine.interrupted,
+      // An answer closed by the server's clean-up, not by its turn, was saved without it.
+      fallback: saved.fallback ?? mine.fallback,
+    };
   });
   const known = new Set(server.map((message) => message.id));
   return [...merged, ...local.filter((message) => !known.has(message.id))];
@@ -126,8 +133,8 @@ function onEvent(state: ChatState, event: StreamEvent, now: string): ChatState {
           parentId: event.userMessageId,
           role: 'assistant',
           status: 'streaming',
-          model: event.model.id,
-          provider: event.model.provider,
+          model: event.model?.id ?? null,
+          provider: event.model?.provider ?? null,
           createdAt: now,
         });
       }
@@ -137,6 +144,18 @@ function onEvent(state: ChatState, event: StreamEvent, now: string): ChatState {
         turn: { ...turn, assistantId: event.assistantMessageId },
       };
     }
+    case 'fallback':
+      return {
+        ...state,
+        messages: update(state.messages, assistantId, (message) => ({
+          ...message,
+          model: event.model.id,
+          provider: event.model.provider,
+          // The first change names the model the user chose or the router first picked, as the
+          // server saves it.
+          fallback: message.fallback ?? { from: event.from, reason: event.reason },
+        })),
+      };
     case 'delta':
       return {
         ...state,

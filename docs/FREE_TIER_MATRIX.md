@@ -1,6 +1,6 @@
 # NEXUS AI — Free-Tier Matrix
 
-> **Last verified: 2026-12-11.** Research agents fetched official documentation and pricing pages on that date; source URLs are recorded for audit.
+> **Last verified: 2026-12-11; AI providers (§2) re-checked 2026-12-12.** Official documentation and pricing pages were fetched on those dates; source URLs are recorded for audit.
 > **Labels:** **V** = confirmed on an official page · **M** = measured by us on a real Free account (§6) · **U** = unconfirmed, a community report, or our own arithmetic · **C** = official pages contradict each other (we test it ourselves).
 > **Re-verify:** before every deployment and monthly. This file is the single record of limits; the router and quota configuration are derived from it.
 
@@ -18,7 +18,7 @@
 | **Ollama** | Local dev, evaluation judge | Your hardware | — | — |
 | **Tavily → Exa → Firecrawl → Wikipedia** | Web search chain | ≈ 4,000 searches/month combined (V/U) | No | Requests rejected |
 | **Cloudflare Workers** | API + static UI + cron | 100k API requests/day; **static asset requests unlimited** (V) | No (V) | Error 1027/1102; no billing (V) |
-| **Durable Objects (SQLite)** | Quota, circuit breakers, rate limits | 100k requests/day · 13,000 GB-s/day · 5 GB (V) | No | Errors until 00:00 UTC (V) |
+| **Durable Objects (SQLite)** | Chat turns, model quota and circuit breakers | 100k requests/day · 13,000 GB-s/day · 5 GB (V) | No | Errors until 00:00 UTC (V) |
 | **Supabase** | Postgres + pgvector, Auth, Storage | 500 MB DB · 1 GB storage · 5 GB egress/mo · 50k MAU (V) | Not required (V: Free plan never charged) | Notified, then restricted (402/read-only) (V) |
 | **GitHub + Actions** | Repo, CI/CD | Public repos free; private: $12/mo compute credit (V) | No | Blocked, not billed (V) |
 | ~~Vercel Hobby~~ | *Not used in production* (§4.4) | — | — | — |
@@ -35,14 +35,17 @@
 - `gemini-3-flash-preview` (preview)
 - Gemma 4 open models: `gemma-4-31b-it`, `gemma-4-26b-a4b-it`
 
-**Context:** 1,048,576 tokens with up to 65,536 output. Hydrogen supports longer decode. (V)
+Google recommends **Gemini 4 Hydrogen** and **3.5 Flash-Lite** for new projects, and calls 3.8 Flash its previous-generation Flash model. Those two are the Gemini models in our registry. `gemini-2.5-flash-lite` stays available only to existing users. (V, 2026-12-12)
+
+**Context:** 1,048,576 tokens with up to 65,536 output. Hydrogen can decode up to 1,048,576 tokens with "long decode", and its thinking levels are low, medium, high and xhigh. (V)
 
 **Capabilities:** function calling, structured output, thinking, streaming; text, image, video, audio and PDF input. (V)
 
-**Not free:** `gemini-4-carbon/neon/argon`, `gemini-3.1-pro-preview`, and all image and omni generation. (V)
+**Not free:** `gemini-4-carbon/neon/argon`, `gemini-3.1-pro-preview`, and all image and omni generation. `gemini-4-argon` is deprecated and routes to Carbon after 2026-12-15. (V)
 
 **Limits:**
-- Google no longer publishes per-model free limits; your project's limits appear only in AI Studio. (V)
+- Google no longer publishes per-model free limits for text models; your project's limits appear only in AI Studio. The rate-limits page gives free numbers only for special models (Transcribe, Live, Decision). Re-checked 2026-12-12. (V)
+- The documentation moved from ai.google.dev to aistudio.google.com/docs. (V)
 - A forum report gives 15 RPM / 250K TPM / 500 RPD for `gemini-3.1-flash-lite`. (U)
 - Limits apply **per project** and reset at **midnight Pacific (13:30 IST)**. (V)
 - Deprecated IDs silently reroute, e.g. `gemini-2.5-flash` → `gemini-3.5-flash-lite`. Pin IDs and validate them. (V)
@@ -76,6 +79,7 @@
 | `canopylabs/orpheus-v1-english` *(TTS, preview)* | 10 | 100 | 1.2K | 3.6K | — |
 
 - **Not free any more:** Llama models are Enterprise-only now. Groq has no embedding models. (V)
+- **Previews aren't used:** Groq may withdraw them at short notice. New previews since 2026-12-11: `minimaxai/minimax-m2.7`, `meta-models/muse-spark-open`. (V, 2026-12-12)
 - **Data:** Groq is "not permitted to use Inputs or Outputs for training". Logs are kept up to 30 days, and zero-data-retention can be switched on. (V)
 - **API:** OpenAI-compatible at `https://api.groq.com/openai/v1`. It rejects `logprobs`, `logit_bias` and `messages[].name`, and requires `n = 1`. (V)
 - **The 8K TPM is the binding limit.** A RAG turn with ~6K tokens of context uses most of one minute's budget, and 200K TPD is about **80 turns/day per model** (U). So the router sends short turns to Groq and long-context turns elsewhere.
@@ -112,14 +116,18 @@
 
 - **Data:** Cloudflare does not train on inference inputs and does not retain them. (V)
 - **Model churn:** `embeddinggemma-300m`, `qwen3-30b-a3b-fp8` and `nemotron-3-120b-a12b` were deprecated on 2026-11-20. (V) A daily cron validates our registry IDs.
+  - On 2026-12-12 the pricing page still listed `qwen3-30b-a3b-fp8` and `nemotron-3-120b-a12b`; we don't use them.
+  - New: `@cf/qwen/qwen3.8-27b` at 40,909 / 290,909 neurons/M. We don't use it: its output costs about four times gpt-oss-120b's.
+- **Answer length:** the gpt-oss models' `max_tokens` defaults to **256**, and Gemma 4 takes `max_completion_tokens` instead. Every request must set its own limit. (V, model pages)
 - **AI Gateway** (free): caching of identical requests, rate limits, analytics. (V) Not used in v1: our router covers it, and gateway logs would store prompts.
 
 ### 2.4 Ollama (local only)
 
 - **API:** OpenAI-compatible at `http://localhost:11434/v1/`, with streaming, tools, JSON, images and embeddings. (V)
 - **Fits your RTX 5050 (8 GB VRAM) / 24 GB RAM:**
-  - Chat: `qwen3:8b` (5.2 GB) or `gemma4:e4b` (6.6 GB, vision). (V for sizes)
+  - Chat: **`qwen3.5:4b`**, the registry's choice: 3.3–4.0 GB, with vision, tools and thinking (updated November 2026). Alternatives are `qwen3:8b` (5.2 GB, a year old, no vision) and `gemma4:e4b` (6.6–9.5 GB, vision). (V for sizes, 2026-12-12)
   - Embeddings: `embeddinggemma-2` (small variant) or `bge-m3`.
+- **Context length:** with under 24 GiB of VRAM, Ollama serves 4K tokens per request whatever the model supports (32K with 24–48 GiB, 256K above). The slider in Ollama's settings or `OLLAMA_CONTEXT_LENGTH` raises it, at the cost of more memory. (V)
 - **Uses:** development, offline testing, and the **LLM-as-judge for evaluations**, which costs zero shared quota.
 - **Limitation:** a deployed Worker can't reach localhost.
 
@@ -178,8 +186,8 @@
 
 | Product | Allowance | Our use |
 |---|---|---|
-| **Durable Objects (SQLite)** | 100k req/day · 13,000 GB-s/day · 5M rows read and 100k written per day · 5 GB (V). Per-request CPU: **large**: one request used 9.3 s and completed (M), consistent with the documented 30 s; the 10 ms figure doesn't apply. Per-object storage: **C** (10 GB vs 1 GB). | **Yes**: chat-turn runner (ADR-015), quota coordinator, circuit breakers, per-user limiter. |
-| Rate Limiting binding | GA; 10/60 s windows; per-location and eventually consistent (V). **Works on Free** (M) | **Yes**: approximate per-IP burst limits |
+| **Durable Objects (SQLite)** | 100k req/day · 13,000 GB-s/day · 5M rows read and 100k written per day · 5 GB (V). Per-request CPU: **large**: one request used 9.3 s and completed (M), consistent with the documented 30 s; the 10 ms figure doesn't apply. Per-object storage: **C** (10 GB vs 1 GB). | **Yes**: chat-turn runner (ADR-015), and one model coordinator for every model's circuit breaker and free quota. |
+| Rate Limiting binding | GA; 10/60 s windows; per-location and eventually consistent (V). **Works on Free** (M) | **Yes**: per-user burst limit, 10 answers started a minute |
 | KV | 100k reads, **1k writes**/day (V) | Read-mostly config cache only |
 | D1 | 5M rows read, 100k written per day; 500 MB per DB (V) | Not needed (Supabase is the database) |
 | Queues | 10k ops/day; 24 h retention; consumers get 10 ms CPU (V); behaviour when exhausted U | Not in v1 |
@@ -235,17 +243,17 @@ Every provider's free quota is **shared by all users** (per project, organizatio
 
 | Resource | Daily ceiling | Bottleneck? |
 |---|---|---|
-| Groq chat (3 models × ~80 turns) | ~240 turns | **Yes**, with Workers AI |
-| Workers AI chat (≈ 8,500 neurons after embeddings, rerank and STT) | ~85–300 turns | **Yes** |
+| Groq chat (2 gpt-oss models × ~80 turns; previews aren't used) | ~160 turns | **Yes**, with Workers AI |
+| Workers AI chat (≈ 8,500 neurons after embeddings, rerank and STT) | ~85–270 turns: the model picker counted 86 for gpt-oss-120b, 169 for gpt-oss-20b and 267 for Gemma 4 26B, each as if it had the whole allowance (M, 2026-12-12) | **Yes** |
 | Gemini (opted-in users outside EEA/UK/CH) | Unknown; maybe hundreds per model | Bonus capacity |
 | Web search | ~130/day (≈ 4,000/month) | For research mode |
-| Worker API requests | 100,000 | No (≈ 3–5 per chat turn) |
-| Durable Object requests | 100,000 | No (≈ 3–4 per chat turn, including the turn runner) |
+| Worker API requests | 100,000 | No (≈ 3–5 per chat turn, including the usage meter's refresh) |
+| Durable Object requests | 100,000 | No (≈ 5–7 per chat turn: the turn runner; the model coordinator's read, one reservation per model call and one report; and the usage meter's read) |
 | Durable Object duration | 13,000 GB-s | No: an object is billed at 128 MB while active, so a 10-second streamed turn ≈ 1.25 GB-s, or ≈ 10,000 such turns a day (U, arithmetic) |
 | Supabase egress | ≈ 165 MB/day (5 GB/month) | No at this scale (≈ 50–100 KB per turn) |
-| **Chat turns overall (without Gemini)** | **≈ 300–550/day** | |
+| **Chat turns overall (without Gemini)** | **≈ 250–450/day** | |
 
-**What that means:** at about 15 messages per active user per day, NEXUS AI serves **roughly 20–40 daily active users** on shared free quota, and more with Gemini opt-ins. That fits a portfolio project, a team or a small community. It isn't enough for a public launch, and we never claim otherwise.
+**What that means:** at about 15 messages per active user per day, NEXUS AI serves **roughly 15–30 daily active users** on shared free quota, and more with Gemini opt-ins. That fits a portfolio project, a team or a small community. It isn't enough for a public launch, and we never claim otherwise.
 
 **Ways to grow without paying:**
 1. **Bring your own key (optional):** users add their *own* free Groq or Gemini key and use their own quota under their own account and terms.
@@ -303,4 +311,6 @@ Local reference only (Node on the development laptop): the pipeline takes 1.41 m
 
 | Date | Change |
 |---|---|
+| 2026-12-12 | Phase 4 as built: §5 now counts the registry's 2 Groq models (not 3), the answers per day the model picker measured on Workers AI, and the Durable Object requests a turn really makes; the estimate falls to ≈ 250–450 chat turns a day, or roughly 15–30 daily active users. |
+| 2026-12-12 | AI providers re-checked for the Phase 4 model registry. Gemini: Google now recommends 4 Hydrogen and 3.5 Flash-Lite, free text-model limits are still unpublished, the docs moved to aistudio.google.com, and `gemini-4-argon` routes to Carbon after 2026-12-15. Groq: two new previews, free limits unchanged. Workers AI: `qwen3.8-27b` is new, deprecated models are still priced, and gpt-oss's answer length defaults to 256 tokens. Ollama: `qwen3.5:4b` is chosen, and context length depends on VRAM. |
 | 2026-12-11 | Initial verification of AI providers, search, embeddings, parsing and platforms. Notable changes since earlier assumptions: Groq dropped Llama from Free; Gemini limits no longer published; Brave needs a card; Google Custom Search closed; GitHub Models retired; HF/Mistral/Cerebras free API access gone; EmbeddingGemma 2 on Workers AI at 154 neurons/M; Worker compressed-size cap removed (2026-09-04); GitHub private-repo CI is now a $12 credit; Supabase built-in SMTP limited to team addresses. |

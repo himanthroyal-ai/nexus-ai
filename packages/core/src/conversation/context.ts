@@ -22,13 +22,17 @@ export interface ContextLimits {
   readonly outputTokens: number;
 }
 
-/** Tokens a prompt may use: the context, less the answer's reserve and a safety margin. */
+/**
+ * The most a whole prompt may use, the request's overhead included (what Context.promptTokens
+ * may reach): the context, less the answer's reserve and a safety margin.
+ */
+export function promptRoom(limits: ContextLimits): number {
+  return Math.floor(limits.contextTokens * (1 - SAFETY_SHARE)) - limits.outputTokens;
+}
+
+/** Tokens a prompt's messages may use: its room, less the request's overhead. */
 export function promptBudget(limits: ContextLimits): number {
-  return (
-    Math.floor(limits.contextTokens * (1 - SAFETY_SHARE)) -
-    limits.outputTokens -
-    REQUEST_OVERHEAD_TOKENS
-  );
+  return promptRoom(limits) - REQUEST_OVERHEAD_TOKENS;
 }
 
 export interface ContextInput {
@@ -122,6 +126,32 @@ export function buildContext(input: ContextInput): Context {
     ],
     promptTokens: used + REQUEST_OVERHEAD_TOKENS,
     omitted: first,
+  };
+}
+
+/** Limits no prompt reaches: buildContext then leaves nothing out. */
+const UNLIMITED: ContextLimits = { contextTokens: Number.MAX_SAFE_INTEGER, outputTokens: 0 };
+
+/** What a prompt asks of a model, before one is chosen (the router's input). */
+export interface ContextDemand {
+  /** The whole prompt, with the summary and every message (Context.promptTokens). */
+  readonly promptTokens: number;
+  /**
+   * The least that must fit: the system prompt, the user's instructions and the message. The
+   * summary and the history can be cut.
+   */
+  readonly minimumPromptTokens: number;
+}
+
+export function contextDemand(input: Omit<ContextInput, 'limits'>): ContextDemand {
+  return {
+    promptTokens: buildContext({ ...input, limits: UNLIMITED }).promptTokens,
+    minimumPromptTokens: buildContext({
+      ...input,
+      summary: undefined,
+      history: [],
+      limits: UNLIMITED,
+    }).promptTokens,
   };
 }
 

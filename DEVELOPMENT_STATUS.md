@@ -4,7 +4,215 @@ _Last updated: 2026-12-12_
 
 ## Current phase
 
-**Phase 3 — Chat engine: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #5, waiting for your approval to merge), and a live answer from Groq streamed through the whole app. **Next: Phase 4, the model provider system, once you approve it.**
+**Phase 4 — Model provider system: built and verified locally** (approved 2026-12-12, branch `phase-4-model-providers`). Nothing is committed yet: committing, pushing and the pull request wait for your OK. Gemini's and Ollama's live checks wait on their setup. Tasks, each verified on its own:
+
+- [x] 1. **Model registry** (`packages/core/src/models/registry.ts`): every free model NEXUS may call, in one typed list. Done 2026-12-12.
+  - **8 models:**
+    - Groq: gpt-oss-120b and gpt-oss-20b.
+    - Workers AI: the same two (ADR-017 families) and Gemma 4 26B for images.
+    - Gemini: 4 Hydrogen and 3.5 Flash-Lite, Google's picks for new projects.
+    - Ollama: Qwen 3.5 4B, a 3.3 GB download, on this computer only.
+  - Each entry has its provider, family, tier, context and answer limits, capabilities, free limits (Gemini's are unpublished), Workers AI neuron costs and a starting quality score.
+  - Each provider has its data policy (only Gemini may train), whether it is local-only, and when its daily limits reset.
+  - IDs, limits and prices were re-checked on each provider's own pages (FREE_TIER_MATRIX, 2026-12-12 log entry).
+  - **36 tests:**
+    - Every model is on its provider's free list, kept apart from the registry, and matches no known paid model.
+    - A paid model slipped in on purpose made 3 of them fail.
+    - Every entry is complete, and every id fits the database's `models.id` check.
+    - Each tier and capability has a model that never trains, so private context always has somewhere to go.
+  - The trust strip now takes names from the registry: "gpt-oss-120b · Groq", "Gemini 4 Hydrogen · Google". That also fixes names with a colon, such as `qwen3.5:4b`.
+- [x] 2. **Adapters:** Gemini (its OpenAI-compatible API, free models only), Workers AI (the Worker's `AI` binding) and Ollama (local, OpenAI-compatible), on the base Groq already uses. Done 2026-12-12, except the live checks that wait on you (Gemini, Ollama).
+  - **One stream reader for every provider.** Timeouts, cancelling and decoding live in one place; only how a stream opens differs: HTTP for Groq, Gemini and Ollama, the binding for Workers AI.
+  - **Every adapter is built from its registry entry,** so names, limits and answer reserves come from one place. Side tasks keep their 1,024-token reserve.
+  - **Per-provider settings, each checked against the provider's own docs:**
+    - Groq and Workers AI gpt-oss: brief reasoning.
+    - Gemini: brief thinking (it can't be switched off) and `max_tokens`.
+    - Ollama: thinking off (the local context is small) and `max_tokens`.
+    - Gemma 4: thinking off, which saves neurons.
+    - Workers AI: both limit fields, because its gpt-oss otherwise stops at 256 tokens.
+  - **Errors mapped to our codes:**
+    - Google's error bodies: the wait comes from RetryInfo, and the status (e.g. RESOURCE_EXHAUSTED) is kept for the logs.
+    - Workers AI's error codes: 3036 (free neurons used up) waits until midnight UTC; 3040 means out of capacity.
+  - **Ollama is refused outside development,** as the offline test model is: a server can't reach this computer.
+  - **Workers AI without a Cloudflare login:** the binding always runs on Cloudflare, and without a login Wrangler refuses to start (checked: the tests and `pnpm preview` both failed).
+    - The fix: tests use a fake binding with remote bindings off, and `pnpm preview` runs in local mode with `WORKERS_AI=off`.
+    - `pnpm dev` and the live checks go through `scripts/wrangler-dev.mjs`, which switches Workers AI on only when your Cloudflare token is available.
+  - **Tests:**
+    - 55 new API tests: contract tests for each adapter against faked providers (streaming, usage, every error code, cancellation, both time limits), and setup tests for every provider.
+    - **New `pnpm test:live`:** real calls by hand, never in CI; each provider is skipped until it's set up.
+    - First run (2026-12-12): all 5 configured models (2 Groq, 3 Workers AI) answered.
+      - Groq and Workers AI streamed about 240 pieces as they were written.
+      - Each stopped at exactly the 300-token limit it was given.
+      - **Your existing Cloudflare token works for Workers AI,** so no new sign-in is needed.
+- [x] 3. **Router** (`packages/core/src/models/router.ts`): picks and orders the models for each request. Done 2026-12-12; the chat turn starts using it in task 4, together with fallback.
+  - **The privacy filter (ADR-016) runs first.** A provider that may train (Gemini) is used only when all three hold:
+    - the user consented;
+    - the request comes from outside the EEA, UK and Switzerland, and from a known country;
+    - the prompt holds no private context.
+  - **The other hard filters:**
+    - The provider is set up and not switched off by an administrator.
+    - The model has the capabilities the request needs.
+    - It can hold the essential prompt and its answer.
+    - Its breaker isn't open.
+    - It has quota left, including Groq's tokens this minute.
+  - **Task by heuristics, no extra model call:** chat, code, long document, research, image or side task.
+  - **Scoring:** the formula from ARCHITECTURE §7, plus how much of the prompt a model can hold. Two changes came from the tests:
+    - **Gemini ranks a little lower even with consent,** so it serves mainly as extra capacity and for prompts too long for the others.
+    - **The first choice's family gets a score bonus rather than a fixed second place,** so a long document doesn't fall back to Groq's 8K window. A pinned model is followed strictly by the same model at other providers.
+  - **What it picks today:**
+    - Chat and code: gpt-oss-120b on Groq, then the same model on Workers AI.
+    - Side tasks: gpt-oss-20b on Groq, then on Workers AI.
+    - Long prompts: a model that can hold them.
+    - Images: Gemma 4.
+  - **84 tests.** The privacy test runs all 360 combinations of consent, country, private context, task and pinned model. Removing either the private-context rule or the region rule made it fail.
+- [x] 4. **Resilience:** the chat turn now follows the router, retries once, and moves to the next model when one fails before its first word. Done 2026-12-12.
+  - **How an answer gets its model:**
+    - The router orders the models. A model pinned to the conversation, or the user's default, goes first; "Auto" leaves the choice to the router.
+    - A server error or a garbled reply gets one retry on the same model, after a random pause of 0.25–0.75 s. Any other failure (a 429, a timeout, a prompt too long for that model) moves on at once.
+    - At most 4 calls per answer, and no new call starts once 45 s have passed.
+    - Each switch sends a `fallback` event to the browser: which model took over, and why (for example `rate_limited` or `timeout`). The chat already keeps it on the message; task 6 shows it.
+    - After the first word there is no swap: the answer ends with an honest error and Retry, as before.
+    - Titles and summaries go through the router too, with up to 2 models each.
+    - A message too long for every model is refused before the turn starts; that check now uses the model with the most room, not Groq's.
+    - The Worker passes the visitor's country, as Cloudflare reports it, so the privacy rule (ADR-016) can check the region.
+  - **Circuit breakers and 429s, in one `ModelCoordinator` Durable Object:**
+    - A model's breaker opens after 3 failures in a row, or when at least half of 10 or more calls in 5 minutes failed.
+    - It stays open for 30 s, doubling after each failed test call up to 5 minutes. Then one request goes through as the test, and a success closes the breaker.
+    - A 429 isn't a failure. It holds the model back for as long as the provider asked, or a minute if it didn't say. Workers AI's models share one daily allowance, so a 429 there holds back all three.
+    - Each turn reads it once, while the database starts the turn, and reports its calls after the answer: 2 or 3 short requests per turn. If it can't be reached, the turn goes on without it and logs a warning.
+  - **Recorded in the database** (migration `20261212120000_model_routing.sql`):
+    - Each failed call gets its own `model_usage` row (what went wrong and how long it took), up to 8 per answer.
+    - The answer's row is marked `fallback` and names the model it replaced.
+    - `begin_turn` now also returns the conversation's pinned model.
+  - **Two router changes came from wiring it in:**
+    - A model whose breaker is letting a test request through now ranks as usual, so the test actually happens.
+    - Its size check uses the same numbers as the context builder, so a model it picks can always hold the essential prompt.
+  - **Testing it offline:** the offline test model now comes as two models, and `[[fallback]]` in a message makes the first one fail. It never reports to the breakers, so staged failures can't trip them.
+  - `pnpm dev:env` now also copies a Gemini key (`GEMINI_API_KEY`) once you have one.
+  - **Tests** (652 unit tests in all, every one passing):
+    - 15 for the breaker rules, and 8 for the `ModelCoordinator` in Cloudflare's runtime.
+    - 15 for a turn choosing and replacing models: a retry then a fallback, a 429, a timeout, no swap after the first word, Stop during the pause, the 4-call and 45 s limits, a pinned model and "Auto", an open breaker, no model left, Gemini's consent and country rules, a title falling back, and invalid requests not counted against a model.
+    - 8 database tests (167 in all).
+    - An end-to-end test on desktop and mobile: the first model fails, the second answers, and the answer is still there after a reload. The whole end-to-end suite: 108 passed, 10 skipped by design.
+    - `pnpm e2e:live` passed again with Groq: the answer started 0.57 s after sending.
+- [x] 5. **Quota tracking:** NEXUS now counts what each free model has left, and shares it fairly. Done 2026-12-12.
+  - **Counting** (`packages/core/src/models/quota.ts`, kept in the `ModelCoordinator`):
+    - Each model call reserves its estimated tokens as it starts: the prompt, plus the most the answer may write. After the answer, what the provider reported (or an estimate) replaces the reservation.
+    - Per model: requests and tokens in the last minute and in the last 24 hours, in hourly steps, so a used-up day frees up gradually.
+    - Workers AI: neurons per UTC day, shared by its three models. 1,500 of the 10,000 are kept back for embeddings, reranking and speech in later phases.
+    - Titles and summaries are counted too, and now recorded in `model_usage` like answers.
+  - **What the router does with it:**
+    - A model whose minute or day is used up is skipped until it frees up, and a long prompt skips a model whose minute is nearly used.
+    - When no model is left, the answer says when to try again, for example "Try again in about 3 hours."
+  - **Fair share:** everyone has 40 messages a day while at least half of the day's free capacity is left. Below that, each person's cap shrinks with it, down to 10, so the heaviest users stop first and everyone else can still ask. The database enforces it (migration `20261212130000_quota.sql`), and 40 is always the ceiling.
+  - **Bursts:** at most 10 answers started a minute per person (deviation 14). The Worker checks before the turn starts; if the limiter can't be asked, the answer goes ahead, since the daily caps still hold.
+  - **Daily totals:** an hourly job (7 minutes past) adds `model_usage` up into daily totals per model and deletes raw rows older than 30 days. It recounts the last 3 days, so a missed run catches up.
+  - **Tests** (692 unit tests in all, every one passing):
+    - 20 for the counting rules, and 7 more for the `ModelCoordinator` in Cloudflare's runtime (15 in all).
+    - **The quota-exhaustion test,** through the real coordinator: with Groq's tokens for the day used up, Workers AI answers and Groq is never called. Once Workers AI's neurons are gone too, the answer says when to try again, and the capacity left is under half.
+    - 6 more for a turn: reserving and settling, a call that wrote nothing, a title's cost, a failed title, and the "try again" wording.
+    - 3 for the hourly job, and 3 for the burst limit.
+    - 19 database tests (186 in all): the fair-share cap at each level, refusing new and regenerated answers, the 40 ceiling, recording titles and summaries, and the daily totals.
+    - End to end, against the real local Worker: a refusal comes only after 10 answers have started within a minute. The whole suite: 109 passed, 11 skipped by design.
+- [x] 6. **Model picker and usage meter.** Done 2026-12-12.
+  - **The picker** sits at the bottom left of the message box. "Auto" lets NEXUS choose for each message; or you choose one model for the conversation. Each model shows:
+    - a coloured dot: green when it's ready, orange when a free limit is used up (with when it's back), red when it isn't answering;
+    - who runs it, how much it reads at once, and whether it reads images;
+    - about how many answers its free quota has left today. Everyone shares that quota, so the menu says the counts are approximate;
+    - Gemini carries an "Opt-in" badge. Without your opt-in, or where it isn't offered, it's listed with the reason but can't be chosen.
+  - **Choosing:** a new chat starts with your default (Auto), and the choice is saved with the conversation. A message sent right after a change waits until the change is saved. A change that fails goes back, with a notice. The API refuses a model it doesn't know, for a conversation or as your default.
+  - The menu loads the list each time it opens (`GET /api/v1/models`), since health and quota change by the minute.
+  - **The fallback notice,** above the answer: "gpt-oss-120b on Groq was busy, so the same model on Cloudflare answered." It is saved with the answer, so it's still there after a reload (deviation 17).
+  - **The usage meter,** at the bottom of the sidebar: "Messages today 12 / 40", a yellow bar, and when the count starts again, in your own time (5:30 in the morning in India). While the free models run low, it shows the lower cap and says so. At the cap, the bar turns orange. It loads when the app opens and after each answer (`GET /api/v1/me/usage`), and never polls.
+  - **Checked by eye** in dark and light, on a desktop and a phone screen: a full list of models (one limited, one failing, Gemini blocked), a lowered cap, and a fallback answer.
+  - **Tests** (738 unit tests in all, every one passing):
+    - Web: 36 new (195 in all): the notice's wording for every reason, the picker's labels, the meter's wording, the new API calls, and the chat keeping the saved notice. The picker, the meter and the notice are also drawn in a simulated browser: choosing a model, a blocked one refusing the click, and a list that failed to load offering to try again.
+    - API: 9 new: the model list (health, quota, blocked models), the daily count with the cap in force, and refusing an unknown model. The turn tests now check the notice that is saved.
+    - Core: 1 new, for counting answers left per day.
+    - Database: 12 new (198 in all): saving the notice, users reading but never writing it, and each user's daily count.
+    - End to end, the whole suite: 109 passed, 11 skipped by design. Task 7 adds tests for the picker and the notice.
+- [x] 7. **Tests.** Done 2026-12-12, except the live checks for Gemini and Ollama, which wait on their setup.
+  - **End to end, with the offline models:**
+    - the fallback notice, while the answer streams ("… is answering") and after a reload;
+    - choosing a model: the chosen one answers (the failure staged for the other model never happens), the choice is still there after a reload, and going back to Auto applies to the very next message;
+    - the sidebar's meter counting an answer;
+    - against the real local Worker and database: the model list, choosing only a listed model or Auto (for a chat or as the default), and each person's own daily count;
+    - accessibility with the model menu open, in dark and light: 0 serious issues. The first scan found one: an open menu hid the rest of the page from screen readers while its buttons could still take focus. The menu is no longer modal, which fixes it; Escape and a click outside still close it.
+  - The whole suite: 118 passed, 14 skipped by design (desktop-only or mobile-only checks), 0 failed.
+  - Fixed on the way: an older test that forges a token changed one of its characters to the same letter about once in 64 runs, so the "forged" token still worked and the test failed.
+  - **Live, with the real free providers:**
+    - `pnpm e2e:live`, Groq: the answer streamed from 0.99 s after sending, the chat was named, and a follow-up was answered.
+    - `pnpm e2e:live`, the picker: it listed the 5 models set up here (2 on Groq, 3 on Workers AI), all ready, with about 79 to 267 answers left today each. Chosen in the browser, gpt-oss-120b on Workers AI answered itself.
+    - `pnpm test:live`: 9 passed for the 5 models of Groq and Workers AI; Gemini and Ollama are skipped until they're set up.
+- [x] 8. **Docs and the gate.** Done 2026-12-12, except the commit and the pull request, which wait for your OK.
+  - **Docs:** ARCHITECTURE §3 now shows the folders as built, and §7 the picker, the saved notice and the meter. DATABASE_DESIGN has the new columns and functions. README covers Workers AI, Gemini and Ollama, and the live checks.
+  - **FREE_TIER_MATRIX re-checked against what was built.** Capacity planning counted 3 Groq models where the registry has 2, so the estimate falls from ≈ 300–550 to ≈ 250–450 chat turns a day: roughly 15–30 daily active users instead of 20–40. It now also uses the answers per day measured on Workers AI, and the Durable Object requests a turn really makes (5–7, still far below the limit).
+  - **`pnpm dev:env` now also copies `OLLAMA_BASE_URL`** from your environment variables, like the keys. Before, running it again would have deleted an Ollama address added by hand. It accepts only an address on this computer.
+  - **The gate:** all green; see "Test results" below.
+
+**Phase 4 exit criteria** (from the roadmap)
+
+| Criterion | Status |
+|---|---|
+| Contract tests for each adapter | ✅ locally (task 2); CI at the gate |
+| Simulated 429, 5xx and timeout tests prove fallback and circuit breakers | ✅ locally (task 4); CI at the gate |
+| A quota-exhaustion test | ✅ locally (task 5); CI at the gate |
+| A live smoke test for each configured provider | ✅ Groq and Workers AI, the two configured, passed `pnpm test:live` and `pnpm e2e:live` on 2026-12-12 (task 7). Gemini and Ollama get theirs once they're set up. |
+
+**What I'll need from you,** each with exact steps when we get there:
+
+- **A free Gemini key** from Google AI Studio, in a project with no billing. Linking billing would end its free quota.
+- ~~Possibly a Cloudflare sign-in for Workers AI~~: not needed, because your current token works (checked 2026-12-12).
+- **Optional:** downloading Qwen 3.5 4B (about 3.3 GB) for Ollama's live check. Ollama itself is already installed and running on this computer (checked 2026-12-12), with only `qwen2.5-coder:3b` downloaded.
+
+**Checked first (both resolved 2026-12-12):**
+
+- **Workers AI in tests:** solved as described in task 2: tests, CI and `pnpm preview` run with Workers AI off and need no Cloudflare login.
+- **Model catalogues:** re-checked for task 1 (FREE_TIER_MATRIX's 2026-12-12 log entry).
+
+**Phase 3 — Chat engine: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #5, merged 2026-12-12). Its tasks and tests are under "Completed modules".
+
+**Phase 2 — Database & authentication: complete** (2026-12-11). Every exit criterion was met, locally and in CI on GitHub (pull request #4), and a real GitHub sign-in worked from start to finish.
+
+## Phases
+
+| Phase | Status |
+|---|---|
+| 0 Research & planning | ✅ Complete |
+| 1 Project foundation | ✅ Complete (2026-12-11) |
+| 2 Database & authentication | ✅ Complete (2026-12-11) |
+| 3 Chat engine | ✅ Complete (2026-12-12) |
+| 4 Model provider system | 🟡 In progress |
+| 5 Memory engine | ⏳ |
+| 6 Document intelligence & RAG | ⏳ |
+| 7 Agentic system | ⏳ |
+| 8 Web research & multimodal | ⏳ |
+| 9 Advanced frontend | ⏳ |
+| 10 Testing & security | ⏳ |
+| 11 Free deployment | ⏳ |
+| 12 Optimization | ⏳ |
+
+## Phase 2 exit criteria
+
+| Criterion | Status |
+|---|---|
+| Migrations apply to a fresh database | ✅ `pnpm db:reset` rebuilt the local database from all 9 migrations and the seed without errors. CI starts from an empty database on every run. |
+| The RLS suite passes for all tables (two-user tests) | ✅ 114 pgTAP tests pass. All 21 tables have Row Level Security switched on, and every one of them is covered by the tests. |
+| Auth end-to-end tests pass | ✅ 12 sign-in tests and 10 account API tests pass on desktop and mobile, whether or not a sign-in provider is switched on. They simulate GitHub's side.<br>**A real GitHub sign-in also worked** on 2026-12-11, with your OAuth app "NEXUS AI (local)": GitHub, back to the app, the set-up page, then the app, with no failed request on the server. The account was saved as onboarded, with the terms version and your choices. |
+| The API rejects missing, expired and forged tokens | ✅ Tested in Cloudflare's runtime: no token, a malformed header, an expired token, an unsigned one (`alg: none`), HS256 algorithm confusion, an untrusted key, an unknown key id, another issuer or audience, the `anon` and `service_role` roles, anonymous users and a subject that isn't a user id. If the signing keys can't be fetched, the API answers 503 and lets no request through. |
+
+## Completed modules
+
+### Phase 3 (2026-12-12)
+
+In short:
+
+- **Database:** two migrations (`chat_engine`, `chat_search`). They add regenerating answers, rolling summaries, the daily cap, the closing of answers left open, and chat search ([DATABASE_DESIGN §10](docs/DATABASE_DESIGN.md)).
+- **Worker (`apps/api`):** the `TurnRunner` Durable Object and the turn endpoints, typed stream events, the Groq adapter and the offline test model.
+- **`packages/core`:** the `ChatModel` interface, the context builder and the message tree.
+- **Web (`apps/web`):** the chat page, safe Markdown, stop, retry, edit, regenerate, branches, ratings, and the sidebar's chats with rename, pin, delete, search and live titles.
+- **Tests and tooling:** `e2e/chat.spec.ts` and `e2e/sidebar.spec.ts` run against the offline model. `pnpm e2e:live` is the hand-run live check against Groq.
+- **Docs:** README (real answers locally, the live check), ARCHITECTURE §5.1 and §6 (titles, the `title` event), and DATABASE_DESIGN §5 and §10.
 
 Phase 3 tasks (approved 2026-12-11, branch `phase-3-chat-engine`), each verified on its own:
 
@@ -46,48 +254,6 @@ Phase 3 tasks (approved 2026-12-11, branch `phase-3-chat-engine`), each verified
 | Unit tests for context and branching | ✅ 77 tests in `packages/core` for the context builder and the message tree. |
 | A live end-to-end streamed answer from the real provider | ✅ `pnpm e2e:live` passed on 2026-12-12: Groq streamed the answer in 57 pieces, the app saved and showed it, and a follow-up used the history (task 8). |
 | End-to-end tests for send, stop, edit, regenerate, branch switch and an interrupted stream | ✅ `e2e/chat.spec.ts`, on desktop and mobile, locally and in CI. |
-
-**Phase 2 — Database & authentication: complete** (2026-12-11). Every exit criterion was met, locally and in CI on GitHub (pull request #4), and a real GitHub sign-in worked from start to finish.
-
-## Phases
-
-| Phase | Status |
-|---|---|
-| 0 Research & planning | ✅ Complete |
-| 1 Project foundation | ✅ Complete (2026-12-11) |
-| 2 Database & authentication | ✅ Complete (2026-12-11) |
-| 3 Chat engine | ✅ Complete (2026-12-12) |
-| 4 Model provider system | ⏳ |
-| 5 Memory engine | ⏳ |
-| 6 Document intelligence & RAG | ⏳ |
-| 7 Agentic system | ⏳ |
-| 8 Web research & multimodal | ⏳ |
-| 9 Advanced frontend | ⏳ |
-| 10 Testing & security | ⏳ |
-| 11 Free deployment | ⏳ |
-| 12 Optimization | ⏳ |
-
-## Phase 2 exit criteria
-
-| Criterion | Status |
-|---|---|
-| Migrations apply to a fresh database | ✅ `pnpm db:reset` rebuilt the local database from all 9 migrations and the seed without errors. CI starts from an empty database on every run. |
-| The RLS suite passes for all tables (two-user tests) | ✅ 114 pgTAP tests pass. All 21 tables have Row Level Security switched on, and every one of them is covered by the tests. |
-| Auth end-to-end tests pass | ✅ 12 sign-in tests and 10 account API tests pass on desktop and mobile, whether or not a sign-in provider is switched on. They simulate GitHub's side.<br>**A real GitHub sign-in also worked** on 2026-12-11, with your OAuth app "NEXUS AI (local)": GitHub, back to the app, the set-up page, then the app, with no failed request on the server. The account was saved as onboarded, with the terms version and your choices. |
-| The API rejects missing, expired and forged tokens | ✅ Tested in Cloudflare's runtime: no token, a malformed header, an expired token, an unsigned one (`alg: none`), HS256 algorithm confusion, an untrusted key, an unknown key id, another issuer or audience, the `anon` and `service_role` roles, anonymous users and a subject that isn't a user id. If the signing keys can't be fetched, the API answers 503 and lets no request through. |
-
-## Completed modules
-
-### Phase 3 (2026-12-12)
-
-The task list under "Current phase" has the details and the tests. In short:
-
-- **Database:** two migrations (`chat_engine`, `chat_search`). They add regenerating answers, rolling summaries, the daily cap, the closing of answers left open, and chat search ([DATABASE_DESIGN §10](docs/DATABASE_DESIGN.md)).
-- **Worker (`apps/api`):** the `TurnRunner` Durable Object and the turn endpoints, typed stream events, the Groq adapter and the offline test model.
-- **`packages/core`:** the `ChatModel` interface, the context builder and the message tree.
-- **Web (`apps/web`):** the chat page, safe Markdown, stop, retry, edit, regenerate, branches, ratings, and the sidebar's chats with rename, pin, delete, search and live titles.
-- **Tests and tooling:** `e2e/chat.spec.ts` and `e2e/sidebar.spec.ts` run against the offline model. `pnpm e2e:live` is the hand-run live check against Groq.
-- **Docs:** README (real answers locally, the live check), ARCHITECTURE §5.1 and §6 (titles, the `title` event), and DATABASE_DESIGN §5 and §10.
 
 ### Phase 2 (2026-12-11)
 
@@ -147,6 +313,22 @@ The task list under "Current phase" has the details and the tests. In short:
 - **Runtime spike** ([spikes/runtime](spikes/runtime/README.md)): two throwaway Workers and scripts that measure CPU on the real Free plan through `wrangler tail`. It ran on 2026-12-11 (results below), and both Workers were then deleted.
 
 ## Test results (local on Windows, and in CI on GitHub)
+
+Phase 4 (2026-12-12, local on Windows; CI runs when the pull request opens):
+
+| Suite | Result | Coverage (statements) |
+|---|---|---|
+| `packages/shared` | 16 passed | 97.2% |
+| `packages/core` | 238 passed | 97.9% |
+| `apps/web` unit | 195 passed | 93.4% |
+| `apps/api` (in Cloudflare's runtime) | 289 passed | 91.3% |
+| Database (pgTAP) | 198 passed. The generated database types match the schema. | — |
+| Database lint and advisors | No issues. The security and performance checks ran; health checks need a hosted project. | — |
+| End-to-end (Playwright: desktop, mobile) | 118 passed, 14 skipped by design (desktop-only or mobile-only checks), 0 failed. No error-level server logs; every warning came from a test that stages a failure. | — |
+| Accessibility (axe, WCAG 2.2 AA rules) | 0 serious or critical issues. New: the chat with the model menu open, in dark and light. | — |
+| Secret scan (gitleaks 8.30.1) | No leaks in the 105 new or changed files, or in the history's 9 commits. Your Groq key and Cloudflare token appear in none of the 296 repository files and none of the 68 build files. | — |
+| Build | Static export ✅: 8 pages and the icon, each page with its own CSP; the leak guard checked 59 output files. Worker bundle 650.91 KiB (160.63 KiB gzipped) against a 64 MiB limit. | — |
+| Live checks (by hand, 2026-12-12) | `pnpm e2e:live`: 2 passed (Groq end to end; the picker with 5 real models, and the chosen one answering). `pnpm test:live`: 9 passed for Groq and Workers AI; Gemini and Ollama skipped until set up. | — |
 
 Phase 3 (2026-12-12):
 
@@ -211,6 +393,18 @@ Phase 3:
     - A "Move to project" item with no projects to choose would be a dead control.
     - The database already has `conversations.project_id`, so only the menu item is waiting.
 
+Phase 4:
+13. **One `ModelCoordinator` for all models, instead of a `QuotaCoordinator` for each provider.**
+    - Ranking needs every model's health at once, so one object means one read per turn instead of one per provider.
+    - Workers AI's three models share one daily allowance. In one object, a 429 holds them all back in a single step.
+    - One object serves far more requests than the free models' own limits allow.
+14. **A per-user burst limit arrived with quota tracking:** at most 10 answers started a minute. It uses Cloudflare's Rate Limiting binding instead of a `UserLimiter` Durable Object.
+    - SECURITY §8 asks for per-minute limits for each user, and no phase had built one. Without it, one person could send all 40 of a day's messages in a minute and use up the models' per-minute limits for everyone.
+    - The binding works on Free (Phase 1 spike), costs about 0–1 ms of CPU and no Durable Object requests. Its count is approximate and kept per Cloudflare location, which is enough to stop a burst.
+15. **Quota changes a model's rank only once less than half of its day is left.** With the roadmap's formula as written, answers would have switched provider as soon as one had used a little more than the other.
+16. **The turn reads the `ModelCoordinator` before the database starts the turn, instead of alongside it.** The database needs the capacity left for the fair-share cap. This adds one short round trip to the start of each answer, capped at 1 s.
+17. **The fallback notice is saved with the answer** (`messages.fallback_from` and `fallback_reason`, migration `20261212140000_model_picker.sql`). The plan only sent it while the answer streamed: a reload would have lost it, and the answer would have named its model without saying why it wasn't the one chosen.
+
 ## Known issues
 
 1. **Next.js 16.5.1 bug, Windows builds only:**
@@ -239,7 +433,9 @@ Phase 3:
   - Stop goes through the `TurnRunner`, which saves the answer as stopped itself, so a normal stop never reaches this case.
   - When something else closed the answer first (a chat deleted mid-answer, or a stop written straight to the database), the runner logs `turn_already_closed` as a warning, not an error.
   - The stream then says the answer couldn't be saved, which is true: what it showed wasn't kept.
-- **Phase 4:** the quota and limiter objects add Durable Object requests to every turn. The free allowance (100k requests and 13,000 GB-s a day) still covers about 10,000 ten-second turns a day (FREE_TIER_MATRIX §5). Duration runs out first, so keep turns short and don't hold objects open.
+- **Phase 4:** the quota and limiter objects add Durable Object requests to every turn. The free allowance (100k requests and 13,000 GB-s a day) still covers about 10,000 ten-second turns a day (FREE_TIER_MATRIX §5). Duration runs out first, so keep turns short and don't hold objects open. _So far:_ the `ModelCoordinator` adds 3 to 5 short requests per turn: one read, one reservation per model call (the answer, and a title or summary when one is made), and one report. The usage meter adds one Worker request and one coordinator read after each answer; the model picker, one of each when its menu opens.
+- **Phase 9 (accessibility):** scan the sidebar's chat menu and the account menu while open. Radix menus are modal by default, and an open modal menu hides the page from screen readers while its buttons stay focusable (axe: aria-hidden-focus). The model picker is non-modal for this reason.
+- **Phase 9 (settings):** the default model (the API already accepts and checks it) and the Gemini opt-in. So far only onboarding sets the opt-in, though it promises "You can change this later". Once settings can, the picker's "you haven't opted in" should link there.
 - **Phase 4:** titles from the small model can read clipped; the live check got "Portugal's capital known for". Tune the title prompt and look at a handful of real titles.
 - **Phase 10:** consider recording consent changes in the audit log.
 - **Phase 11:**
@@ -281,7 +477,7 @@ Still open:
 
 Not deployed:
 - The spike's two Workers ran on your Cloudflare account on 2026-12-11 and were deleted the same day.
-- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, and Phase 3 arrives through pull request #5. The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
+- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, and Phase 3 through pull request #5 (merged 2026-12-12). The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
 
 ## Account security (2026-12-11)
 
@@ -294,7 +490,8 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Merge pull request #5**, once you approve it: `main` is fast-forwarded to the tested commits, as for Phase 2.
-2. **Phase 4 (model provider system)**, once you approve it: Gemini, Workers AI and Ollama adapters, the router, fallbacks and quota tracking.
+1. **Your OK to commit and push Phase 4 and open its pull request.** CI then runs everything again on GitHub. Once it's green, I record that here, and the merge waits for your OK, as before.
+2. **When you're ready:** a free Gemini key (exact steps then), and if you'd like Ollama's live check, the Qwen 3.5 4B download.
+3. **Then Phase 5 (memory engine),** once you approve it.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.

@@ -1,7 +1,7 @@
 'use client';
 
 import { messageTree } from '@nexus/core';
-import type { FeedbackRequest, StreamEvent } from '@nexus/shared';
+import { AUTO_MODEL, type FeedbackRequest, type StreamEvent } from '@nexus/shared';
 import { MessageSquareOffIcon, XIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -19,6 +19,7 @@ import { useAuth } from '@/components/auth/auth-provider';
 import { useConversations } from '@/components/conversations/conversations-provider';
 import { BrandMark } from '@/components/shell/brand';
 import { Button } from '@/components/ui/button';
+import { useUsage } from '@/components/usage/usage-context';
 import { ApiError } from '@/lib/api';
 import {
   clearRating,
@@ -30,6 +31,7 @@ import {
   saveActiveLeaf,
   sendMessage,
   stopAnswer,
+  updateConversation,
 } from '@/lib/chat/api';
 import { readTurnEvents } from '@/lib/chat/events';
 import {
@@ -41,16 +43,23 @@ import {
 } from '@/lib/chat/state';
 import { AssistantMessage } from './assistant-message';
 import { Composer } from './composer';
+import { ModelPicker } from './model-picker';
 import { UserMessage } from './user-message';
 import { Welcome } from './welcome';
 
-/**
- * First messages of new conversations, handed from the new-chat screen to the conversation's
- * own screen, which sends them.
- */
-const firstMessages = new Map<string, string>();
+/** A conversation the new-chat screen created: its first message, which its own screen sends. */
+interface FirstMessage {
+  readonly content: string;
+  /** The model chosen for it (null: the user's default). */
+  readonly model: string | null;
+}
+
+/** New conversations, handed from the new-chat screen to the conversation's own screen. */
+const firstMessages = new Map<string, FirstMessage>();
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Nothing waiting: the start of a screen's queue of model changes. */
+const SETTLED: Promise<void> = Promise.resolve();
 /** After a cut-off stream, the server needs a moment to save what was written. */
 const REFRESH_AFTER_CUT_MS = 2_000;
 
@@ -91,12 +100,13 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
   const router = useRouter();
   const { state: auth } = useAuth();
   const { upsert, change, find } = useConversations();
+  const { refresh: refreshUsage } = useUsage();
   // A conversation created a moment ago by the new-chat screen: its first message to send.
   const [first] = useState(() =>
     conversationId === null ? undefined : firstMessages.get(conversationId),
   );
-  const [state, dispatch] = useReducer(chatReducer, first, (content) =>
-    content === undefined ? EMPTY_CHAT : firstTurnState(content),
+  const [state, dispatch] = useReducer(chatReducer, first, (handoff) =>
+    handoff === undefined ? EMPTY_CHAT : firstTurnState(handoff.content),
   );
   const [load, setLoad] = useState<LoadState>(() => {
     if (conversationId === null || first !== undefined) return { status: 'ready' };
@@ -109,6 +119,8 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
   const [notice, setNotice] = useState<Notice | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  // The conversation's model (null: the user's default), shown at once when changed.
+  const [model, setModel] = useState<string | null>(first?.model ?? null);
 
   const turnAbort = useRef<AbortController | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -116,6 +128,9 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
   const followAnswer = useRef(true);
   const mounted = useRef(true);
   const firstSent = useRef(false);
+  // The model as the server has it, and changes still being saved, one at a time and in order.
+  const savedModel = useRef<string | null>(first?.model ?? null);
+  const modelSaves = useRef({ latest: 0, queue: SETTLED });
 
   const tree = useMemo(() => messageTree(state.messages), [state.messages]);
   const thread = useMemo(() => shownThread(tree, state), [tree, state]);
@@ -141,6 +156,8 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
       } catch (error) {
         if (turnAbort.current === controller) turnAbort.current = null;
         dispatch({ type: 'turn_refused' });
+        // The refusal may be today's limit, reached here or in another tab.
+        refreshUsage();
         if (controller.signal.aborted) {
           // Stopped before the server answered: it may have saved the message already.
           window.setTimeout(() => {
@@ -169,6 +186,7 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
         type: 'turn_ended',
         end: end === 'done' ? 'done' : closedHere ? 'stopped' : 'cut',
       });
+      refreshUsage();
       if (end === 'cut' && !closedHere) {
         setAnnouncement('The connection was interrupted.');
         window.setTimeout(() => {
@@ -177,7 +195,7 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
       }
       return true;
     },
-    [refresh, change],
+    [refresh, change, refreshUsage],
   );
 
   // Load the conversation (not one this screen has just created: it is empty).
@@ -191,6 +209,8 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     ]).then(
       ([conversation, list]) => {
         setTitle(conversation.title);
+        savedModel.current = conversation.modelPreference;
+        setModel(conversation.modelPreference);
         upsert(conversation);
         dispatch({ type: 'loaded', list });
         setLoad({ status: 'ready' });
@@ -215,10 +235,11 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     firstSent.current = true;
     firstMessages.delete(conversationId);
     const id = conversationId;
-    void runTurn(id, (signal) => sendMessage(id, { content: first, parentId: null }, signal)).then(
+    const { content } = first;
+    void runTurn(id, (signal) => sendMessage(id, { content, parentId: null }, signal)).then(
       (sent) => {
         // A refused first message goes back into the composer, to try again.
-        if (!sent && mounted.current) setDraft((current) => (current === '' ? first : current));
+        if (!sent && mounted.current) setDraft((current) => (current === '' ? content : current));
       },
     );
   }, [conversationId, first, runTurn]);
@@ -250,9 +271,11 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
   const startConversation = async (content: string) => {
     setCreating(true);
     try {
-      const conversation = await createConversation();
+      const conversation = await createConversation(
+        model === null ? {} : { modelPreference: model },
+      );
       upsert(conversation);
-      firstMessages.set(conversation.id, content);
+      firstMessages.set(conversation.id, { content, model: conversation.modelPreference });
       router.replace(`/chat?id=${conversation.id}`);
     } catch (error) {
       setCreating(false);
@@ -272,7 +295,10 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     const id = conversationId;
     if (fromComposer) setDraft('');
     dispatch({ type: 'turn_requested', question: { content, parentId }, afterId: parentId });
-    void runTurn(id, (signal) => sendMessage(id, { content, parentId }, signal)).then((sent) => {
+    void runTurn(id, async (signal) => {
+      await modelSaves.current.queue;
+      return sendMessage(id, { content, parentId }, signal);
+    }).then((sent) => {
       // A refused message goes back into the composer, unless something new was typed.
       if (!sent && fromComposer) setDraft((current) => (current === '' ? content : current));
     });
@@ -284,7 +310,42 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     setNotice(null);
     followAnswer.current = true;
     dispatch({ type: 'turn_requested', question: null, afterId: answer.parentId });
-    void runTurn(id, (signal) => regenerateAnswer(id, answer.id, signal));
+    void runTurn(id, async (signal) => {
+      await modelSaves.current.queue;
+      return regenerateAnswer(id, answer.id, signal);
+    });
+  };
+
+  // The model in force: the conversation's own, else the user's default, else Auto.
+  const defaultModel =
+    auth.status === 'signed_in' ? (auth.me?.preferences.defaultModel ?? null) : null;
+  const modelChoice = model ?? defaultModel ?? AUTO_MODEL;
+
+  const chooseModel = (next: string) => {
+    if (next === modelChoice) return;
+    setModel(next);
+    // A new chat keeps the choice until the conversation is created with it.
+    if (conversationId === null) return;
+    const id = conversationId;
+    change(id, { modelPreference: next });
+    // Saved in order, so the last choice wins; an answer asked for meanwhile waits for them.
+    const saves = modelSaves.current;
+    saves.latest += 1;
+    const mine = saves.latest;
+    saves.queue = saves.queue.then(() =>
+      updateConversation(id, { modelPreference: next }).then(
+        (conversation) => {
+          savedModel.current = conversation.modelPreference;
+        },
+        () => {
+          // Only the last choice decides what shows; it goes back to what the server has.
+          if (saves.latest !== mine || !mounted.current) return;
+          setModel(savedModel.current);
+          change(id, { modelPreference: savedModel.current });
+          setNotice({ text: 'The model couldn’t be changed. Try again.' });
+        },
+      ),
+    );
   };
 
   const stop = () => {
@@ -469,6 +530,13 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
                 : undefined
             }
             textareaRef={composerRef}
+            controls={
+              <ModelPicker
+                value={modelChoice}
+                onChange={chooseModel}
+                disabled={creating || load.status !== 'ready'}
+              />
+            }
           />
         </div>
       </div>

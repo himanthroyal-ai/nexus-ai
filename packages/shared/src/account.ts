@@ -60,6 +60,18 @@ export const MeResponseSchema = z.object({
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;
 
+/** Today's messages (UTC day) against the daily cap, for the sidebar's meter. */
+export const DailyUsageSchema = z.object({
+  /** Answers counted today. */
+  messages: z.number().int().nonnegative(),
+  /** The cap that applies now: lower than `fullCap` while today's free capacity runs low. */
+  cap: z.number().int().positive(),
+  fullCap: z.number().int().positive(),
+  /** When the count starts again: the next midnight UTC. */
+  resetsAt: z.iso.datetime(),
+});
+export type DailyUsage = z.infer<typeof DailyUsageSchema>;
+
 export const OnboardingRequestSchema = z.strictObject({
   /** Token from the Turnstile widget on the onboarding page. */
   turnstileToken: z.string().min(1).max(2048),

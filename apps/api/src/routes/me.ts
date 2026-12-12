@@ -1,6 +1,7 @@
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import { AppError } from '@nexus/core';
 import {
+  DailyUsageSchema,
   MeResponseSchema,
   ONBOARDING_TURNSTILE_ACTION,
   OnboardingRequestSchema,
@@ -15,12 +16,15 @@ import { verifyTurnstile } from '../auth/turnstile';
 import type { Tables, TablesUpdate } from '../db/database.types';
 import { dbFailure } from '../db/errors';
 import { systemRepo } from '../db/system-repo';
+import { turnRepo } from '../db/turn-repo';
 import { userDb } from '../db/user-db';
 import { validationHook } from '../errors';
 import { log, serializeError } from '../log';
 import { requireUser, type AuthOptions } from '../middleware/auth';
+import { isModelChoice, modelChoices } from '../providers';
+import { modelHealth } from '../routing/health';
 import type { AuthedEnv } from '../types';
-import { BEARER, FORBIDDEN, SIGNED_IN_ERRORS } from './responses';
+import { BAD_MODEL, BEARER, FORBIDDEN, SIGNED_IN_ERRORS, UNKNOWN_MODEL } from './responses';
 
 const PROFILE_COLUMNS =
   'id, display_name, avatar_url, timezone, age_confirmed_at, terms_accepted_at, terms_version';
@@ -132,8 +136,34 @@ export const patchPreferencesRoute = createRoute({
       content: { 'application/json': { schema: PreferencesSchema } },
     },
     ...SIGNED_IN_ERRORS,
+    ...BAD_MODEL,
   },
 });
+
+export const usageRoute = createRoute({
+  method: 'get',
+  path: '/usage',
+  tags: ['Account'],
+  summary: 'Today’s messages against the daily cap',
+  description:
+    'Answers counted today (UTC) and the cap that applies now. While less than half of ' +
+    'today’s shared free capacity is left, the cap is lower than the full one (fair share).',
+  security: BEARER,
+  responses: {
+    200: {
+      description: 'Today’s usage.',
+      content: { 'application/json': { schema: DailyUsageSchema } },
+    },
+    ...SIGNED_IN_ERRORS,
+  },
+});
+
+/** The next midnight UTC, when the daily count starts again. */
+function nextUtcMidnight(now: Date): string {
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
+  ).toISOString();
+}
 
 /** /api/v1/me: the signed-in user's own account. Every route requires a valid token. */
 export function meRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
@@ -206,14 +236,27 @@ export function meRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
 
   app.openapi(patchPreferencesRoute, async (c) => {
     const { user } = c.var;
+    const patch = c.req.valid('json');
+    if (patch.defaultModel !== undefined && !isModelChoice(c.env, patch.defaultModel)) {
+      throw new AppError('bad_request', UNKNOWN_MODEL);
+    }
     const { data, error, status } = await userDb(c.env, user.accessToken)
       .from('user_preferences')
-      .update(toPreferenceUpdate(c.req.valid('json')))
+      .update(toPreferenceUpdate(patch))
       .eq('user_id', user.id)
       .select(PREFERENCE_COLUMNS)
       .single();
     if (error) throw dbFailure(error, status);
     return c.json(toPreferences(data), 200);
+  });
+
+  app.openapi(usageRoute, async (c) => {
+    const { user, traceId } = c.var;
+    const { available } = modelChoices(c.env);
+    const { capacityLeft } = await modelHealth(c.env).snapshot(traceId, available);
+    const now = new Date();
+    const count = await turnRepo(userDb(c.env, user.accessToken)).dailyUsage({ capacityLeft });
+    return c.json({ ...count, resetsAt: nextUtcMidnight(now) }, 200);
   });
 
   return app;

@@ -3,23 +3,35 @@ import {
   ChatModelError,
   estimateTokens,
   INTERNAL_ERROR_MESSAGE,
+  MODELS,
+  QUOTA,
+  type CallResult,
   type ChatChunk,
   type ChatModel,
   type ChatRequest,
+  type ModelInfo,
+  type ProviderId,
+  type Reservation,
+  type Settlement,
 } from '@nexus/core';
 import type { StreamEvent } from '@nexus/shared';
+import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import type { SummaryRecord, TurnRecord } from '../src/db/system-repo';
+import type { SideCall, SummaryRecord, TurnRecord } from '../src/db/system-repo';
 import type { TurnContext } from '../src/db/turn-repo';
+import type { ModelCatalog } from '../src/providers';
+import { coordinatorHealth, NO_HEALTH, type HealthSnapshot } from '../src/routing/health';
 import type { EventSink } from '../src/turn/events';
 import {
   runTurn,
   settleWithin,
   toUserError,
+  tryAgainIn,
   type TurnDeps,
   type TurnRequest,
 } from '../src/turn/turn';
 import { USER_ID } from './helpers/auth';
+import { resetModelHealth } from './helpers/health';
 
 const CONVERSATION_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const TRACE_ID = 'a'.repeat(32);
@@ -118,28 +130,107 @@ function began(overrides: Partial<TurnContext> = {}): TurnContext {
   };
 }
 
+/** A registry entry for a fake model: the router ranks it by its tier and quality. */
+function entry(name: string, overrides: Partial<ModelInfo> = {}): ModelInfo {
+  return {
+    id: `scripted:${name}`,
+    provider: 'scripted',
+    model: name,
+    family: name,
+    name,
+    tier: 'reasoning',
+    contextWindow: 8_000,
+    answerTokens: 2_048,
+    capabilities: ['tools', 'json', 'reasoning'],
+    limits: { kind: 'local' },
+    qualityPrior: 0.8,
+    ...overrides,
+  };
+}
+
+/** A model the router may choose: `chat` answers, and `side` (or `chat`) does side tasks. */
+interface Routed {
+  readonly entry: ModelInfo;
+  readonly chat: ChatModel;
+  readonly side?: ChatModel;
+}
+
+interface HarnessOptions {
+  readonly finalize?: () => Promise<'saved' | 'already_closed'>;
+  /** Models after the first: the router ranks them all. */
+  readonly more?: readonly Routed[];
+  readonly health?: HealthSnapshot;
+  /** Whether the coordinator records each reservation (default true). */
+  readonly reserved?: boolean;
+}
+
 interface Harness {
   readonly deps: TurnDeps;
   readonly finalized: { ownerId: string; assistantId: string; record: TurnRecord }[];
   readonly summaries: { ownerId: string; conversationId: string; summary: SummaryRecord }[];
   readonly titles: { conversationId: string; title: string }[];
+  /** Each health report: the calls it carried. */
+  readonly reports: CallResult[][];
+  /** Each report's settlements: what the calls used. */
+  readonly settlements: Settlement[][];
+  /** Each call's reservation, as it started. */
+  readonly reservations: Reservation[];
+  /** What record_usage was given: the title and summary calls. */
+  readonly sideCalls: { ownerId: string; traceId: string; calls: SideCall[] }[];
+  /** Each pause before a retry, in milliseconds. */
+  readonly waits: number[];
 }
 
-function harness(
-  chat: ChatModel,
-  side: ChatModel,
-  finalize: () => Promise<'saved' | 'already_closed'> = () => Promise.resolve('saved'),
-): Harness {
+/**
+ * One model, `scripted:chat-model`, that answers with `chat` and does side tasks with `side`:
+ * with nothing to fall back to, a failure ends the answer. `more` adds models to route between.
+ */
+function harness(chat: ChatModel, side: ChatModel, options: HarnessOptions = {}): Harness {
+  const finalize = options.finalize ?? (() => Promise.resolve('saved' as const));
+  const routed: Routed[] = [{ entry: entry('chat-model'), chat, side }, ...(options.more ?? [])];
   const finalized: Harness['finalized'] = [];
   const summaries: Harness['summaries'] = [];
   const titles: Harness['titles'] = [];
+  const reports: Harness['reports'] = [];
+  const settlements: Harness['settlements'] = [];
+  const reservations: Harness['reservations'] = [];
+  const sideCalls: Harness['sideCalls'] = [];
+  const waits: Harness['waits'] = [];
   let clock = 1_000;
   return {
     finalized,
     summaries,
     titles,
+    reports,
+    settlements,
+    reservations,
+    sideCalls,
+    waits,
     deps: {
-      models: { chat, side },
+      models: {
+        models: routed.map((model) => model.entry),
+        available: new Set(['scripted']),
+        adapter(model, purpose) {
+          const found = routed.find((candidate) => candidate.entry.id === model.id);
+          if (!found) throw new Error(`${model.id} is not in this test`);
+          return purpose === 'side' ? (found.side ?? found.chat) : found.chat;
+        },
+      },
+      health: options.health ?? NO_HEALTH,
+      reserveCall(reservation) {
+        reservations.push(reservation);
+        return Promise.resolve(options.reserved ?? true);
+      },
+      reportCalls(report) {
+        reports.push([...report.calls]);
+        settlements.push([...report.settlements]);
+        return Promise.resolve();
+      },
+      wait(ms) {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+      random: () => 0.5,
       turns: {
         beginTurn: () => Promise.reject(new Error('not used')),
         beginRegenerate: () => Promise.reject(new Error('not used')),
@@ -147,6 +238,7 @@ function harness(
           titles.push({ conversationId, title });
           return Promise.resolve(true);
         },
+        dailyUsage: () => Promise.reject(new Error('not used')),
       },
       system: {
         finalizeTurn(ownerId, assistantId, record) {
@@ -155,6 +247,10 @@ function harness(
         },
         saveSummary(ownerId, conversationId, summary) {
           summaries.push({ ownerId, conversationId, summary });
+          return Promise.resolve();
+        },
+        recordUsage(ownerId, traceId, calls) {
+          sideCalls.push({ ownerId, traceId, calls: [...calls] });
           return Promise.resolve();
         },
       },
@@ -208,7 +304,7 @@ describe('runTurn', () => {
       conversationId: CONVERSATION_ID,
       userMessageId: 'u2',
       assistantMessageId: 'a2',
-      model: { id: 'fake:chat-model', provider: 'fake' },
+      model: { id: 'scripted:chat-model', provider: 'scripted' },
       traceId: TRACE_ID,
     });
     const end = writes.at(-1) ?? [];
@@ -224,8 +320,8 @@ describe('runTurn', () => {
         record: expect.objectContaining({
           content: 'Yes, very fast.',
           status: 'complete',
-          provider: 'fake',
-          model: 'fake:chat-model',
+          provider: 'scripted',
+          model: 'scripted:chat-model',
           inputTokens: 321,
           outputTokens: 12,
           traceId: TRACE_ID,
@@ -345,7 +441,7 @@ describe('runTurn', () => {
 
     const result = await runTurn(deps, REQUEST, began(), sink, new AbortController().signal);
 
-    expect(result).toEqual({ status: 'error', followUp: undefined });
+    expect(result.status).toBe('error');
     expect(typesOf(writes)).toEqual([['meta'], ['usage', 'error', 'done']]);
     const end = writes.at(-1) ?? [];
     expect(end[0]).toMatchObject({ inputTokens: 0, outputTokens: 0 });
@@ -405,7 +501,7 @@ describe('runTurn', () => {
 
     const result = await runTurn(deps, REQUEST, began(), sink, controller.signal);
 
-    expect(result).toEqual({ status: 'cancelled', followUp: undefined });
+    expect(result.status).toBe('cancelled');
     expect(typesOf(writes)).toEqual([['meta'], ['delta'], ['usage', 'done']]);
     expect(writes.at(-1)?.[1]).toEqual({ type: 'done', status: 'cancelled' });
     expect(finalized[0]?.record).toMatchObject({
@@ -424,13 +520,13 @@ describe('runTurn', () => {
       const { deps } = harness(
         fakeModel('chat-model', [text('Done.'), stop]),
         fakeModel('side-model', []),
-        finalize,
+        { finalize },
       );
       const { sink, writes } = recordingSink();
 
       const result = await runTurn(deps, REQUEST, began(), sink, new AbortController().signal);
 
-      expect(result).toEqual({ status: 'error', followUp: undefined });
+      expect(result.status).toBe('error');
       const end = writes.at(-1) ?? [];
       expect(end[1]).toMatchObject({
         type: 'error',
@@ -551,6 +647,563 @@ describe('runTurn', () => {
 
     expect(summaries).toEqual([]);
     expect(side.requests).toEqual([]);
+  });
+});
+
+describe('runTurn: choosing and replacing models', () => {
+  const outage = () => new ChatModelError('unavailable', 'Upstream 503', { status: 503 });
+  const backup = (name: string, ...scripts: (readonly Item[])[]): Routed => ({
+    entry: entry(name, { tier: 'balanced', qualityPrior: 0.6 }),
+    chat: fakeModel(name, ...scripts),
+  });
+  const answered = (name: string): Routed => backup(name, [text('From the backup.'), stop]);
+  const run = (deps: TurnDeps, context: TurnContext = began(), signal?: AbortSignal) => {
+    const recorded = recordingSink();
+    const done = runTurn(
+      deps,
+      REQUEST,
+      context,
+      recorded.sink,
+      signal ?? new AbortController().signal,
+    );
+    return { ...recorded, done };
+  };
+
+  it('retries a model that failed before its first word, then falls back to the next', async () => {
+    const first = fakeModel('chat-model', [outage()]);
+    const second = answered('backup');
+    const { deps, finalized, reports, waits } = harness(first, fakeModel('side-model', []), {
+      more: [second],
+    });
+    const { writes, done } = run(deps);
+    const result = await done;
+    await result.followUp;
+
+    expect(result.status).toBe('complete');
+    expect(first.requests).toHaveLength(2);
+    // Half to one and a half times 500 ms: with a random 0.5, exactly 500.
+    expect(waits).toEqual([500]);
+    expect(typesOf(writes)).toEqual([['meta'], ['fallback'], ['delta'], ['usage', 'done']]);
+    expect(writes[0]?.[0]).toMatchObject({ model: { id: 'scripted:chat-model' } });
+    expect(writes[1]?.[0]).toEqual({
+      type: 'fallback',
+      model: { id: 'scripted:backup', provider: 'scripted' },
+      from: 'scripted:chat-model',
+      reason: 'unavailable',
+    });
+    expect(finalized[0]?.record).toMatchObject({
+      content: 'From the backup.',
+      status: 'complete',
+      provider: 'scripted',
+      model: 'scripted:backup',
+      outcome: 'fallback',
+      fallbackFrom: 'scripted:chat-model',
+      // Kept on the answer, so a reload shows what the stream showed.
+      fallbackNotice: { from: 'scripted:chat-model', reason: 'unavailable' },
+      failedCalls: [
+        { provider: 'scripted', model: 'scripted:chat-model', outcome: 'error' },
+        { provider: 'scripted', model: 'scripted:chat-model', outcome: 'error' },
+      ],
+    });
+    expect(reports.flat().map((call) => [call.model, call.outcome])).toEqual([
+      ['scripted:chat-model', 'failed'],
+      ['scripted:chat-model', 'failed'],
+      ['scripted:backup', 'ok'],
+    ]);
+  });
+
+  it('moves on at once from a rate limit, and reports how long the provider asked to wait', async () => {
+    const limited = new ChatModelError('rate_limited', 'Slow down', { retryAfterMs: 7_000 });
+    const first = fakeModel('chat-model', [limited]);
+    const { deps, finalized, reports, waits } = harness(first, fakeModel('side-model', []), {
+      more: [answered('backup')],
+    });
+    const { writes, done } = run(deps);
+    await (
+      await done
+    ).followUp;
+
+    expect(first.requests).toHaveLength(1);
+    expect(waits).toEqual([]);
+    expect(writes[1]?.[0]).toMatchObject({ type: 'fallback', reason: 'rate_limited' });
+    expect(finalized[0]?.record.failedCalls).toEqual([
+      expect.objectContaining({ outcome: 'rate_limited' }),
+    ]);
+    expect(reports.flat()[0]).toMatchObject({
+      model: 'scripted:chat-model',
+      outcome: 'rate_limited',
+      retryAfterMs: 7_000,
+    });
+  });
+
+  it('moves on at once from a timeout: its time is already spent', async () => {
+    const first = fakeModel('chat-model', [new ChatModelError('timeout', 'No data in time')]);
+    const { deps, finalized } = harness(first, fakeModel('side-model', []), {
+      more: [answered('backup')],
+    });
+    const { writes, done } = run(deps);
+    await done;
+
+    expect(first.requests).toHaveLength(1);
+    expect(writes[1]?.[0]).toMatchObject({ type: 'fallback', reason: 'timeout' });
+    expect(finalized[0]?.record.failedCalls).toEqual([
+      expect.objectContaining({ outcome: 'timeout' }),
+    ]);
+  });
+
+  it('never swaps models after the first word: the user gets what was written, and an error', async () => {
+    const second = answered('backup');
+    const { deps, finalized } = harness(
+      fakeModel('chat-model', [text('Half an'), outage()]),
+      fakeModel('side-model', []),
+      { more: [second] },
+    );
+    const { writes, done } = run(deps);
+    const result = await done;
+
+    expect(result.status).toBe('error');
+    expect(typesOf(writes)).toEqual([['meta'], ['delta'], ['usage', 'error', 'done']]);
+    expect(second.chat).toMatchObject({ requests: [] });
+    expect(finalized[0]?.record).toMatchObject({
+      content: 'Half an',
+      model: 'scripted:chat-model',
+      outcome: 'error',
+      fallbackFrom: undefined,
+      fallbackNotice: undefined,
+    });
+  });
+
+  it('stops for good when the user stops during the pause before a retry', async () => {
+    const controller = new AbortController();
+    const first = fakeModel('chat-model', [outage()]);
+    const second = answered('backup');
+    const { deps, finalized } = harness(first, fakeModel('side-model', []), { more: [second] });
+    const stopping: TurnDeps = {
+      ...deps,
+      wait: () => {
+        controller.abort();
+        return Promise.reject(new ChatModelError('cancelled', 'Stopped'));
+      },
+    };
+    const { writes, done } = run(stopping, began(), controller.signal);
+    const result = await done;
+
+    expect(result.status).toBe('cancelled');
+    expect(first.requests).toHaveLength(1);
+    expect(second.chat).toMatchObject({ requests: [] });
+    expect(writes.at(-1)).toContainEqual({ type: 'done', status: 'cancelled' });
+    expect(finalized[0]?.record).toMatchObject({ status: 'cancelled', content: '' });
+  });
+
+  it('makes at most four calls for one answer, and then tells the user', async () => {
+    const models = ['b', 'c', 'd'].map((name) => backup(name, [outage()]));
+    const { deps, finalized } = harness(
+      fakeModel('chat-model', [outage()]),
+      fakeModel('side-model', []),
+      { more: models },
+    );
+    const { writes, done } = run(deps);
+    const result = await done;
+
+    expect(result.status).toBe('error');
+    const called = [deps.models.models[0], ...models.map((model) => model.entry)].map((model) =>
+      model ? (deps.models.adapter(model, 'chat') as FakeModel).requests.length : 0,
+    );
+    expect(called).toEqual([2, 2, 0, 0]);
+    expect(writes.at(-1)?.[1]).toMatchObject({
+      type: 'error',
+      error: { message: 'The AI model is unavailable right now. Try again in a moment.' },
+    });
+    expect(finalized[0]?.record.failedCalls).toHaveLength(3);
+  });
+
+  it('starts no call 45 seconds or more after the turn began', async () => {
+    const second = answered('backup');
+    const { deps } = harness(
+      fakeModel('chat-model', [new ChatModelError('timeout', 'No data in time')]),
+      fakeModel('side-model', []),
+      { more: [second] },
+    );
+    let clock = 0;
+    const slow: TurnDeps = { ...deps, now: () => (clock += 15_000) };
+    const { done } = run(slow);
+
+    expect((await done).status).toBe('error');
+    expect(second.chat).toMatchObject({ requests: [] });
+  });
+
+  it('answers with the model the user chose for the conversation, or by default', async () => {
+    for (const choice of [
+      { model_preference: 'scripted:backup' },
+      { preferences: { default_model: 'scripted:backup' } },
+    ]) {
+      const { deps } = harness(fakeModel('chat-model', [text('No.'), stop]), fakeModel('s', []), {
+        more: [answered('backup')],
+      });
+      const { writes, done } = run(deps, began(choice));
+      await done;
+      expect(writes[0]?.[0]).toMatchObject({ model: { id: 'scripted:backup' } });
+    }
+  });
+
+  it('lets a conversation set to Auto override a chosen default', async () => {
+    const { deps } = harness(fakeModel('chat-model', [text('Yes.'), stop]), fakeModel('s', []), {
+      more: [answered('backup')],
+    });
+    const { writes, done } = run(
+      deps,
+      began({ model_preference: 'auto', preferences: { default_model: 'scripted:backup' } }),
+    );
+    await done;
+    expect(writes[0]?.[0]).toMatchObject({ model: { id: 'scripted:chat-model' } });
+  });
+
+  it('says so when the chosen model cannot answer, before any word', async () => {
+    const { deps, finalized } = harness(
+      fakeModel('chat-model', [text('Yes.'), stop]),
+      fakeModel('s', []),
+    );
+    const { writes, done } = run(deps, began({ model_preference: 'groq:retired-model' }));
+    await done;
+
+    expect(typesOf(writes).slice(0, 2)).toEqual([['meta'], ['fallback']]);
+    expect(writes[1]?.[0]).toEqual({
+      type: 'fallback',
+      model: { id: 'scripted:chat-model', provider: 'scripted' },
+      from: 'groq:retired-model',
+      reason: 'unavailable',
+    });
+    // No call failed, but the user was told: the answer keeps the notice.
+    expect(finalized[0]?.record).toMatchObject({
+      outcome: 'ok',
+      fallbackFrom: undefined,
+      fallbackNotice: { from: 'groq:retired-model', reason: 'unavailable' },
+    });
+  });
+
+  it('leaves out a model whose circuit breaker is open', async () => {
+    const first = fakeModel('chat-model', [text('Never.'), stop]);
+    const health: HealthSnapshot = {
+      health: new Map([['scripted:chat-model', { breaker: 'open' as const }]]),
+      quota: new Map(),
+      capacityLeft: 1,
+    };
+    const { deps } = harness(first, fakeModel('s', []), { more: [answered('backup')], health });
+    const { writes, done } = run(deps);
+    await done;
+
+    expect(writes[0]?.[0]).toMatchObject({ model: { id: 'scripted:backup' } });
+    expect(first.requests).toEqual([]);
+  });
+
+  it('ends with a plain error, and records no model, when no model can answer', async () => {
+    const health: HealthSnapshot = {
+      health: new Map([['scripted:chat-model', { breaker: 'open' as const }]]),
+      quota: new Map(),
+      capacityLeft: 1,
+    };
+    const { deps, finalized } = harness(fakeModel('chat-model', []), fakeModel('s', []), {
+      health,
+    });
+    const { writes, done } = run(deps);
+    expect((await done).status).toBe('error');
+
+    expect(writes[0]?.[0]).toMatchObject({ type: 'meta' });
+    expect(writes[0]?.[0]).not.toHaveProperty('model');
+    expect(writes.at(-1)?.[1]).toMatchObject({
+      type: 'error',
+      error: {
+        code: 'provider_unavailable',
+        message: 'The AI models are unavailable right now. Try again in a moment.',
+      },
+    });
+    expect(finalized[0]?.record).toMatchObject({ provider: undefined, model: undefined });
+  });
+
+  it('offers a training-tier model only with consent, from where it is allowed', async () => {
+    const trains = {
+      entry: entry('trains', { provider: 'gemini', id: 'gemini:trains', qualityPrior: 1 }),
+      chat: fakeModel('trains', [text('Trained.'), stop]),
+    };
+    const firstModelFor = async (country: string, consent: boolean) => {
+      const { deps } = harness(fakeModel('chat-model', [text('Hi.'), stop]), fakeModel('s', []), {
+        more: [trains],
+      });
+      const withGemini: TurnDeps = {
+        ...deps,
+        models: { ...deps.models, available: new Set(['scripted', 'gemini']) },
+      };
+      const recorded = recordingSink();
+      await runTurn(
+        withGemini,
+        { ...REQUEST, country },
+        began({ preferences: { allow_training_providers: consent } }),
+        recorded.sink,
+        new AbortController().signal,
+      );
+      return (recorded.writes[0]?.[0] as { model?: { id: string } }).model?.id;
+    };
+
+    expect(await firstModelFor('IN', false)).toBe('scripted:chat-model');
+    expect(await firstModelFor('DE', true)).toBe('scripted:chat-model');
+    // With consent, from India, it may serve; it still ranks a little lower than its score.
+    const route = await firstModelFor('IN', true);
+    expect(['gemini:trains', 'scripted:chat-model']).toContain(route);
+  });
+
+  it('names the conversation with the next side model when the first one fails', async () => {
+    const fast = {
+      entry: entry('fast', { tier: 'fast' }),
+      chat: fakeModel('fast', [text('No.'), stop]),
+      side: fakeModel('fast-side', [outage()]),
+    };
+    const side = fakeModel('side-model', [text('A good title'), stop]);
+    const { deps, titles, reports } = harness(fakeModel('chat-model', [text('Hi.'), stop]), side, {
+      more: [fast],
+    });
+    const { done } = run(deps, began({ title: '' }));
+    await (
+      await done
+    ).followUp;
+
+    expect(fast.side.requests).toHaveLength(1);
+    expect(titles).toEqual([{ conversationId: CONVERSATION_ID, title: 'A good title' }]);
+    expect(reports.flat()).toContainEqual(
+      expect.objectContaining({ model: 'scripted:fast', outcome: 'failed' }),
+    );
+  });
+
+  it('reports nothing of a model that refused the request as invalid', async () => {
+    const invalid = new ChatModelError('invalid_request', 'Bad field', { status: 400 });
+    const { deps, reports } = harness(fakeModel('chat-model', [invalid]), fakeModel('s', []), {
+      more: [answered('backup')],
+    });
+    const { done } = run(deps);
+    await (
+      await done
+    ).followUp;
+
+    expect(reports.flat().map((call) => call.model)).toEqual(['scripted:backup']);
+  });
+});
+
+describe('runTurn: free quota', () => {
+  const outage = () => new ChatModelError('unavailable', 'Upstream 503', { status: 503 });
+  const run = async (deps: TurnDeps, context: TurnContext = began()) => {
+    const recorded = recordingSink();
+    const result = await runTurn(
+      deps,
+      REQUEST,
+      context,
+      recorded.sink,
+      new AbortController().signal,
+    );
+    await result.followUp;
+    return recorded.writes.flat();
+  };
+
+  it('reserves each call as it starts, and settles it with what the provider reported', async () => {
+    const chat = fakeModel('chat-model', [text('Fast.'), usage(120, 7), stop]);
+    const { deps, reservations, settlements } = harness(chat, fakeModel('s', []));
+    await run(deps);
+
+    const [reserved] = reservations;
+    expect(reservations).toHaveLength(1);
+    expect(reserved).toMatchObject({
+      id: `${TRACE_ID}:0`,
+      model: 'scripted:chat-model',
+      outputTokens: 2_048,
+    });
+    // The prompt as estimated, and the answer's whole reserve.
+    expect(reserved?.inputTokens).toBeGreaterThan(0);
+    expect(settlements.flat()).toEqual([
+      {
+        ...reserved,
+        inputTokens: 120,
+        outputTokens: 7,
+        reserved: { inputTokens: reserved?.inputTokens, outputTokens: 2_048 },
+      },
+    ]);
+  });
+
+  it('settles a call that wrote nothing at nothing, and a lost reservation as such', async () => {
+    const { deps, reservations, settlements } = harness(
+      fakeModel('chat-model', [outage()]),
+      fakeModel('s', []),
+      {
+        more: [
+          {
+            entry: entry('backup', { tier: 'balanced', qualityPrior: 0.6 }),
+            chat: fakeModel('backup', [text('From the backup.'), stop]),
+          },
+        ],
+        reserved: false,
+      },
+    );
+    await run(deps);
+
+    // The outage, its retry, then the backup, which reported no usage: its text is estimated.
+    expect(reservations.map((reservation) => reservation.id)).toEqual(
+      [0, 1, 2].map((n) => `${TRACE_ID}:${String(n)}`),
+    );
+    const [first, retry, backup] = reservations;
+    expect(settlements.flat()).toEqual([
+      { ...first, inputTokens: 0, outputTokens: 0 },
+      { ...retry, inputTokens: 0, outputTokens: 0 },
+      { ...backup, outputTokens: estimateTokens('From the backup.') },
+    ]);
+  });
+
+  it('records what the title cost, apart from the answer', async () => {
+    const chat = fakeModel('chat-model', [text('Yes.'), stop]);
+    const side = fakeModel('side-model', [text('Rust speed'), usage(80, 4), stop]);
+    const { deps, sideCalls, reservations } = harness(chat, side);
+    await run(deps, began({ title: '' }));
+
+    expect(sideCalls).toEqual([
+      {
+        ownerId: USER_ID,
+        traceId: TRACE_ID,
+        calls: [
+          {
+            purpose: 'title',
+            provider: 'scripted',
+            model: 'scripted:chat-model',
+            inputTokens: 80,
+            outputTokens: 4,
+            latencyMs: expect.any(Number) as unknown,
+            outcome: 'ok',
+          },
+        ],
+      },
+    ]);
+    // The title's call reserved what it might use too, with its own small answer reserve.
+    expect(reservations).toHaveLength(2);
+    expect(
+      reservations.map((reservation) => reservation.outputTokens).sort((a, b) => a - b),
+    ).toEqual([256, 2_048]);
+  });
+
+  it('records a failed title call as an error that used nothing', async () => {
+    const { deps, sideCalls, titles } = harness(
+      fakeModel('chat-model', [text('Yes.'), stop]),
+      fakeModel('side-model', [outage()]),
+    );
+    await run(deps, began({ title: '' }));
+
+    expect(titles).toEqual([]);
+    expect(sideCalls[0]?.calls).toEqual([
+      expect.objectContaining({
+        purpose: 'title',
+        inputTokens: 0,
+        outputTokens: 0,
+        outcome: 'error',
+      }),
+    ]);
+  });
+
+  it('says when to try again once every model has used its free quota', async () => {
+    const used = (quota: HealthSnapshot['quota']): HealthSnapshot => ({
+      health: new Map(),
+      quota,
+      capacityLeft: 0,
+    });
+    const errorOf = async (health: HealthSnapshot) => {
+      const { deps } = harness(fakeModel('chat-model', [text('Never.')]), fakeModel('s', []), {
+        health,
+      });
+      return (await run(deps)).find((event) => event.type === 'error');
+    };
+
+    // For the day: the harness's clock starts at one second.
+    const day = used(
+      new Map([['scripted:chat-model', { headroom: 0, exhaustedUntil: 3 * QUOTA.hourMs }]]),
+    );
+    expect(await errorOf(day)).toMatchObject({
+      error: {
+        code: 'provider_unavailable',
+        message:
+          'The free AI models have reached their limits for now. Try again in about 3 hours.',
+      },
+    });
+    // For this minute only.
+    const minute = used(
+      new Map([['scripted:chat-model', { headroom: 0.9, tokensLeftThisMinute: 10 }]]),
+    );
+    expect(await errorOf(minute)).toMatchObject({
+      error: {
+        message: 'The free AI models have reached their limits for now. Try again in a minute.',
+      },
+    });
+  });
+
+  it('moves to the provider with quota left, then says when to try again once none has', async () => {
+    await resetModelHealth();
+    const store = coordinatorHealth(env);
+    const find = (id: string): ModelInfo => {
+      const found = MODELS.find((candidate) => candidate.id === id);
+      if (!found) throw new Error(`No model ${id}`);
+      return found;
+    };
+    const groq = find('groq:openai/gpt-oss-120b');
+    const workersAi = find('workers-ai:@cf/openai/gpt-oss-120b');
+    const groqChat = fakeModel('groq', [text('From Groq.'), stop]);
+    const workersChat = fakeModel('workers-ai', [text('From Workers AI.'), usage(900, 5), stop]);
+    const catalog: ModelCatalog = {
+      models: [groq, workersAi],
+      available: new Set<ProviderId>(['groq', 'workers-ai']),
+      adapter: (model) => (model.provider === 'groq' ? groqChat : workersChat),
+    };
+    const turn = async () => {
+      const snapshot = await store.snapshot(TRACE_ID, catalog.available);
+      const deps: TurnDeps = {
+        ...harness(groqChat, groqChat).deps,
+        models: catalog,
+        health: snapshot,
+        reserveCall: (reservation) => store.reserve(reservation, TRACE_ID),
+        reportCalls: (report) => store.report(report, TRACE_ID),
+        now: () => Date.now(),
+      };
+      return { snapshot, events: await run(deps) };
+    };
+    const reserve = (model: ModelInfo, inputTokens: number, at = Date.now()) =>
+      store.reserve(
+        { id: `${model.id}:${String(at)}`, model: model.id, at, inputTokens, outputTokens: 0 },
+        TRACE_ID,
+      );
+
+    // Groq's larger model has used all of its tokens for the day: Workers AI answers.
+    await reserve(groq, 200_000, Date.now() - 2 * QUOTA.hourMs);
+    const first = await turn();
+    expect(first.snapshot.quota.get(groq.id)?.headroom).toBe(0);
+    expect(first.events[0]).toMatchObject({ type: 'meta', model: { id: workersAi.id } });
+    expect(first.events.at(-1)).toEqual({ type: 'done', status: 'complete' });
+    expect(groqChat.requests).toEqual([]);
+
+    // Then Workers AI's neurons for the day are gone too: nothing can answer until one frees.
+    await reserve(workersAi, 300_000);
+    const second = await turn();
+    expect(second.snapshot.capacityLeft).toBeLessThan(0.5);
+    expect(second.events.find((event) => event.type === 'error')).toMatchObject({
+      error: {
+        code: 'provider_unavailable',
+        message: expect.stringMatching(
+          /^The free AI models have reached their limits for now\. Try again in about \d+ (minutes|hours?)\.$/,
+        ) as unknown,
+      },
+    });
+    expect(groqChat.requests).toEqual([]);
+    expect(workersChat.requests).toHaveLength(1);
+  });
+});
+
+describe('tryAgainIn', () => {
+  it('rounds the wait the way people say it', () => {
+    expect(tryAgainIn(Number.POSITIVE_INFINITY)).toBe('Try again later.');
+    expect(tryAgainIn(30_000)).toBe('Try again in a minute.');
+    expect(tryAgainIn(20 * 60_000)).toBe('Try again in about 20 minutes.');
+    expect(tryAgainIn(61 * 60_000)).toBe('Try again in about 1 hour.');
+    expect(tryAgainIn(3 * QUOTA.hourMs + 60_000)).toBe('Try again in about 3 hours.');
   });
 });
 

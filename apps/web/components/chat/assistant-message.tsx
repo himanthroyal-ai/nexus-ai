@@ -1,11 +1,11 @@
 'use client';
 
 import type { FeedbackRequest } from '@nexus/shared';
-import { CircleAlertIcon, RefreshCwIcon } from 'lucide-react';
+import { CircleAlertIcon, RefreshCwIcon, ShuffleIcon } from 'lucide-react';
 import { BrandMark } from '@/components/shell/brand';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { formatDuration, modelLabel, savedErrorText } from '@/lib/chat/labels';
+import { fallbackText, formatDuration, modelLabel, savedErrorText } from '@/lib/chat/labels';
 import type { ChatMessage } from '@/lib/chat/state';
 import { BranchNav } from './branch-nav';
 import { CopyButton } from './copy-button';
@@ -43,6 +43,13 @@ export function AssistantMessage({
       <BrandMark className="mt-0.5 size-6" />
       <div className="min-w-0 flex-1">
         <h2 className="sr-only">NEXUS said:</h2>
+        {/* Not for an answer that never came: its outcome says what happened. */}
+        {message.fallback && (streaming || !empty) ? (
+          <p className="mb-2 flex items-start gap-1.5 text-xs text-subtle-foreground">
+            <ShuffleIcon aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+            <span>{fallbackText(message.fallback, message.model, streaming)}</span>
+          </p>
+        ) : null}
         {streaming && empty ? <Thinking /> : null}
         {empty ? null : <Markdown text={message.content} streaming={streaming} />}
 

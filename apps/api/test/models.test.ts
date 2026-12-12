@@ -1,0 +1,253 @@
+import { MODELS, QUOTA, type ModelHealth, type ModelQuota, type ProviderId } from '@nexus/core';
+import { DailyUsageSchema, ErrorEnvelopeSchema, ModelListSchema } from '@nexus/shared';
+import { env } from 'cloudflare:workers';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app';
+import { coordinatorHealth } from '../src/routing/health';
+import { modelOptions } from '../src/routing/picker';
+import { UNKNOWN_MODEL } from '../src/routes/responses';
+import {
+  createTestKeys,
+  interceptFetch,
+  json,
+  PROJECT_URL,
+  signToken,
+  unexpected,
+  USER_ID,
+  type TestKeys,
+} from './helpers/auth';
+import { resetModelHealth } from './helpers/health';
+
+let keys: TestKeys;
+let token: string;
+beforeAll(async () => {
+  keys = await createTestKeys();
+  token = await signToken(keys);
+});
+
+// Every test starts with no usage recorded: one test's reservations must not shape the next.
+beforeEach(async () => {
+  await resetModelHealth();
+});
+
+const GROQ = 'groq:openai/gpt-oss-120b';
+const GROQ_SMALL = 'groq:openai/gpt-oss-20b';
+const TRACE_ID = '0123456789abcdef0123456789abcdef';
+const NOW = Date.UTC(2026, 11, 12, 10, 0, 0);
+
+function call(path: string, init: { method?: string; body?: unknown } = {}) {
+  return createApp({ auth: { keySet: () => keys.keySet } }).request(
+    `https://nexus.example/api/v1${path}`,
+    {
+      method: init.method,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    },
+    env,
+  );
+}
+
+/** Uses up a model's free tokens for the day, as calls an hour ago would have. */
+function useUpDay(model: string) {
+  const at = Date.now() - QUOTA.hourMs;
+  return coordinatorHealth(env).reserve(
+    { id: `${model}:${String(at)}`, model, at, inputTokens: 200_000, outputTokens: 0 },
+    TRACE_ID,
+  );
+}
+
+describe('modelOptions', () => {
+  const groqOnly = { models: MODELS, available: new Set<ProviderId>(['groq']) };
+  const none = { health: new Map<string, ModelHealth>(), quota: new Map<string, ModelQuota>() };
+  const context = { trainingConsent: false, country: 'IN', now: NOW };
+
+  it('lists the models set up here, in the registry’s order, with what the picker shows', () => {
+    const options = modelOptions(groqOnly, none, context);
+    expect(options.map((option) => option.id)).toEqual([GROQ, GROQ_SMALL]);
+    expect(options[0]).toEqual({
+      id: GROQ,
+      name: 'gpt-oss-120b',
+      provider: 'groq',
+      providerName: 'Groq',
+      contextWindow: 131_072,
+      vision: false,
+      mayTrain: false,
+      status: 'ready',
+      availableAt: null,
+      // Groq's 200K tokens a day hold 80 typical answers.
+      answersLeft: 80,
+      blocked: null,
+    });
+  });
+
+  it('shows an open breaker, a used-up limit, and the share of the day left', () => {
+    const options = modelOptions(
+      groqOnly,
+      {
+        health: new Map<string, ModelHealth>([[GROQ, { breaker: 'open' }]]),
+        quota: new Map<string, ModelQuota>([
+          [GROQ_SMALL, { headroom: 0.25, exhaustedUntil: NOW + 60_000 }],
+        ]),
+      },
+      context,
+    );
+    expect(options[0]).toMatchObject({ status: 'unavailable', availableAt: null });
+    expect(options[1]).toMatchObject({
+      status: 'limited',
+      availableAt: new Date(NOW + 60_000).toISOString(),
+      answersLeft: 20,
+    });
+  });
+
+  it('counts a limit that has freed again as ready, and a test call as usual', () => {
+    const options = modelOptions(
+      groqOnly,
+      {
+        health: new Map<string, ModelHealth>([[GROQ, { breaker: 'half_open' }]]),
+        quota: new Map<string, ModelQuota>([
+          [GROQ_SMALL, { headroom: 1, exhaustedUntil: NOW - 1 }],
+        ]),
+      },
+      context,
+    );
+    expect(options.map((option) => option.status)).toEqual(['ready', 'ready']);
+  });
+
+  it('blocks a provider that may train without opt-in, or where it isn’t offered', () => {
+    const choices = { models: MODELS, available: new Set<ProviderId>(['gemini']) };
+    const blocked = (trainingConsent: boolean, country: string | undefined) =>
+      modelOptions(choices, none, { trainingConsent, country, now: NOW }).map((o) => o.blocked);
+
+    const gemini = modelOptions(choices, none, context);
+    expect(gemini.length).toBeGreaterThan(0);
+    for (const option of gemini) {
+      expect(option).toMatchObject({ mayTrain: true, vision: true, answersLeft: null });
+    }
+    expect(blocked(false, 'IN')).toEqual(gemini.map(() => 'no_consent'));
+    expect(blocked(true, 'DE')).toEqual(gemini.map(() => 'region'));
+    // An unknown country counts as one where it isn't offered.
+    expect(blocked(true, undefined)).toEqual(gemini.map(() => 'region'));
+    expect(blocked(true, 'IN')).toEqual(gemini.map(() => null));
+  });
+});
+
+describe('GET /api/v1/models', () => {
+  it('lists each model with its health and quota, and the caller’s opt-in', async () => {
+    const requests = interceptFetch((request) =>
+      request.url.pathname === '/rest/v1/user_preferences'
+        ? json({ allow_training_providers: false })
+        : unexpected(request),
+    );
+    await useUpDay(GROQ);
+
+    const response = await call('/models');
+
+    expect(response.status).toBe(200);
+    const { models } = ModelListSchema.parse(await response.json());
+    // Tests set up Groq only.
+    expect(models.map((model) => model.id)).toEqual([GROQ, GROQ_SMALL]);
+    expect(models[0]).toMatchObject({ status: 'limited', answersLeft: 0 });
+    expect(Date.parse(models[0]?.availableAt ?? '')).toBeGreaterThan(Date.now());
+    expect(models[1]).toMatchObject({ status: 'ready', answersLeft: 80, blocked: null });
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.url.origin).toBe(PROJECT_URL);
+    expect(requests[0]?.url.searchParams.get('select')).toBe('allow_training_providers');
+    expect(requests[0]?.url.searchParams.get('user_id')).toBe(`eq.${USER_ID}`);
+    expect(requests[0]?.headers.get('authorization')).toBe(`Bearer ${token}`);
+  });
+});
+
+describe('GET /api/v1/me/usage', () => {
+  function fakeCount(count: { messages: number; cap: number; full_cap: number }) {
+    return interceptFetch((request) =>
+      request.url.pathname === '/rest/v1/rpc/daily_usage' ? json(count) : unexpected(request),
+    );
+  }
+
+  it('returns today’s messages against the cap, and when the count starts again', async () => {
+    const requests = fakeCount({ messages: 12, cap: 40, full_cap: 40 });
+    const before = Date.now();
+
+    const response = await call('/me/usage');
+
+    expect(response.status).toBe(200);
+    const usage = DailyUsageSchema.parse(await response.json());
+    expect(usage).toMatchObject({ messages: 12, cap: 40, fullCap: 40 });
+    // The next midnight UTC.
+    const resets = Date.parse(usage.resetsAt);
+    expect(resets % QUOTA.dayMs).toBe(0);
+    expect(resets).toBeGreaterThan(before);
+    expect(resets).toBeLessThanOrEqual(Date.now() + QUOTA.dayMs);
+    // Counted as the user, under Row Level Security, with the whole allowance left.
+    expect(JSON.parse(requests[0]?.body ?? 'null')).toEqual({ p_capacity_left: 1 });
+    expect(requests[0]?.headers.get('authorization')).toBe(`Bearer ${token}`);
+  });
+
+  it('asks for the cap with the share of today’s free capacity left', async () => {
+    const requests = fakeCount({ messages: 12, cap: 10, full_cap: 40 });
+    await useUpDay(GROQ);
+    await useUpDay(GROQ_SMALL);
+
+    const usage = DailyUsageSchema.parse(await (await call('/me/usage')).json());
+
+    expect(usage).toMatchObject({ messages: 12, cap: 10, fullCap: 40 });
+    expect(JSON.parse(requests[0]?.body ?? 'null')).toEqual({ p_capacity_left: 0 });
+  });
+});
+
+describe('choosing a model', () => {
+  const CONVERSATION = '00000000-0000-4000-8000-000000000001';
+  const conversationRow = (modelPreference: string | null) => ({
+    id: CONVERSATION,
+    title: 'Chat',
+    pinned: false,
+    archived_at: null,
+    project_id: null,
+    model_preference: modelPreference,
+    created_at: '2026-12-01T00:00:00+00:00',
+    updated_at: '2026-12-11T10:00:00+00:00',
+  });
+
+  it('refuses a model the server doesn’t know, before reaching the database', async () => {
+    const requests = interceptFetch(unexpected);
+    const refused = [
+      await call(`/conversations/${CONVERSATION}`, {
+        method: 'PATCH',
+        body: { modelPreference: 'openai:gpt-5' },
+      }),
+      await call('/conversations', { method: 'POST', body: { modelPreference: 'gpt-oss-120b' } }),
+      await call('/me/preferences', { method: 'PATCH', body: { defaultModel: 'nope' } }),
+    ];
+    for (const response of refused) {
+      expect(response.status).toBe(400);
+      expect(ErrorEnvelopeSchema.parse(await response.json()).error).toMatchObject({
+        code: 'bad_request',
+        message: UNKNOWN_MODEL,
+      });
+    }
+    expect(requests).toHaveLength(0);
+  });
+
+  it('saves Auto, a known model, or no choice (the user’s default)', async () => {
+    const requests = interceptFetch((request) => {
+      if (request.url.pathname === '/rest/v1/conversations') {
+        const body = JSON.parse(request.body) as { model_preference?: string | null };
+        return json(conversationRow(body.model_preference ?? null));
+      }
+      return unexpected(request);
+    });
+    for (const choice of ['auto', GROQ_SMALL, null]) {
+      const response = await call(`/conversations/${CONVERSATION}`, {
+        method: 'PATCH',
+        body: { modelPreference: choice },
+      });
+      expect(response.status).toBe(200);
+    }
+    expect(requests.map((request) => JSON.parse(request.body) as unknown)).toEqual([
+      { model_preference: 'auto' },
+      { model_preference: GROQ_SMALL },
+      { model_preference: null },
+    ]);
+  });
+});

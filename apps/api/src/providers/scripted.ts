@@ -1,12 +1,20 @@
-import { ChatModelError, type ChatChunk, type ChatModel, type ChatRequest } from '@nexus/core';
+import {
+  ChatModelError,
+  type ChatChunk,
+  type ChatModel,
+  type ChatRequest,
+  type ModelInfo,
+} from '@nexus/core';
 
 /**
- * An offline stand-in model for tests and for development without a key: no network, and the
- * same answer every time. chatModels() refuses it in production.
+ * Offline stand-in models for tests and for development without a key: no network, and the
+ * same answer every time. modelCatalog() refuses them in production.
  *
- * Markers in the last user message change what it does:
+ * Markers in the last user message change what they do:
  * - `[[slow]]` streams slowly, to test Stop.
  * - `[[fail]]` fails before the first word, as a provider outage would.
+ * - `[[fallback]]` fails like `[[fail]]` on the first choice (scripted-chat) only, so the turn
+ *   falls back to scripted-fast.
  * - `[[cut]]` writes a few words, then fails: an interrupted answer.
  * - `[[busy]]` answers with the provider's rate limit.
  * - `[[long]]` writes a long answer.
@@ -15,14 +23,54 @@ import { ChatModelError, type ChatChunk, type ChatModel, type ChatRequest } from
 export interface ScriptedModelOptions {
   /** `side` answers with the first words of the last message, as a title or summary. */
   readonly role?: 'chat' | 'side';
+  /** Its name in SCRIPTED_MODELS. */
+  readonly model?: string;
+  readonly contextTokens?: number;
+  readonly outputTokens?: number;
   /** The pause before each piece of the answer, in milliseconds. */
   readonly delayMs?: number;
 }
 
+/** The first choice for answers; `[[fallback]]` makes it fail. */
+const FIRST_CHOICE = 'scripted-chat';
+
+/**
+ * The offline models, for the router in tests and in development without a key: an answer
+ * model that ranks first for answers, and a fast one that ranks first for side tasks.
+ */
+export const SCRIPTED_MODELS: readonly ModelInfo[] = [
+  {
+    id: `scripted:${FIRST_CHOICE}`,
+    provider: 'scripted',
+    model: FIRST_CHOICE,
+    family: FIRST_CHOICE,
+    name: 'Scripted chat',
+    tier: 'reasoning',
+    contextWindow: 8_000,
+    answerTokens: 2_048,
+    capabilities: ['tools', 'json', 'reasoning'],
+    limits: { kind: 'local' },
+    qualityPrior: 0.8,
+  },
+  {
+    id: 'scripted:scripted-fast',
+    provider: 'scripted',
+    model: 'scripted-fast',
+    family: 'scripted-fast',
+    name: 'Scripted fast',
+    tier: 'fast',
+    contextWindow: 8_000,
+    answerTokens: 2_048,
+    capabilities: ['tools', 'json', 'reasoning'],
+    limits: { kind: 'local' },
+    qualityPrior: 0.6,
+  },
+];
+
 const SLOW_DELAY_MS = 400;
 /** Up to three words with the whitespace after them: pieces that join back into the answer. */
 const PIECE = /(?:\S+\s*){1,3}/g;
-const MARKER = /\[\[(slow|fail|cut|busy|long|markdown)\]\]/g;
+const MARKER = /\[\[(slow|fail|fallback|cut|busy|long|markdown)\]\]/g;
 
 const MARKDOWN_ANSWER = [
   '## A scripted answer',
@@ -46,14 +94,15 @@ const MARKDOWN_ANSWER = [
 
 export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
   const role = options.role ?? 'chat';
+  const model = options.model ?? FIRST_CHOICE;
   const delayMs = options.delayMs ?? 15;
 
   return {
     info: {
       provider: 'scripted',
-      model: role === 'chat' ? 'scripted-chat' : 'scripted-side',
-      contextTokens: 8_000,
-      outputTokens: role === 'chat' ? 2_048 : 1_024,
+      model,
+      contextTokens: options.contextTokens ?? 8_000,
+      outputTokens: options.outputTokens ?? (role === 'chat' ? 2_048 : 1_024),
     },
 
     async *stream(request: ChatRequest, signal: AbortSignal): AsyncGenerator<ChatChunk> {
@@ -62,7 +111,9 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
       const text = last.replace(MARKER, '').trim();
 
       await pause(delayMs, signal);
-      if (markers.has('fail')) throw new ChatModelError('unavailable', 'Scripted outage');
+      if (markers.has('fail') || (markers.has('fallback') && model === FIRST_CHOICE)) {
+        throw new ChatModelError('unavailable', 'Scripted outage');
+      }
       if (markers.has('busy')) {
         throw new ChatModelError('rate_limited', 'Scripted rate limit', {
           status: 429,

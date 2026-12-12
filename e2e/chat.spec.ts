@@ -30,6 +30,13 @@ const answerTo = (page: Page, text: string) => page.getByText(`You said: “${te
 /** The scripted model's answer, whatever it was asked: "You said: “…”. …". */
 const anyAnswer = (page: Page) => page.getByText(/^You said: “/);
 
+/** `[[fallback]]` fails the first offline model, so the other one answers. */
+const FALLBACK_NOTICE =
+  'The offline model scripted-chat was unavailable, so the offline model scripted-fast answered.';
+
+const modelButton = (page: Page) => page.getByRole('button', { name: /^Model: / });
+const modelChoice = (page: Page, name: RegExp) => page.getByRole('menuitemradio', { name });
+
 test.describe('chat', () => {
   test('answers a new chat, names it and keeps it', async ({ memberPage: page }) => {
     await page.goto('/chat');
@@ -130,6 +137,76 @@ test.describe('chat', () => {
     await expect(answerTo(page, 'Second version')).toHaveCount(0);
   });
 
+  test('answers with the next model when the first fails before its first word', async ({
+    memberPage: page,
+  }) => {
+    await page.goto('/chat');
+    await ask(page, '[[fallback]] Are you there?');
+
+    await expect(answerTo(page, 'Are you there?')).toBeVisible();
+    await answersDone(page);
+    await expect(page.getByText(/unavailable right now/)).toHaveCount(0);
+    await expect(page.getByText(FALLBACK_NOTICE)).toBeVisible();
+
+    // The notice is saved with the answer.
+    await page.reload();
+    await expect(answerTo(page, 'Are you there?')).toBeVisible();
+    await expect(page.getByText(FALLBACK_NOTICE)).toBeVisible();
+  });
+
+  test('says another model is answering while it writes', async ({ memberPage: page }) => {
+    await page.goto('/chat');
+    await ask(page, '[[fallback]] [[slow]] Still there?');
+
+    await expect(
+      page.getByText(/so the offline model scripted-fast is answering\.$/),
+    ).toBeVisible();
+    await answersDone(page);
+    await expect(page.getByText(FALLBACK_NOTICE)).toBeVisible();
+  });
+
+  test('answers with the model chosen for the chat, and keeps the choice', async ({
+    memberPage: page,
+  }) => {
+    await page.goto('/chat');
+    await expect(modelButton(page)).toHaveAccessibleName('Model: Auto');
+    await modelButton(page).click();
+    await modelChoice(page, /^Scripted fast/).click();
+    await expect(modelButton(page)).toHaveAccessibleName(
+      'Model: Scripted fast · Offline test model',
+    );
+
+    // [[fallback]] fails only the first offline model: chosen, the other one answers at once.
+    await ask(page, '[[fallback]] Which model?');
+    await expect(answerTo(page, 'Which model?')).toBeVisible();
+    await answersDone(page);
+    await expect(page.getByText(/so the offline model/)).toHaveCount(0);
+
+    await page.reload();
+    await expect(answerTo(page, 'Which model?')).toBeVisible();
+    await modelButton(page).click();
+    await expect(modelChoice(page, /^Scripted fast/)).toHaveAttribute('aria-checked', 'true');
+
+    // Back to Auto: the next answer, asked at once, already follows the router again.
+    await modelChoice(page, /^Auto/).click();
+    await expect(modelButton(page)).toHaveAccessibleName('Model: Auto');
+    await ask(page, '[[fallback]] And now?');
+    await expect(answerTo(page, 'And now?')).toBeVisible();
+    await answersDone(page, 2);
+    await expect(page.getByText(FALLBACK_NOTICE)).toBeVisible();
+  });
+
+  test('counts each answer in the sidebar', async ({ memberPage: page }, testInfo) => {
+    test.skip(testInfo.project.name === 'mobile', 'On a phone the sidebar is a drawer.');
+    await page.goto('/chat');
+    const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
+    await expect(sidebar.getByText('0 / 40', { exact: true })).toBeVisible();
+
+    await ask(page, 'Count this');
+    await answersDone(page);
+    await expect(sidebar.getByText('1 / 40', { exact: true })).toBeVisible();
+  });
+
   test('explains a failed answer and offers a retry', async ({ memberPage: page }) => {
     await page.goto('/chat');
     await ask(page, '[[busy]] Are you there?');
@@ -192,5 +269,33 @@ test.describe('chat', () => {
     await ask(page, '[[markdown]] Show me some formatting');
     await answersDone(page);
     expect(await serious()).toEqual([]);
+
+    // The model menu: a glass layer over the chat. Its opening fade would lower contrast.
+    await modelButton(page).click();
+    await expect(modelChoice(page, /^Scripted chat/)).toBeVisible();
+    await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
+    expect(await serious()).toEqual([]);
+  });
+
+  test('the model menu has no serious accessibility violations in the light theme', async ({
+    memberPage: page,
+  }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('nexus-theme', 'light');
+    });
+    await page.goto('/chat');
+    await expect(page.locator('html')).toHaveClass(/\blight\b/);
+    await modelButton(page).click();
+    await expect(modelChoice(page, /^Scripted chat/)).toBeVisible();
+    await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
+
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(
+      results.violations
+        .filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')
+        .map((violation) => violation.id),
+    ).toEqual([]);
   });
 });

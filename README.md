@@ -5,7 +5,7 @@ built to run entirely on free tiers. The UI is a static Next.js export served by
 Cloudflare Worker, which also serves the API under `/api/*`. Accounts, sign-in and data live
 in Supabase (Postgres with Row Level Security).
 
-**Status:** Phase 3 (chat engine) is complete; Phase 4 (model providers) is next. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)
+**Status:** Phase 4 (model providers) is in progress; Phases 1–3 are complete. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)
 for progress and [docs/](docs/) for the architecture, stack, free-tier limits, database
 design, security model, UI design and roadmap.
 
@@ -16,7 +16,8 @@ design, security model, UI design and roadmap.
 - Git
 - Docker (Docker Desktop on Windows and macOS), for the local Supabase stack
 
-Later phases can also use Ollama (optional).
+Optional: Ollama, for answers from a model on this computer (see
+[More AI providers](#more-ai-providers-optional)).
 
 ## Setup
 
@@ -33,11 +34,11 @@ pnpm exec playwright install chromium   # only needed for the end-to-end tests
 - `pnpm dev:env` writes `apps/api/.dev.vars` (the Worker's settings) and
   `apps/web/.env.local` (the UI's public settings). Both are git-ignored and use Cloudflare's
   Turnstile test keys, which always pass. Run it again whenever the stack is recreated.
-- `pnpm dev:env` also picks the chat model. If your user account has a `GROQ_API_KEY`
+- `pnpm dev:env` also sets up the AI providers. If your user account has a `GROQ_API_KEY`
   environment variable, it copies that key into `.dev.vars`, and answers come from Groq (see
-  [Real answers locally](#real-answers-locally-groq)). Otherwise it sets
-  `CHAT_MODEL=scripted`: an offline test model that answers predictably and calls no AI
-  provider.
+  [Real answers locally](#real-answers-locally-groq)); `GEMINI_API_KEY` and `OLLAMA_BASE_URL`
+  are copied the same way. With none of them it sets `CHAT_MODEL=scripted`: an offline test
+  model that answers predictably and calls no AI provider.
 - `pnpm db:stop` stops the stack and keeps the data; `pnpm db:reset` rebuilds the local
   database from `supabase/migrations` and `supabase/seed.sql`.
 
@@ -64,8 +65,9 @@ pnpm --filter @nexus/api preview        # http://localhost:8787 serves the UI an
 
 The preview always answers with the offline test model, whatever `.dev.vars` holds. The
 end-to-end tests run against it, so they never call an AI provider. In a message to that
-model, `[[slow]]`, `[[fail]]`, `[[cut]]`, `[[busy]]`, `[[long]]` and `[[markdown]]` change how
-it answers (`apps/api/src/providers/scripted.ts`).
+model, `[[slow]]`, `[[fail]]`, `[[fallback]]`, `[[cut]]`, `[[busy]]`, `[[long]]` and
+`[[markdown]]` change how it answers (`apps/api/src/providers/scripted.ts`). There are two
+offline models, so `[[fallback]]`, which fails only the first, shows another model taking over.
 
 ### Real answers locally (Groq)
 
@@ -79,13 +81,35 @@ of billing.
 3. Close and reopen your terminal (or the editor it runs in), then run `pnpm dev:env` and
    restart `pnpm dev`.
 
-`pnpm e2e:live` then checks the whole chain against Groq. It runs the production build on
-port 8788 and sends three small requests: a streamed answer, its title, and a follow-up that
-needs the history. It checks what was streamed, saved and shown. It is run by hand, never in
-CI.
+`pnpm e2e:live` then checks the whole chain against the real providers. It runs the
+production build on port 8788 and sends about five small requests: with Groq, a streamed
+answer, its title, and a follow-up that needs the history; then, through the model picker, an
+answer from a model other than Auto's first choice (Workers AI when it is on). It checks what
+was streamed, saved and shown. It is run by hand, never in CI.
 
 The key stays in the Worker: the browser never sees it. If it is ever exposed, delete it in
 the Groq console and create a new one.
+
+### More AI providers (optional)
+
+The model picker in the message box offers "Auto", which picks a model for each message, or
+any one model that is set up. Each needs its own free account, and none may ever have a
+payment method:
+
+- **Workers AI** runs only on Cloudflare, even in development, within the account's free daily
+  allowance. With a Cloudflare API token for your account in the `CLOUDFLARE_API_TOKEN`
+  environment variable, `pnpm dev`, `pnpm e2e:live` and `pnpm --filter @nexus/api test:live`
+  switch it on; the token goes to Wrangler alone. `pnpm preview` and the end-to-end tests keep
+  it off.
+- **Gemini** (opt-in per user, because Google may train on free-tier prompts): create a key in
+  Google AI Studio, in a project with no billing account, since linking one ends the free
+  tier. Store it as the `GEMINI_API_KEY` environment variable, then run `pnpm dev:env`.
+- **Ollama** (this computer only): install Ollama, run `ollama pull qwen3.5:4b` (about
+  3.3 GB), set the `OLLAMA_BASE_URL` environment variable to `http://localhost:11434/v1`, then
+  run `pnpm dev:env`. A deployed Worker refuses it.
+
+`pnpm --filter @nexus/api test:live` checks each provider that is set up against the real
+service, and skips the rest.
 
 ### Signing in locally
 
@@ -113,13 +137,14 @@ always passes and says it is for testing only.
 | `pnpm test:coverage` | Unit tests with coverage (API tests run inside workerd) |
 | `pnpm build` | Static export (with per-page CSP) + Worker dry-run bundle |
 | `pnpm e2e` | Playwright against the production build on desktop and mobile, with axe accessibility checks (needs the local stack) |
-| `pnpm e2e:live` | The live check against Groq (needs your `GROQ_API_KEY`; by hand only, three free requests a run) |
+| `pnpm e2e:live` | The live check against the real providers: Groq, and the model picker with the models set up here (needs your `GROQ_API_KEY`; by hand only, about five free requests a run) |
+| `pnpm --filter @nexus/api test:live` | Each provider that is set up, against the real service (by hand only) |
 | `pnpm db:test` | pgTAP tests of the schema, Row Level Security and database functions |
 | `pnpm db:lint` | Schema lint plus Supabase's security and performance advisors; fails on any warning |
 | `pnpm db:types` | Regenerates `apps/api/src/db/database.types.ts` from the local database |
 | `pnpm format` | Apply Prettier |
 
-CI (`.github/workflows/ci.yml`) runs all of the above except `pnpm e2e:live` on Linux, plus a gitleaks secret scan,
+CI (`.github/workflows/ci.yml`) runs all of the above except the two live checks on Linux, plus a gitleaks secret scan,
 and fails if the generated database types differ from the committed ones.
 
 ## Repository layout
@@ -127,9 +152,11 @@ and fails if the generated database types differ from the committed ones.
 ```
 apps/web         Next.js static export (UI)
 apps/api         Cloudflare Worker: serves apps/web/out and the API under /api/*
-packages/shared  Zod contracts shared by UI and API (errors, health, SSE events, chats)
+packages/shared  Zod contracts shared by UI and API (errors, health, SSE events, chats,
+                 models, usage)
 packages/core    Runtime-agnostic domain logic (errors, tracing, the chat-model interface,
-                 context builder, message tree)
+                 context builder, message tree, model registry, router, circuit breaker,
+                 quota)
 supabase/        Local stack config, migrations, seed and pgTAP tests
 scripts/         Local set-up helpers (signing key, settings files)
 e2e/             Playwright end-to-end tests

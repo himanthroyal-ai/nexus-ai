@@ -5,6 +5,7 @@ import {
   chatSystemPrompt,
   cleanTitle,
   clip,
+  contextDemand,
   estimateMessageTokens,
   estimateTokens,
   graphemes,
@@ -14,6 +15,7 @@ import {
   messageTree,
   planSummary,
   promptBudget,
+  promptRoom,
   REQUEST_OVERHEAD_TOKENS,
   summaryRequest,
   titleRequest,
@@ -183,6 +185,40 @@ describe('buildContext', () => {
     }
     expect(thrown).toBeInstanceOf(AppError);
     expect(thrown).toMatchObject({ code: 'payload_too_large', message: MESSAGE_TOO_LONG });
+  });
+});
+
+describe('contextDemand', () => {
+  const input = {
+    system: 'You are helpful.',
+    instructions: 'Be brief.',
+    summary: `Earlier, ${words(200)}`,
+    history: Array.from({ length: 40 }, (_, i): ChatMessage => ({
+      role: i % 2 === 0 ? 'user' : 'assistant',
+      content: words(300),
+    })),
+    message: 'And the next step?',
+  };
+
+  it('counts the whole prompt, as a model with room for everything would get it', () => {
+    const demand = contextDemand(input);
+    const roomy = buildContext({ ...input, limits: { contextTokens: 1_000_000, outputTokens: 0 } });
+    expect(roomy.omitted).toBe(0);
+    expect(demand.promptTokens).toBe(roomy.promptTokens);
+    expect(demand.promptTokens).toBeGreaterThan(12_000);
+  });
+
+  it('counts at least the system prompt, the instructions and the message', () => {
+    const { minimumPromptTokens } = contextDemand(input);
+    const bare = buildContext({ ...input, summary: undefined, history: [], limits: LIMITS });
+    expect(minimumPromptTokens).toBe(bare.promptTokens);
+    expect(minimumPromptTokens).toBeLessThan(100);
+  });
+
+  it('matches what buildContext can fit: a prompt fits when it is no more than the room', () => {
+    expect(promptRoom(LIMITS)).toBe(BUDGET + REQUEST_OVERHEAD_TOKENS);
+    const filled = buildContext({ ...input, limits: LIMITS });
+    expect(filled.promptTokens).toBeLessThanOrEqual(promptRoom(LIMITS));
   });
 });
 

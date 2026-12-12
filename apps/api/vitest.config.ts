@@ -6,6 +6,8 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: './wrangler.jsonc' },
+      // Workers AI has no local version: tests use a fake one, and need no Cloudflare login.
+      remoteBindings: false,
       miniflare: {
         // Fixed, fake settings, so tests never depend on a local .dev.vars or reach a real
         // project. Tests that need a database answer replace fetch.
@@ -16,6 +18,13 @@ export default defineConfig({
           TURNSTILE_SECRET_KEY: 'turnstile-secret-test',
           // Answers come from a faked Groq endpoint (test/messages.test.ts).
           GROQ_API_KEY: 'gsk_test_key',
+          // As in CI, which has no Cloudflare login; Workers AI tests pass a fake binding.
+          WORKERS_AI: 'off',
+        },
+        // Tests start many answers as one user, so the limiter allows plenty here. Its refusal
+        // is tested with a stand-in (test/messages.test.ts).
+        ratelimits: {
+          TURN_LIMITER: { namespace_id: '4001', simple: { limit: 10_000, period: 60 } },
         },
       },
     }),

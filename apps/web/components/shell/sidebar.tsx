@@ -10,6 +10,7 @@ import {
 } from '@/components/conversations/conversation-list';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { UsageMeter } from '@/components/usage/usage-meter';
 import { cn } from '@/lib/utils';
 import { BrandWordmark } from './brand';
 import { SIDEBAR_ID } from './constants';
@@ -99,8 +100,8 @@ export function SidebarContent({ onCollapse, collapseButtonRef, onNavigate }: Si
         <ConversationList onNavigate={onNavigate} />
       </Suspense>
 
-      <div className="border-t border-sidebar-border px-4 py-3 text-xs text-subtle-foreground">
-        Development preview · free tier
+      <div className="border-t border-sidebar-border">
+        <UsageMeter />
       </div>
     </div>
   );

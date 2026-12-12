@@ -9,6 +9,7 @@ import { apiSecurityHeaders } from './middleware/security-headers';
 import { conversationRoutes } from './routes/conversations';
 import { registerHealthRoutes } from './routes/health';
 import { meRoutes } from './routes/me';
+import { modelRoutes } from './routes/models';
 import type { AppEnv } from './types';
 
 export const OPENAPI_PATH = '/api/v1/openapi.json';
@@ -41,6 +42,7 @@ export function createApp(options: AppOptions = {}): OpenAPIHono<AppEnv> {
   // Each of these routers requires a verified access token for every route it serves.
   v1.route('/me', meRoutes(options.auth));
   v1.route('/conversations', conversationRoutes(options.auth));
+  v1.route('/models', modelRoutes(options.auth));
   app.route('/api/v1', v1);
 
   app.openAPIRegistry.registerComponent('securitySchemes', 'bearerAuth', {

@@ -1,8 +1,10 @@
 import {
+  DailyUsageSchema,
   ErrorEnvelopeSchema,
   HealthResponseSchema,
   MeResponseSchema,
   PreferencesSchema,
+  type DailyUsage,
   type ErrorBody,
   type HealthResponse,
   type MeResponse,
@@ -195,6 +197,11 @@ export function fetchHealth(options?: RequestOptions): Promise<HealthResponse> {
 
 export function fetchMe(options?: RequestOptions): Promise<MeResponse> {
   return apiRequest('/api/v1/me', MeResponseSchema, options);
+}
+
+/** Today's answers against the daily cap, which shrinks while the free models run low. */
+export function fetchUsage(options?: RequestOptions): Promise<DailyUsage> {
+  return apiRequest('/api/v1/me/usage', DailyUsageSchema, options);
 }
 
 export function completeOnboarding(

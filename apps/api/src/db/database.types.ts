@@ -571,6 +571,8 @@ export type Database = {
           conversation_id: string;
           created_at: string;
           error_code: string | null;
+          fallback_from: string | null;
+          fallback_reason: string | null;
           fts: unknown;
           id: string;
           input_tokens: number | null;
@@ -593,6 +595,8 @@ export type Database = {
           conversation_id: string;
           created_at?: string;
           error_code?: string | null;
+          fallback_from?: string | null;
+          fallback_reason?: string | null;
           fts?: never;
           id?: string;
           input_tokens?: number | null;
@@ -614,6 +618,8 @@ export type Database = {
           conversation_id?: string;
           created_at?: string;
           error_code?: string | null;
+          fallback_from?: string | null;
+          fallback_reason?: string | null;
           fts?: never;
           id?: string;
           input_tokens?: number | null;
@@ -1069,11 +1075,16 @@ export type Database = {
     };
     Functions: {
       begin_regenerate: {
-        Args: { p_assistant_id: string; p_conversation_id: string };
+        Args: { p_assistant_id: string; p_capacity_left?: number; p_conversation_id: string };
         Returns: Json;
       };
       begin_turn: {
-        Args: { p_content: string; p_conversation_id: string; p_parent_id: string };
+        Args: {
+          p_capacity_left?: number;
+          p_content: string;
+          p_conversation_id: string;
+          p_parent_id: string;
+        };
         Returns: Json;
       };
       complete_onboarding: {
@@ -1102,6 +1113,7 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      daily_usage: { Args: { p_capacity_left?: number }; Returns: Json };
       finalize_turn: {
         Args: {
           p_assistant_id: string;
@@ -1128,6 +1140,11 @@ export type Database = {
           status: string;
         }[];
       };
+      record_usage: {
+        Args: { p_calls: Json; p_owner_id: string; p_trace_id: string };
+        Returns: undefined;
+      };
+      rollup_usage: { Args: Record<PropertyKey, never>; Returns: Json };
       save_summary: {
         Args: {
           p_conversation_id: string;

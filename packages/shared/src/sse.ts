@@ -9,13 +9,45 @@ import { ErrorBodySchema } from './errors';
 
 const Id = z.string().min(1);
 
+/** A model, by its registry id (`provider:model`) and its provider. */
+export const ModelRefSchema = z.object({ id: Id, provider: Id });
+
 export const MetaEventSchema = z.object({
   type: z.literal('meta'),
   conversationId: Id,
   userMessageId: Id,
   assistantMessageId: Id,
-  model: z.object({ id: Id, provider: Id }),
+  /** The model chosen to answer. Absent when none could: the turn then ends with an error. */
+  model: ModelRefSchema.optional(),
   traceId: Id,
+});
+
+/**
+ * Why another model writes the answer (ARCHITECTURE §7): the one chosen, or picked by the user,
+ * was rate limited, too slow, failing, or not set up; the conversation was too long for it; it
+ * can't do what the message needs; or it may train on prompts, and the user hasn't agreed, is
+ * in a region where it isn't offered, or the prompt holds private material (ADR-016).
+ */
+export const FallbackReasonSchema = z.enum([
+  'rate_limited',
+  'timeout',
+  'unavailable',
+  'too_long',
+  'unsupported',
+  'no_consent',
+  'region',
+  'private_context',
+]);
+export type FallbackReason = z.infer<typeof FallbackReasonSchema>;
+
+/** Another model writes the answer: always before its first word. */
+export const FallbackEventSchema = z.object({
+  type: z.literal('fallback'),
+  /** The model that writes the answer now. */
+  model: ModelRefSchema,
+  /** The registry id of the model it replaces. */
+  from: Id,
+  reason: FallbackReasonSchema,
 });
 
 export const DeltaEventSchema = z.object({
@@ -101,6 +133,7 @@ export const DoneEventSchema = z.object({
 
 export const StreamEventSchema = z.discriminatedUnion('type', [
   MetaEventSchema,
+  FallbackEventSchema,
   DeltaEventSchema,
   StepEventSchema,
   ApprovalRequiredEventSchema,

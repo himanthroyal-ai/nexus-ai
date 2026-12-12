@@ -65,27 +65,39 @@ flowchart LR
 
 ## 3. Repository and module structure
 
+As built through Phase 4:
+
 ```
 nexus-ai/
 ├─ apps/
 │  ├─ web/                 Next.js (App Router, static export): UI only, no secrets
-│  │  ├─ app/              routes: (auth), (app)/c, knowledge, memory, settings, usage, admin
-│  │  ├─ features/         chat, composer, knowledge, memory, settings, admin (UI + hooks)
-│  │  ├─ lib/              typed API client, SSE reader, Supabase browser client
-│  │  └─ workers/          Web Workers: document parsing, Pyodide/QuickJS sandbox
+│  │  ├─ app/              routes: (auth) sign-in, callback, onboarding · (app) overview, chat · (legal)
+│  │  ├─ components/       chat (messages, composer, model picker), conversations, shell, usage,
+│  │  │                    status, auth, ui (Radix-based primitives)
+│  │  ├─ lib/              typed API client, SSE reader, chat state, labels, Supabase Auth client
+│  │  └─ hooks/            health check
 │  └─ api/                 Cloudflare Worker: serves the static UI + /api/*
-│     ├─ src/http/         Hono routes (thin), middleware (trace, auth, limits, errors)
-│     ├─ src/services/     chat, documents, memory, agents, research, admin
-│     ├─ src/adapters/     supabase repos, provider clients, search, fetcher, workers-ai
-│     ├─ src/durable/      TurnRunner (chat turns, ADR-015), QuotaCoordinator, UserLimiter
-│     └─ src/cron/         scheduled jobs (thin: they call SQL functions)
+│     ├─ src/routes/       Hono routes (thin), each with its OpenAPI contract
+│     ├─ src/middleware/   trace id, auth, security headers, CORS for local development
+│     ├─ src/auth/         JWT verification (JWKS), Turnstile
+│     ├─ src/db/           Supabase repositories: the user's token for user RPCs, the secret key
+│     │                    for system RPCs
+│     ├─ src/providers/    model adapters on one OpenAI-compatible base (Groq, Gemini, Ollama),
+│     │                    Workers AI (binding), the offline test model
+│     ├─ src/routing/      ModelCoordinator Durable Object (health and quota), the picker's view
+│     ├─ src/turn/         TurnRunner Durable Object (ADR-015): routing, fallback, saving a turn
+│     └─ src/scheduled.ts  the hourly job (it calls SQL functions)
 ├─ packages/
-│  ├─ core/                runtime-agnostic engines (pure TS, no I/O), see §4
-│  ├─ shared/              Zod API contracts, SSE event types, error codes
-│  └─ eval/                datasets (JSONL), runners, metrics, reports
-├─ supabase/               migrations/, seed.sql, tests/ (pgTAP), config.toml
+│  ├─ core/                runtime-agnostic engines (pure TS, no I/O), see §4: conversation/ and
+│  │                       models/ (registry, router, health, quota) so far
+│  └─ shared/              Zod API contracts, SSE event types, error codes
+├─ e2e/                    Playwright tests; *.live.ts run by hand against the real providers
+├─ supabase/               migrations/, seed.sql, tests/ (pgTAP), config.jsonc
+├─ spikes/runtime/         the Phase 1 CPU spike (its Workers are deleted; the scripts remain)
 └─ docs/
 ```
+
+Still to come, as each phase needs them: `packages/eval` (Phase 5), Web Workers for document parsing and the code sandbox (Phases 6 and 8), and the memory, RAG, agent and research engines in `packages/core` (Phases 5–8). Per-user limits use Cloudflare's Rate Limiting binding instead of a `UserLimiter` Durable Object (§7).
 
 **Ports and adapters.** `packages/core` holds all decision-making logic and depends only on interfaces: `ChatModel`, `EmbeddingModel`, `Reranker`, `SearchProvider`, `PageFetcher`, `Repositories`, `QuotaStore`, `Clock`, `Tracer`. Three things plug into them:
 - `apps/api` supplies the real implementations.
@@ -122,21 +134,23 @@ sequenceDiagram
     autonumber
     participant B as Browser
     participant W as API Worker
+    participant L as Rate Limiting binding
     participant T as TurnRunner (Durable Object, one per conversation)
-    participant DO as Quota & limiter objects
+    participant DO as ModelCoordinator (Durable Object)
     participant AI as Workers AI (binding)
     participant DB as Supabase (RLS)
     participant M as Chat model (router-selected)
 
     B->>W: POST /api/v1/conversations/:id/messages (Bearer JWT)
     W->>W: verify JWT (module-cached JWKS) · validate body
-    W->>DO: per-user limiter check
+    W->>L: per-user limit (10 answers a minute)
     W->>T: forward the turn with the verified user JWT
+    T->>DO: read model health and quota (≤ 1 s)
     T->>AI: embed(user message)  [follow-ups: rewrite first, see below]
-    T->>DB: begin_turn RPC → inserts user msg + placeholder,<br/>returns thread, summary, prefs, memory & chunk candidates
+    T->>DB: begin_turn RPC (with today's free capacity left) → inserts user msg + placeholder,<br/>returns thread, summary, prefs, memory & chunk candidates
     T->>AI: rerank chunk candidates [if documents in scope]
     T->>T: build context within token budget (core.conversation)
-    T->>DO: reserve quota for the ranked model candidates (core.router)
+    T->>DO: reserve each call's estimated tokens as it starts (not awaited)
     T->>M: title request (side model, untitled chats only), alongside the answer
     T->>M: stream completion
     loop each network read
@@ -146,7 +160,7 @@ sequenceDiagram
     end
     T->>DB: finalize_turn RPC (msg, citations, usage, counters)
     T-->>B: SSE citations · checks · title · usage · done (relayed by W)
-    T->>DO: reconcile actual token usage
+    T->>DO: report the calls: outcomes for the breakers, reported tokens for the reservations
     T->>T: budgeted post-turn jobs: rolling summary, memory extraction (selective)
 ```
 
@@ -164,19 +178,19 @@ sequenceDiagram
 - **Edit / regenerate.** Each creates a sibling node in the message tree and moves `active_leaf_id`. The old branch stays navigable (`‹ 2/3 ›`).
 - **Automatic titles.** While a chat has no title, each turn asks a side model to name it from the first message, in parallel with the answer. The title is saved only if the chat is still untitled, so a rename by the user always wins. The end of the turn waits at most 3 s for it and sends it as a `title` event, among the closing events before `done`. A chat that is still untitled when its next turn starts gets another try.
 - **Saved before `done`.** `finalize_turn` runs before the closing events, so a reload shows exactly what the stream showed.
-- **Fallback.** If the chosen model fails *before the first token* (429, 5xx, timeout), the router tries the next candidate, preferring the **same model family on another provider** (e.g. gpt-oss-120b on Groq → Workers AI), and records `outcome = fallback`. After tokens have streamed, models are never swapped silently: the user gets an honest error and a **Retry** button.
+- **Fallback.** If the chosen model fails *before the first token*, the turn moves down the router's list, which puts the **same model family on another provider** next (e.g. gpt-oss-120b on Groq → Workers AI), and a `fallback` event tells the user. An outage (5xx, a dropped connection) or an unreadable reply first earns the same model one more try, after a random 250–750 ms pause; a rate limit, a timeout or a refusal moves on at once. One answer makes at most 4 calls, and none starts 45 s or more after the turn began. Each failed call is recorded in `model_usage` with no tokens, and the answer's own row says `outcome = fallback` and which model it replaced. After tokens have streamed, models are never swapped silently: the user gets an honest error and a **Retry** button.
 
 **Per-turn budget** (simple path; limits from FREE_TIER_MATRIX §4.1):
 
 | Step | External subrequests (limit 50) | Binding calls (limit 1,000) |
 |---|---|---|
 | JWT verification (JWKS cached) | 0 (1 on cache refresh) | — |
-| Limiter + quota reserve/reconcile | — | 3 |
+| Limiter; model health and quota (read, reserve per call, report) | — | 4–5 |
 | Embed query, rerank | — | 1–2 |
 | `begin_turn` + `finalize_turn` RPCs | 2 | — |
 | Model stream (+ fallbacks) | 1 (+1–2) | or 1 if Workers AI |
 | Title (first turn) / memory extraction (selective) | 0–4 | 0–1 |
-| **Typical total** | **≈ 3–8** | **≈ 5–7** |
+| **Typical total** | **≈ 3–8** | **≈ 5–9** |
 
 **CPU budget** (measured in the Phase 1 spike, FREE_TIER_MATRIX §6):
 - **The Worker's share is small:**
@@ -265,7 +279,8 @@ The browser uses `POST` with a `fetch` stream, not `EventSource`, because `Event
 
 | Event | Payload |
 |---|---|
-| `meta` | Message ids, conversation id, chosen model/provider, trace id |
+| `meta` | Message ids, conversation id, chosen model/provider (absent when no model can answer), trace id |
+| `fallback` | Another model writes the answer, before its first word: the new model, the one it replaced, and why (§5.1, §7) |
 | `delta` | Text fragment |
 | `step` | Agent timeline update (planning / tool start / tool result summary / verifying) |
 | `approval_required` | Run id, tool, exact arguments |
@@ -287,15 +302,28 @@ A comment heartbeat every 15 s keeps idle connections open. If the connection dr
    - Quota headroom, **including tokens-per-minute** (Groq's 8K TPM means a 6K-token RAG prompt can't go there if the minute is half used).
    - **Privacy and consent** (ADR-016): training-tier providers (Gemini free) only for users who opted in, only for requests from outside the EEA/UK/CH, and never when the prompt contains private context (memories, documents, attachments, transcripts).
 2. **Task classification** (heuristics, no extra LLM call): chat · code · long-document · research · vision · side task. Side tasks (title, summary, extraction, rewrite) always go to the cheapest capable model.
-3. **Scoring:** `fit(tier) × (0.4·quota_headroom + 0.3·success_rate + 0.2·(1−latency_norm) + 0.1·quality_prior)`. The weights are configuration and get tuned in Phase 12 against measured data.
+3. **Scoring:** `fit(tier) × holds × (0.4·quota + 0.3·success_rate + 0.2·(1−latency_norm) + 0.1·quality_prior)`. The weights are configuration and get tuned in Phase 12 against measured data.
+   - `holds` is the share of the prompt the model can take, so a model that would have to drop more of a long prompt ranks lower.
+   - `quota` is the share of the model's daily allowance left, counted in full down to half: `min(1, left / 0.5)`. Quota steers answers away from a model only once it runs low; otherwise consecutive answers would change provider over small differences.
+   - A training-tier provider (Gemini free) scores 0.9×, so even with consent it serves mostly as extra capacity and for prompts too long for the others.
 4. **Model families** (ADR-017): logical models such as `gpt-oss-120b` map to several providers. Fallback prefers the same family, so behaviour stays consistent.
-5. **Quota reservation** in a `QuotaCoordinator` Durable Object (one per provider; atomic):
-   - Estimated tokens are reserved against per-minute and per-day windows before the call.
-   - They are reconciled with provider-reported usage afterwards.
-   - A `429` marks the model exhausted until its reset time.
+5. **Model health and quota** in one `ModelCoordinator` Durable Object (atomic). A route needs every model's state at once, so there is one object, not one per provider; free-tier traffic is far below what one object serves.
+   - **Per turn:** the turn reads it once, before `begin_turn`. If that takes over 1 s, the turn routes as if every model were healthy. Each model call reserves its estimated tokens as it starts: the prompt, plus the most the answer may write. After the answer, the turn reports its calls once; the tokens the provider reported (or an estimate) replace each reservation. Titles and summaries do the same, and are recorded in `model_usage` like answers.
+   - **What it counts** (`packages/core/src/models/quota.ts`): each model's requests and tokens in the last minute and in the last 24 hours (hourly buckets, so a limit frees up gradually, as Groq's do). Workers AI's neurons are counted per UTC day and shared by its models; 1,500 of the 10,000 are kept back for embeddings, reranking and speech.
+   - **What the router sees:**
+     - each model's share of its daily allowance left;
+     - when a used-up limit frees up: a per-minute limit when its oldest call is a minute old, a daily one when its oldest hour leaves the 24 hours, neurons at midnight UTC;
+     - the tokens left this minute, so a long prompt skips a model whose minute is nearly used.
+   - A `429` holds the model back for as long as the provider asked (a minute if it didn't say). Workers AI's models share one daily allowance, so a `429` there holds back all of them, until midnight UTC.
+   - **No model left:** the answer fails with the time the soonest limit frees up ("Try again in about 3 hours.").
+   - **Fair share:** the reading also says how much of today's free capacity is left across the available models, counted in typical answers (2,000 tokens in, 500 out). While at least half is left, everyone has the full 40 messages a day. Below half, each person's cap shrinks with it, to no fewer than 10, so the heaviest users stop first and everyone else can still ask. `begin_turn` enforces it (`fair_share_limit_reached`); the full cap is always the ceiling.
+   - **Bursts:** per user, at most 10 answers started a minute. The Worker checks this with Cloudflare's Rate Limiting binding before the turn starts. The count is approximate and kept per Cloudflare location; if the limiter can't be asked, the answer goes ahead, since the daily caps still hold.
    - **Splitting load across multiple keys or projects is forbidden by provider terms and never done.**
-6. **Circuit breaker:** opens after N consecutive failures or an error rate above X% within a window, then half-opens after a cooldown with one probe request.
-7. **User choice:** "Auto" uses the router. Picking a specific model pins it, but the router still falls back (with a visible notice) if that model is unavailable.
+6. **Circuit breaker** (`packages/core/src/models/health.ts`): opens after 3 failures in a row, or when half of 10 or more calls in the last 5 minutes failed. After a 30 s cooldown, one route takes the probe and tries the model in its usual place; success closes the breaker, and failure doubles the cooldown, up to 5 minutes. The probe is held for a minute, so a route that took it but chose another model can't keep a recovered model out for long. Rate limits, invalid requests and stopped calls don't count as failures.
+7. **User choice:** "Auto" uses the router. Picking a specific model (for a conversation, or as the default) pins it: it goes first, then the same family elsewhere, then the rest by score. If it can't serve the request, the router falls back with a visible notice, and says why (busy, unavailable, too long, not allowed for privacy).
+   - **The picker**, in the composer, lists the models this deployment can call (`GET /api/v1/models`). Each shows its health (ready; limited, and until when; or not answering) and about how many typical answers its free quota has left today, which everyone shares. A model the user may not use (Gemini without their opt-in, or where it isn't offered) is listed with the reason but can't be chosen. The API accepts only `auto` or a model it knows as a choice.
+   - **The notice** is saved with the answer (`messages.fallback_from`, `fallback_reason`), so a reload still shows it: "gpt-oss-120b on Groq was busy, so the same model on Cloudflare answered."
+   - **The meter**, at the bottom of the sidebar, shows the user's answers today against the cap in force (`GET /api/v1/me/usage`): lower than 40 while the free capacity runs low, and when the count starts again (midnight UTC). It loads when the app opens, after each answer or refusal, at midnight UTC, and when the tab comes back after 5 minutes. It never polls.
 
 ## 8. Context management
 
@@ -375,7 +403,7 @@ If retrieval finds nothing relevant, the answer says so instead of guessing.
 | Production | Worker static assets | Same Worker, `/api/*` (`*.workers.dev`, free) | Supabase Free project (Singapore, `ap-southeast-1`: next to the TurnRunner, which runs where the spike's requests landed) | Groq, Workers AI, Gemini (opt-in) |
 
 **Scheduled jobs.** These use ≤ 3 of the account's 5 cron triggers. Cron also gets only 10 ms of CPU, so each job just calls a SQL function.
-- **Hourly:** usage rollups.
+- **Hourly** (7 minutes past): `rollup_usage` turns `model_usage` into daily totals per model and purpose, and deletes raw rows older than 30 days. It recounts the last three UTC days, so a missed run catches up (`apps/api/src/scheduled.ts`).
 - **Daily:**
   - memory expiry and log retention;
   - orphaned-file cleanup;
@@ -391,7 +419,7 @@ If retrieval finds nothing relevant, the answer says so instead of guessing.
 |---|---|---|
 | Worker CPU | **10 ms/request** (I/O wait excluded; enforced intermittently) | The Worker only authenticates, limits and relays (measured: JWT ≈ 1 ms, 6 ms at worst; limiter and relay 0–1 ms each). Chat turns run in the TurnRunner Durable Object (ADR-015). Bindings for AI work; browser-side parsing |
 | Worker subrequests | **50 external** + 1,000 binding calls; 6 concurrent | 1–2 RPCs per phase, bindings for Cloudflare services, budget guard, agent continuation |
-| Shared model quotas | ≈ 300–550 chat turns/day overall without Gemini | Router + quota reservation + fair-share caps + cheapest-model side tasks + optional BYOK |
+| Shared model quotas | ≈ 250–450 chat turns/day overall without Gemini (FREE_TIER_MATRIX §5) | Router + quota reservation + fair-share caps + cheapest-model side tasks + optional BYOK |
 | Groq tokens/minute | 8K per model | TPM-aware routing; long prompts go to Workers AI or Gemini |
 | Workers AI | 10,000 neurons/day | Neuron budget split: embeddings/rerank/STT reserved first, chat gets the rest |
 | Web search | ≈ 4,000 searches/month across providers | Provider chain with counters, per-user caps, research mode on demand |

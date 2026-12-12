@@ -15,8 +15,14 @@ const sampleEvents: StreamEvent[] = [
     conversationId: 'c1',
     userMessageId: 'u1',
     assistantMessageId: 'a1',
-    model: { id: 'gpt-oss-120b', provider: 'groq' },
+    model: { id: 'groq:openai/gpt-oss-120b', provider: 'groq' },
     traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+  },
+  {
+    type: 'fallback',
+    model: { id: 'workers-ai:@cf/openai/gpt-oss-120b', provider: 'workers-ai' },
+    from: 'groq:openai/gpt-oss-120b',
+    reason: 'rate_limited',
   },
   { type: 'delta', text: 'Hello "world"\nwith newline and ünïcödé' },
   {
@@ -53,6 +59,7 @@ const sampleEvents: StreamEvent[] = [
     type: 'checks',
     checks: [{ id: 'citations', label: '3/3 citations verified', status: 'pass' }],
   },
+  { type: 'title', title: 'Rust’s speed, explained' },
   { type: 'usage', inputTokens: 1200, outputTokens: 340, firstTokenMs: 410, totalMs: 2900 },
   {
     type: 'error',
@@ -73,6 +80,34 @@ describe('encodeSseEvent / parseStreamEvent', () => {
     const wire = sampleEvents.map(encodeSseEvent).join('');
     const decoded = collect([wire]).map(parseStreamEvent);
     expect(decoded).toEqual(sampleEvents);
+  });
+
+  it('covers every event type in its samples', () => {
+    const types = new Set(sampleEvents.map((event) => event.type));
+    expect([...types].sort()).toEqual(
+      StreamEventSchema.options.map((option) => option.shape.type.value).sort(),
+    );
+  });
+
+  it('accepts a meta event with no model, for a turn no model could take', () => {
+    const meta = {
+      type: 'meta',
+      conversationId: 'c1',
+      userMessageId: 'u1',
+      assistantMessageId: 'a1',
+      traceId: 't',
+    };
+    expect(StreamEventSchema.parse(meta)).toEqual(meta);
+  });
+
+  it('accepts only the known fallback reasons', () => {
+    const fallback = {
+      type: 'fallback',
+      model: { id: 'workers-ai:@cf/openai/gpt-oss-120b', provider: 'workers-ai' },
+      from: 'groq:openai/gpt-oss-120b',
+    };
+    expect(StreamEventSchema.safeParse({ ...fallback, reason: 'region' }).success).toBe(true);
+    expect(StreamEventSchema.safeParse({ ...fallback, reason: 'broken' }).success).toBe(false);
   });
 
   it('rejects a payload whose type does not match the SSE event name', () => {

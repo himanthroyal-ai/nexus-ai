@@ -22,7 +22,7 @@ insert into public.conversations (id) values
 
 -- ── who may call what ─────────────────────────────────────────────────────────────────────
 select ok(
-  has_function_privilege('authenticated', 'public.begin_regenerate(uuid, uuid)', 'execute'),
+  has_function_privilege('authenticated', 'public.begin_regenerate(uuid, uuid, real)', 'execute'),
   'users can call begin_regenerate');
 select ok(
   not has_function_privilege('authenticated', 'public.save_summary(uuid, uuid, text, uuid, integer)', 'execute'),

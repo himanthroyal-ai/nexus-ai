@@ -1,13 +1,16 @@
 import { encodeSseEvent } from '@nexus/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '@/lib/api';
+import { ApiError, fetchUsage } from '@/lib/api';
 import {
   clearRating,
+  createConversation,
+  fetchModels,
   rateAnswer,
   regenerateAnswer,
   saveActiveLeaf,
   sendMessage,
   stopAnswer,
+  updateConversation,
 } from '@/lib/chat/api';
 
 // Stands in for the Supabase Auth client: only the session calls the API helper makes.
@@ -208,5 +211,83 @@ describe('stopAnswer, saveActiveLeaf and ratings', () => {
       rating: 'down',
       reason: 'incorrect',
     });
+  });
+});
+
+describe('choosing a model, and the daily count', () => {
+  const conversation = {
+    id: CONVERSATION,
+    title: '',
+    pinned: false,
+    archived: false,
+    projectId: null,
+    modelPreference: 'groq:openai/gpt-oss-20b',
+    createdAt: '2026-12-11T10:00:00.000Z',
+    updatedAt: '2026-12-11T10:00:00.000Z',
+  };
+
+  it('starts a conversation with the model chosen for it, or the default', async () => {
+    const calls = answerWith(
+      () => json(conversation, 201),
+      () => json({ ...conversation, modelPreference: null }, 201),
+    );
+
+    await expect(
+      createConversation({ modelPreference: 'groq:openai/gpt-oss-20b' }),
+    ).resolves.toEqual(conversation);
+    await createConversation();
+
+    expect(calls.map((call) => [call.url, call.init.method])).toEqual([
+      ['/api/v1/conversations', 'POST'],
+      ['/api/v1/conversations', 'POST'],
+    ]);
+    expect(calls.map((call) => JSON.parse(call.init.body as string) as unknown)).toEqual([
+      { modelPreference: 'groq:openai/gpt-oss-20b' },
+      {},
+    ]);
+  });
+
+  it("changes a conversation's model, or goes back to the default", async () => {
+    const calls = answerWith(() => json({ ...conversation, modelPreference: null }));
+
+    await updateConversation(CONVERSATION, { modelPreference: null });
+
+    expect(calls[0]?.url).toBe(base);
+    expect(calls[0]?.init.method).toBe('PATCH');
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ modelPreference: null });
+  });
+
+  it('loads the models with their health, and refuses a list that breaks the contract', async () => {
+    const model = {
+      id: 'groq:openai/gpt-oss-120b',
+      name: 'gpt-oss-120b',
+      provider: 'groq',
+      providerName: 'Groq',
+      contextWindow: 131_072,
+      vision: false,
+      mayTrain: false,
+      status: 'limited',
+      availableAt: '2026-12-11T10:05:00.000Z',
+      answersLeft: 0,
+      blocked: null,
+    };
+    const calls = answerWith(
+      () => json({ models: [model] }),
+      () => json({ models: [{ ...model, status: 'sleepy' }] }),
+    );
+
+    await expect(fetchModels()).resolves.toEqual({ models: [model] });
+    await expect(fetchModels()).rejects.toThrow('Unexpected response shape from /api/v1/models');
+    expect(calls[0]?.url).toBe('/api/v1/models');
+    expect(header(calls[0], 'authorization')).toBe('Bearer token-1');
+  });
+
+  it("loads today's count against the cap", async () => {
+    const usage = { messages: 3, cap: 40, fullCap: 40, resetsAt: '2026-12-12T00:00:00.000Z' };
+    const calls = answerWith(() => json(usage));
+
+    await expect(fetchUsage()).resolves.toEqual(usage);
+    expect(calls[0]?.url).toBe('/api/v1/me/usage');
+    expect(calls[0]?.init.method).toBe('GET');
   });
 });

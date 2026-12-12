@@ -8,23 +8,52 @@ import {
 import { createSseParser } from '@nexus/shared';
 import { z } from 'zod';
 
-/** Settings for a streaming model behind an OpenAI-compatible `/chat/completions` API. */
-export interface OpenAiCompatibleSettings {
+/** The body field that limits the answer's length. */
+export type MaxTokensField = 'max_completion_tokens' | 'max_tokens';
+
+/** Settings for any model that streams OpenAI-style chat completion chunks. */
+export interface ChatCompletionsSettings {
   /** Provider id, as in `model_providers.id`. */
   readonly provider: string;
   readonly model: string;
-  /** e.g. `https://api.groq.com/openai/v1`, without a trailing slash. */
-  readonly baseUrl: string;
-  readonly apiKey: string;
   /** See ChatModelInfo. */
   readonly contextTokens: number;
   readonly outputTokens: number;
   /** Provider-specific body fields, e.g. Groq's `include_reasoning`. They never override ours. */
   readonly extraBody?: Readonly<Record<string, unknown>>;
-  /** How long to wait for the response headers (and an error body). */
+  /**
+   * Where the answer limit goes. OpenAI's own field, `max_completion_tokens`, is the default;
+   * Gemini and Ollama document only the older `max_tokens`.
+   */
+  readonly maxTokensFields?: readonly MaxTokensField[];
+  /** How long to wait for the stream to open (and for an error body). */
   readonly connectTimeoutMs?: number;
   /** How long to wait for each next piece of the stream. */
   readonly idleTimeoutMs?: number;
+}
+
+/**
+ * Opens one streamed completion: sends `body`, and resolves to the stream's bytes or rejects,
+ * with a ChatModelError when the provider said why. Aborting `signal` must end both.
+ */
+export type OpenChatStream = (
+  body: Readonly<Record<string, unknown>>,
+  signal: AbortSignal,
+) => Promise<ReadableStream<Uint8Array>>;
+
+/** What a provider's HTTP adapter may be given besides the registry entry and its key. */
+export interface HttpAdapterOptions {
+  /** Tokens reserved for each answer; the registry's answerTokens unless given. */
+  readonly outputTokens?: number;
+  /** Replaced in tests. */
+  readonly fetch?: typeof fetch;
+}
+
+/** Settings for a streaming model behind an OpenAI-compatible `/chat/completions` API. */
+export interface OpenAiCompatibleSettings extends ChatCompletionsSettings {
+  /** e.g. `https://api.groq.com/openai/v1`, without a trailing slash. */
+  readonly baseUrl: string;
+  readonly apiKey: string;
   /** Replaced in tests. */
   readonly fetch?: typeof fetch;
 }
@@ -51,6 +80,8 @@ const ChunkSchema = z.object({
       }),
     )
     .nullish(),
+  // Workers AI's older chunk shape: the text in `response`.
+  response: z.string().nullish(),
   // Where OpenAI puts usage (with stream_options.include_usage), and where Groq does.
   usage: UsageSchema,
   x_groq: z.object({ usage: UsageSchema }).nullish().catch(null),
@@ -60,7 +91,16 @@ const ErrorBodySchema = z.object({
   error: z.object({
     type: z.string().nullish(),
     code: z.union([z.string(), z.number()]).nullish(),
+    // Google's APIs name the error in `status` (e.g. RESOURCE_EXHAUSTED) and say how long to
+    // wait in a RetryInfo detail.
+    status: z.string().nullish(),
+    details: z.array(z.unknown()).nullish().catch(null),
   }),
+});
+
+const RetryInfoSchema = z.object({
+  '@type': z.string().endsWith('google.rpc.RetryInfo'),
+  retryDelay: z.string().regex(/^\d+(\.\d+)?s$/),
 });
 
 const FINISH_REASONS: Readonly<Record<string, FinishReason>> = {
@@ -71,6 +111,31 @@ const FINISH_REASONS: Readonly<Record<string, FinishReason>> = {
 
 export function openAiCompatibleModel(settings: OpenAiCompatibleSettings): ChatModel {
   const doFetch = settings.fetch ?? fetch;
+  return chatCompletionsModel(settings, async (body, signal) => {
+    const response = await doFetch(`${settings.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${settings.apiKey}`,
+        'content-type': 'application/json',
+        accept: 'text/event-stream',
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!response.ok) throw await statusError(response);
+    if (!response.body) throw new ChatModelError('bad_response', 'The response had no body');
+    return response.body;
+  });
+}
+
+/**
+ * A model that streams OpenAI-style chat completion chunks, however `open` reaches it: the
+ * timeouts, cancelling, and reading of the stream are the same for every provider.
+ */
+export function chatCompletionsModel(
+  settings: ChatCompletionsSettings,
+  open: OpenChatStream,
+): ChatModel {
   const connectTimeoutMs = settings.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
   const idleTimeoutMs = settings.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
 
@@ -116,32 +181,21 @@ export function openAiCompatibleModel(settings: OpenAiCompatibleSettings): ChatM
       };
 
       try {
-        let response: Response;
+        let body: ReadableStream<Uint8Array>;
         startTimer(connectTimeoutMs);
         try {
-          response = await doFetch(`${settings.baseUrl}/chat/completions`, {
-            method: 'POST',
-            headers: {
-              authorization: `Bearer ${settings.apiKey}`,
-              'content-type': 'application/json',
-              accept: 'text/event-stream',
-            },
-            body: JSON.stringify(requestBody(settings, request)),
-            signal: upstream.signal,
-          });
-          if (!response.ok) throw await statusError(response);
+          body = await open(requestBody(settings, request), upstream.signal);
         } catch (error) {
           throw failure(error);
         } finally {
           stopTimer();
         }
-        if (!response.body) throw new ChatModelError('bad_response', 'The response had no body');
 
         const payloads: string[] = [];
         const parser = createSseParser((message) => {
           payloads.push(message.data);
         });
-        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        const reader = body.pipeThrough(new TextDecoderStream()).getReader();
         // Fetch errors the body when its request is aborted; this also ends a read on a body
         // that ignores the abort, so a stop or a timeout can never leave the stream hanging.
         upstream.signal.addEventListener(
@@ -204,7 +258,11 @@ export function openAiCompatibleModel(settings: OpenAiCompatibleSettings): ChatM
   };
 }
 
-function requestBody(settings: OpenAiCompatibleSettings, request: ChatRequest) {
+function requestBody(
+  settings: ChatCompletionsSettings,
+  request: ChatRequest,
+): Record<string, unknown> {
+  const limitFields = settings.maxTokensFields ?? ['max_completion_tokens'];
   return {
     ...settings.extraBody,
     model: settings.model,
@@ -212,7 +270,7 @@ function requestBody(settings: OpenAiCompatibleSettings, request: ChatRequest) {
     messages: request.messages.map(({ role, content }) => ({ role, content })),
     stream: true,
     stream_options: { include_usage: true },
-    max_completion_tokens: request.maxOutputTokens,
+    ...Object.fromEntries(limitFields.map((field) => [field, request.maxOutputTokens])),
     ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
   };
 }
@@ -241,6 +299,7 @@ function decodeChunk(data: string): ChatChunk[] {
   }
 
   const chunks: ChatChunk[] = [];
+  if (parsed.data.response) chunks.push({ type: 'text', text: parsed.data.response });
   for (const choice of parsed.data.choices ?? []) {
     if (choice.delta?.content) chunks.push({ type: 'text', text: choice.delta.content });
     if (choice.finish_reason) {
@@ -262,16 +321,33 @@ function cancelled(cause?: unknown): ChatModelError {
   return new ChatModelError('cancelled', 'The request was cancelled', { cause });
 }
 
-function providerCode(body: z.infer<typeof ErrorBodySchema>): string | undefined {
-  const value = body.error.code ?? body.error.type;
+type ErrorBody = z.infer<typeof ErrorBodySchema>;
+
+/**
+ * The provider's own name for an error: a code word if it sent one (Groq's
+ * `rate_limit_exceeded`), else Google's status, the error type, or a numeric code.
+ */
+function providerCode(body: ErrorBody): string | undefined {
+  const { code, status, type } = body.error;
+  const value = (typeof code === 'string' ? code : undefined) ?? status ?? type ?? code;
   return value === null || value === undefined ? undefined : String(value);
 }
 
-/** The provider's own error code, when its error body is readable JSON. */
-async function errorBodyCode(response: Response): Promise<string | undefined> {
+/** How long Google's RetryInfo detail asks us to wait. */
+function retryInfoMs(body: ErrorBody): number | undefined {
+  for (const detail of body.error.details ?? []) {
+    const parsed = RetryInfoSchema.safeParse(detail);
+    if (parsed.success) return Math.ceil(Number.parseFloat(parsed.data.retryDelay) * 1000);
+  }
+  return undefined;
+}
+
+/** The error body, when it is readable JSON. Google's OpenAI endpoint wraps it in a list. */
+async function errorBody(response: Response): Promise<ErrorBody | undefined> {
   try {
-    const parsed = ErrorBodySchema.safeParse(JSON.parse(await response.text()));
-    return parsed.success ? providerCode(parsed.data) : undefined;
+    const json: unknown = JSON.parse(await response.text());
+    const parsed = ErrorBodySchema.safeParse(Array.isArray(json) ? json[0] : json);
+    return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;
   }
@@ -279,12 +355,15 @@ async function errorBodyCode(response: Response): Promise<string | undefined> {
 
 async function statusError(response: Response): Promise<ChatModelError> {
   const { status } = response;
-  const options = { status, providerCode: await errorBodyCode(response) };
+  const body = await errorBody(response);
+  const options = { status, providerCode: body ? providerCode(body) : undefined };
   if (status === 429) {
     const seconds = Number(response.headers.get('retry-after'));
+    const fromHeader =
+      Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds * 1000) : undefined;
     return new ChatModelError('rate_limited', 'The provider is rate-limiting us', {
       ...options,
-      retryAfterMs: Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds * 1000) : undefined,
+      retryAfterMs: fromHeader ?? (body ? retryInfoMs(body) : undefined),
     });
   }
   if (status === 401 || status === 403) {

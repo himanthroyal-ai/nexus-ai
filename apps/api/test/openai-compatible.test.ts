@@ -165,6 +165,38 @@ describe('openAiCompatibleModel: streaming', () => {
     });
   });
 
+  it('puts the answer limit in max_tokens when told to', async () => {
+    const { model, sent } = modelWith(streamed([finish() + DONE]), {
+      maxTokensFields: ['max_tokens'],
+    });
+    await collect(model.stream({ ...REQUEST, maxOutputTokens: 100 }, live()));
+    expect(sent[0]?.body).toMatchObject({ max_tokens: 100 });
+    expect(sent[0]?.body).not.toHaveProperty('max_completion_tokens');
+  });
+
+  it('puts the answer limit in both fields when told to', async () => {
+    const { model, sent } = modelWith(streamed([finish() + DONE]), {
+      maxTokensFields: ['max_completion_tokens', 'max_tokens'],
+    });
+    await collect(model.stream({ ...REQUEST, maxOutputTokens: 100 }, live()));
+    expect(sent[0]?.body).toMatchObject({ max_completion_tokens: 100, max_tokens: 100 });
+  });
+
+  it("reads Workers AI's older chunk shape, with the text in `response`", async () => {
+    const { model } = modelWith(
+      streamed([
+        sse({ response: 'Hel' }) + sse({ response: 'lo' }),
+        sse({ response: '', usage: { prompt_tokens: 9, completion_tokens: 2 } }) + DONE,
+      ]),
+    );
+    const { chunks, error } = await collect(model.stream(REQUEST, live()));
+    expect(error).toBeUndefined();
+    expect(chunks).toEqual([
+      { type: 'text', text: 'Hello' },
+      { type: 'usage', inputTokens: 9, outputTokens: 2 },
+    ]);
+  });
+
   it('leaves temperature out unless the caller sets it', async () => {
     const { model, sent } = modelWith(streamed([finish() + DONE]));
     await collect(model.stream(REQUEST, live()));
@@ -272,7 +304,8 @@ describe('openAiCompatibleModel: provider errors', () => {
     [422, body('invalid_request_error', null), 'invalid_request', 'invalid_request_error'],
     [408, 'Request Timeout', 'unavailable', undefined],
     [500, 'Internal Server Error', 'unavailable', undefined],
-    [503, body('service_unavailable', 503), 'unavailable', '503'],
+    // A word names the error better than a number.
+    [503, body('service_unavailable', 503), 'unavailable', 'service_unavailable'],
   ];
 
   for (const [status, responseBody, code, providerCode] of cases) {
@@ -285,6 +318,58 @@ describe('openAiCompatibleModel: provider errors', () => {
       expect(error?.message).not.toContain('Provider says no');
     });
   }
+
+  describe("Google's error bodies", () => {
+    const google = (code: number, status: string, details: unknown[] = []) =>
+      JSON.stringify([{ error: { code, message: 'Provider says no', status, details } }]);
+    const retryInfo = (delay: string) => ({
+      '@type': 'type.googleapis.com/google.rpc.RetryInfo',
+      retryDelay: delay,
+    });
+    const quotaFailure = {
+      '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+      violations: [{ quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' }],
+    };
+
+    it('reads the wait from RetryInfo, and the status as the code', async () => {
+      const { model } = modelWith(
+        answer(429, google(429, 'RESOURCE_EXHAUSTED', [quotaFailure, retryInfo('13.2s')])),
+      );
+      const { error } = await collect(model.stream(REQUEST, live()));
+      expect(error).toMatchObject({
+        code: 'rate_limited',
+        status: 429,
+        providerCode: 'RESOURCE_EXHAUSTED',
+        retryAfterMs: 13_200,
+      });
+    });
+
+    it('prefers a retry-after header to RetryInfo', async () => {
+      const { model } = modelWith(
+        answer(429, google(429, 'RESOURCE_EXHAUSTED', [retryInfo('60s')]), { 'retry-after': '2' }),
+      );
+      const { error } = await collect(model.stream(REQUEST, live()));
+      expect(error?.retryAfterMs).toBe(2_000);
+    });
+
+    it.each([
+      [400, 'INVALID_ARGUMENT', 'invalid_request'],
+      [403, 'PERMISSION_DENIED', 'unauthorized'],
+      [503, 'UNAVAILABLE', 'unavailable'],
+    ])('maps %i %s to %s', async (status, googleStatus, code) => {
+      const { model } = modelWith(answer(status, google(status, googleStatus)));
+      const { error } = await collect(model.stream(REQUEST, live()));
+      expect(error).toMatchObject({ code, status, providerCode: googleStatus });
+    });
+
+    it('ignores a RetryInfo it cannot read', async () => {
+      const { model } = modelWith(
+        answer(429, google(429, 'RESOURCE_EXHAUSTED', [retryInfo('soon')])),
+      );
+      const { error } = await collect(model.stream(REQUEST, live()));
+      expect(error).toMatchObject({ code: 'rate_limited', retryAfterMs: undefined });
+    });
+  });
 
   it('maps 429 to rate_limited with the wait the provider asked for', async () => {
     const { model } = modelWith(

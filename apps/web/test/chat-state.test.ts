@@ -29,6 +29,7 @@ function message(
     latencyMs: null,
     createdAt: T0,
     feedback: null,
+    fallback: null,
     ...fields,
   };
 }
@@ -134,6 +135,44 @@ describe('chatReducer: a turn', () => {
     expect(state.activeLeafId).toBe('a2');
   });
 
+  it('names the model that took over before the first word, and the one it replaced', () => {
+    const state = run(
+      firstTurnState('Hi'),
+      event(meta('u1', 'a1')),
+      event({
+        type: 'fallback',
+        model: { id: 'workers-ai:@cf/openai/gpt-oss-120b', provider: 'workers-ai' },
+        from: 'groq:openai/gpt-oss-120b',
+        reason: 'rate_limited',
+      }),
+      event({
+        type: 'fallback',
+        model: { id: 'workers-ai:@cf/google/gemma-4-26b-a4b-it', provider: 'workers-ai' },
+        from: 'workers-ai:@cf/openai/gpt-oss-120b',
+        reason: 'unavailable',
+      }),
+      event({ type: 'delta', text: 'Hello' }),
+    );
+    expect(find(state, 'a1')).toMatchObject({
+      model: 'workers-ai:@cf/google/gemma-4-26b-a4b-it',
+      provider: 'workers-ai',
+      content: 'Hello',
+      fallback: { from: 'groq:openai/gpt-oss-120b', reason: 'rate_limited' },
+    });
+  });
+
+  it('shows an answer no model could take without a model', () => {
+    const noModel: StreamEvent = {
+      type: 'meta',
+      conversationId: 'c1',
+      userMessageId: 'u1',
+      assistantMessageId: 'a1',
+      traceId: 't1',
+    };
+    const state = run(firstTurnState('Hi'), event(noModel));
+    expect(find(state, 'a1')).toMatchObject({ model: null, provider: null, status: 'streaming' });
+  });
+
   it('keeps the error an answer failed with', () => {
     const error: ErrorBody = {
       code: 'rate_limited',
@@ -222,15 +261,30 @@ describe('chatReducer: loading and changes', () => {
   });
 
   it('keeps what only the screen knows about a message the server has closed', () => {
+    const fallback = { from: 'groq:openai/gpt-oss-120b', reason: 'timeout' } as const;
     const local: ChatState = {
       ...answered,
-      messages: [question, { ...answer, status: 'cancelled', interrupted: true }],
+      messages: [question, { ...answer, status: 'cancelled', interrupted: true, fallback }],
     };
     const state = chatReducer(local, {
       type: 'loaded',
       list: list([question, { ...answer, status: 'cancelled', content: 'Saved' }], 'a1'),
     });
-    expect(find(state, 'a1')).toMatchObject({ content: 'Saved', interrupted: true });
+    expect(find(state, 'a1')).toMatchObject({ content: 'Saved', interrupted: true, fallback });
+  });
+
+  it('shows the notice the server saved with the answer', () => {
+    const streamed = { from: 'groq:openai/gpt-oss-120b', reason: 'timeout' } as const;
+    const saved = { from: 'gemini:gemini-4-hydrogen', reason: 'no_consent' } as const;
+    const local: ChatState = {
+      ...answered,
+      messages: [question, { ...answer, fallback: streamed }],
+    };
+    const state = chatReducer(local, {
+      type: 'loaded',
+      list: list([question, { ...answer, fallback: saved }], 'a1'),
+    });
+    expect(find(state, 'a1')?.fallback).toEqual(saved);
   });
 
   it("follows the server's branch, unless an answer is being written", () => {

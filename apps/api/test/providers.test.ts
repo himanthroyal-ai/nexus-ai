@@ -1,9 +1,12 @@
-import { AppError, type ChatRequest } from '@nexus/core';
+import { AppError, findModel, MODELS, type ChatRequest, type ModelInfo } from '@nexus/core';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { chatModels } from '../src/providers';
-import { groqChatModel, groqSideModel } from '../src/providers/groq';
-import { scriptedModel } from '../src/providers/scripted';
+import { chatModelFor, configuredProviders, largestLimits, modelCatalog } from '../src/providers';
+import { geminiModel } from '../src/providers/gemini';
+import { groqModel } from '../src/providers/groq';
+import { ollamaModel } from '../src/providers/ollama';
+import { SCRIPTED_MODELS, scriptedModel } from '../src/providers/scripted';
+import { workersAiModel, type WorkersAiBinding } from '../src/providers/workers-ai';
 import { collect, textOf } from './helpers/chat';
 
 const ask = (content: string): ChatRequest => ({
@@ -16,34 +19,88 @@ const ask = (content: string): ChatRequest => ({
 
 const live = (): AbortSignal => new AbortController().signal;
 
-describe('chatModels', () => {
-  it.each(['development', 'test'])('uses the offline test model when asked, in %s', (stage) => {
-    const models = chatModels({ ...env, CHAT_MODEL: 'scripted', ENVIRONMENT: stage });
-    expect(models.chat.info).toMatchObject({ provider: 'scripted', model: 'scripted-chat' });
-    expect(models.side.info).toMatchObject({ provider: 'scripted', model: 'scripted-side' });
-  });
+function model(id: string): ModelInfo {
+  const entry = findModel(id);
+  if (!entry) throw new Error(`${id} is not in the registry`);
+  return entry;
+}
 
-  it.each(['production', 'staging', ''])('refuses the offline test model in %o', (stage) => {
-    expect(() =>
-      chatModels({ ...env, CHAT_MODEL: 'scripted', ENVIRONMENT: stage, GROQ_API_KEY: 'gsk_x' }),
-    ).toThrow('CHAT_MODEL=scripted is refused outside development and tests');
-  });
+/** A binding that must never be called: these tests only build adapters. */
+const unusedAi: WorkersAiBinding = {
+  run: () => Promise.reject(new Error('Workers AI was called')),
+};
 
-  it('uses Groq when its key is set: gpt-oss-120b answers, gpt-oss-20b does side tasks', () => {
-    const models = chatModels({ ...env, CHAT_MODEL: '', GROQ_API_KEY: 'gsk_test' });
-    expect(models.chat.info).toEqual({
-      provider: 'groq',
-      model: 'openai/gpt-oss-120b',
+/** Settings with every provider off, then `overrides`. */
+const settings = (overrides: Partial<Cloudflare.Env> = {}): Cloudflare.Env => ({
+  ...env,
+  CHAT_MODEL: '',
+  GROQ_API_KEY: '',
+  GEMINI_API_KEY: '',
+  OLLAMA_BASE_URL: '',
+  WORKERS_AI: 'off',
+  ENVIRONMENT: 'production',
+  ...overrides,
+});
+
+/** Records the URL and body of each request, and answers with an empty stream. */
+function recorder() {
+  const urls: string[] = [];
+  const bodies: unknown[] = [];
+  const headers: Headers[] = [];
+  const fetch: typeof globalThis.fetch = (input, init) => {
+    urls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    bodies.push(typeof init?.body === 'string' ? JSON.parse(init.body) : undefined);
+    headers.push(new Headers(init?.headers));
+    return Promise.resolve(new Response('data: [DONE]\n\n'));
+  };
+  return { urls, bodies, headers, fetch };
+}
+
+describe('modelCatalog', () => {
+  it.each(['development', 'test'])('routes between the offline test models in %s', (stage) => {
+    const catalog = modelCatalog(settings({ CHAT_MODEL: 'scripted', ENVIRONMENT: stage }));
+    expect(catalog.models).toBe(SCRIPTED_MODELS);
+    expect([...catalog.available]).toEqual(['scripted']);
+    const [chat, fast] = SCRIPTED_MODELS;
+    if (!chat || !fast) throw new Error('two offline models');
+    expect(catalog.adapter(chat, 'chat').info).toEqual({
+      provider: 'scripted',
+      model: 'scripted-chat',
       contextTokens: 8_000,
       outputTokens: 2_048,
     });
-    expect(models.side.info).toMatchObject({ provider: 'groq', model: 'openai/gpt-oss-20b' });
+    expect(catalog.adapter(fast, 'side').info.outputTokens).toBe(1_024);
   });
 
-  it('says plainly that no model is set up when there is no key', () => {
+  it.each(['production', 'staging', ''])('refuses the offline test models in %o', (stage) => {
+    expect(() =>
+      modelCatalog(settings({ CHAT_MODEL: 'scripted', ENVIRONMENT: stage, GROQ_API_KEY: 'gsk_x' })),
+    ).toThrow('CHAT_MODEL=scripted is refused outside development and tests');
+  });
+
+  it('routes between every registry model whose provider is set up', () => {
+    const catalog = modelCatalog(settings({ GROQ_API_KEY: 'gsk_test' }));
+    expect(catalog.models).toBe(MODELS);
+    expect([...catalog.available]).toEqual(['groq']);
+    expect(catalog.adapter(model('groq:openai/gpt-oss-20b'), 'side').info).toEqual({
+      provider: 'groq',
+      model: 'openai/gpt-oss-20b',
+      contextTokens: 8_000,
+      outputTokens: 1_024,
+    });
+  });
+
+  it('refuses to call a model whose provider is not set up', () => {
+    const catalog = modelCatalog(settings({ GROQ_API_KEY: 'gsk_test' }));
+    expect(() => catalog.adapter(model('gemini:gemini-4-hydrogen'), 'chat')).toThrow(
+      'gemini:gemini-4-hydrogen was routed to, but its provider is not set up',
+    );
+  });
+
+  it('says plainly that no model is set up when there is none', () => {
     let thrown: unknown;
     try {
-      chatModels({ ...env, CHAT_MODEL: '', GROQ_API_KEY: '' });
+      modelCatalog(settings());
     } catch (error) {
       thrown = error;
     }
@@ -52,26 +109,145 @@ describe('chatModels', () => {
   });
 });
 
-describe('Groq models', () => {
-  it.each([
-    ['chat', groqChatModel, 'openai/gpt-oss-120b'],
-    ['side', groqSideModel, 'openai/gpt-oss-20b'],
-  ])('asks Groq (%s) for hidden, low-effort reasoning', async (_role, make, model) => {
-    const bodies: unknown[] = [];
-    const urls: string[] = [];
-    const groq = make('gsk_test', (input, init) => {
-      urls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
-      bodies.push(typeof init?.body === 'string' ? JSON.parse(init.body) : undefined);
-      return Promise.resolve(new Response('data: [DONE]\n\n'));
-    });
-    await collect(groq.stream(ask('Hi'), live()));
-    expect(urls).toEqual(['https://api.groq.com/openai/v1/chat/completions']);
+describe('largestLimits', () => {
+  it('sizes the up-front check by the set-up model with the most room', () => {
+    const groqOnly = modelCatalog(settings({ GROQ_API_KEY: 'gsk_test' }));
+    expect(largestLimits(groqOnly)).toEqual({ contextTokens: 8_000, outputTokens: 2_048 });
+    const withWorkersAi = modelCatalog(
+      settings({ GROQ_API_KEY: 'gsk_test', WORKERS_AI: 'on', AI: unusedAi as unknown as Ai }),
+    );
+    // Gemma 4 holds 256,000 tokens on Workers AI.
+    expect(largestLimits(withWorkersAi)).toEqual({ contextTokens: 256_000, outputTokens: 4_096 });
+  });
+});
+
+describe('configuredProviders', () => {
+  it('finds none when nothing is set up', () => {
+    expect([...configuredProviders(settings())]).toEqual([]);
+  });
+
+  it('finds each provider by its setting', () => {
+    const all = configuredProviders(
+      settings({
+        GROQ_API_KEY: 'gsk_test',
+        GEMINI_API_KEY: 'AIza_test',
+        WORKERS_AI: 'on',
+        OLLAMA_BASE_URL: 'http://localhost:11434/v1',
+        ENVIRONMENT: 'development',
+      }),
+    );
+    expect([...all].sort()).toEqual(['gemini', 'groq', 'ollama', 'workers-ai']);
+  });
+
+  it.each(['production', 'test', ''])('refuses Ollama in %o: a server cannot reach it', (stage) => {
+    expect(() =>
+      configuredProviders(
+        settings({ OLLAMA_BASE_URL: 'http://localhost:11434/v1', ENVIRONMENT: stage }),
+      ),
+    ).toThrow('OLLAMA_BASE_URL is refused outside development');
+  });
+
+  it('runs the tests with Workers AI off, as CI must', () => {
+    expect(env.WORKERS_AI).toBe('off');
+  });
+});
+
+describe('chatModelFor', () => {
+  const everything = settings({
+    GROQ_API_KEY: 'gsk_test',
+    GEMINI_API_KEY: 'AIza_test',
+    WORKERS_AI: 'on',
+    AI: unusedAi as unknown as Ai,
+    OLLAMA_BASE_URL: 'http://localhost:11434/v1',
+    ENVIRONMENT: 'development',
+  });
+
+  it.each(MODELS.map((entry) => [entry.id, entry] as const))(
+    'builds %s from its registry entry',
+    (_id, entry) => {
+      const built = chatModelFor(entry, everything);
+      expect(built?.info).toEqual({
+        provider: entry.provider,
+        model: entry.model,
+        contextTokens: entry.provider === 'groq' ? 8_000 : entry.contextWindow,
+        outputTokens: entry.answerTokens,
+      });
+    },
+  );
+
+  it('gives side tasks a smaller answer reserve, never a larger one', () => {
+    const hydrogen = chatModelFor(model('gemini:gemini-4-hydrogen'), everything, 'side');
+    expect(hydrogen?.info.outputTokens).toBe(1_024);
+    const local = chatModelFor(model('ollama:qwen3.5:4b'), everything, 'side');
+    expect(local?.info.outputTokens).toBe(1_024);
+  });
+
+  it.each(MODELS.map((entry) => [entry.id, entry] as const))(
+    'builds nothing for %s when its provider is not set up',
+    (_id, entry) => {
+      expect(chatModelFor(entry, settings())).toBeUndefined();
+    },
+  );
+});
+
+describe('provider requests', () => {
+  it.each([['groq:openai/gpt-oss-120b'], ['groq:openai/gpt-oss-20b']])(
+    'asks Groq for %s with hidden, low-effort reasoning',
+    async (id) => {
+      const { urls, bodies, headers, fetch } = recorder();
+      const entry = model(id);
+      await collect(groqModel(entry, 'gsk_test', { fetch }).stream(ask('Hi'), live()));
+      expect(urls).toEqual(['https://api.groq.com/openai/v1/chat/completions']);
+      expect(headers[0]?.get('authorization')).toBe('Bearer gsk_test');
+      expect(bodies[0]).toMatchObject({
+        model: entry.model,
+        include_reasoning: false,
+        reasoning_effort: 'low',
+        max_completion_tokens: 100,
+      });
+    },
+  );
+
+  it.each([['gemini:gemini-4-hydrogen'], ['gemini:gemini-3.5-flash-lite']])(
+    'asks Gemini for %s through its OpenAI-compatible API, thinking briefly',
+    async (id) => {
+      const { urls, bodies, headers, fetch } = recorder();
+      const entry = model(id);
+      await collect(geminiModel(entry, 'AIza_test', { fetch }).stream(ask('Hi'), live()));
+      expect(urls).toEqual([
+        'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+      ]);
+      expect(headers[0]?.get('authorization')).toBe('Bearer AIza_test');
+      expect(bodies[0]).toMatchObject({
+        model: entry.model,
+        reasoning_effort: 'low',
+        max_tokens: 100,
+        stream: true,
+      });
+      expect(bodies[0]).not.toHaveProperty('max_completion_tokens');
+    },
+  );
+
+  it('asks Ollama on this computer, with thinking off and no real key', async () => {
+    const { urls, bodies, headers, fetch } = recorder();
+    const local = ollamaModel(model('ollama:qwen3.5:4b'), 'http://localhost:11434/v1/', { fetch });
+    await collect(local.stream(ask('Hi'), live()));
+    expect(urls).toEqual(['http://localhost:11434/v1/chat/completions']);
+    expect(headers[0]?.get('authorization')).toBe('Bearer ollama');
     expect(bodies[0]).toMatchObject({
-      model,
-      include_reasoning: false,
-      reasoning_effort: 'low',
-      max_completion_tokens: 100,
+      model: 'qwen3.5:4b',
+      reasoning_effort: 'none',
+      max_tokens: 100,
     });
+  });
+
+  it('refuses a registry entry from another provider', () => {
+    const groq = model('groq:openai/gpt-oss-120b');
+    const gemini = model('gemini:gemini-4-hydrogen');
+    expect(() => groqModel(gemini, 'gsk_test')).toThrow('is not a Groq model');
+    expect(() => geminiModel(groq, 'AIza_test')).toThrow('is not a Gemini model');
+    expect(() => ollamaModel(groq, 'http://localhost:11434/v1')).toThrow('is not an Ollama model');
+    expect(() => workersAiModel(groq, unusedAi)).toThrow('is not a Workers AI model');
   });
 });
 
@@ -102,6 +278,18 @@ describe('scriptedModel', () => {
     );
     expect(chunks).toEqual([]);
     expect(error).toMatchObject({ code: 'unavailable' });
+  });
+
+  it('fails only as the first choice with [[fallback]], so the next model answers', async () => {
+    const first = await collect(
+      scriptedModel({ delayMs: 0 }).stream(ask('Hi [[fallback]]'), live()),
+    );
+    expect(first.error).toMatchObject({ code: 'unavailable' });
+    const next = await collect(
+      scriptedModel({ model: 'scripted-fast', delayMs: 0 }).stream(ask('Hi [[fallback]]'), live()),
+    );
+    expect(next.error).toBeUndefined();
+    expect(textOf(next.chunks)).toContain('You said: “Hi”.');
   });
 
   it('reports a rate limit with [[busy]]', async () => {

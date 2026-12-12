@@ -8,9 +8,11 @@ import {
   type StreamEvent,
 } from '@nexus/shared';
 import { env } from 'cloudflare:workers';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
+import { TOO_FAST_MESSAGE } from '../src/routes/messages';
 import { BUSY_MESSAGE } from '../src/turn/runner';
+import { resetModelHealth } from './helpers/health';
 import {
   createTestKeys,
   interceptFetch,
@@ -30,16 +32,26 @@ beforeAll(async () => {
   token = await signToken(keys);
 });
 
+// Every test starts with healthy models: one test's staged rate limit must not route the next.
+beforeEach(async () => {
+  await resetModelHealth();
+});
+
 const BASE = 'https://nexus.example/api/v1/conversations';
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const USER_MESSAGE_ID = '22222222-2222-4222-8222-222222222201';
 const ASSISTANT_ID = '22222222-2222-4222-8222-222222222202';
 const OLD_ANSWER_ID = '22222222-2222-4222-8222-222222222203';
 
-function call(
-  path: string,
-  init: { method?: string; body?: string; token?: string } = {},
-): Promise<Response> {
+interface CallOptions {
+  readonly method?: string;
+  readonly body?: string;
+  readonly token?: string;
+  /** Bindings to replace, such as the limiter. */
+  readonly bindings?: Partial<Cloudflare.Env>;
+}
+
+function call(path: string, init: CallOptions = {}): Promise<Response> {
   return Promise.resolve(
     createApp({ auth: { keySet: () => keys.keySet } }).request(
       `${BASE}${path}`,
@@ -51,17 +63,35 @@ function call(
           'content-type': 'application/json',
         },
       },
-      env,
+      init.bindings ? { ...env, ...init.bindings } : env,
     ),
   );
 }
 
-const send = (conversationId: string, content = 'Hello', extra: { token?: string } = {}) =>
+const send = (
+  conversationId: string,
+  content = 'Hello',
+  extra: Pick<CallOptions, 'token' | 'bindings'> = {},
+) =>
   call(`/${conversationId}/messages`, {
     method: 'POST',
     body: JSON.stringify({ content, parentId: null }),
     ...extra,
   });
+
+/** A stand-in for the TURN_LIMITER binding: it allows, refuses or fails, and keeps the keys. */
+function limiter(outcome: boolean | Error) {
+  const keys: string[] = [];
+  return {
+    keys,
+    limit({ key }: RateLimitOptions): Promise<RateLimitOutcome> {
+      keys.push(key);
+      return outcome instanceof Error
+        ? Promise.reject(outcome)
+        : Promise.resolve({ success: outcome });
+    },
+  };
+}
 
 // ── A fake Groq ─────────────────────────────────────────────────────────────────────────────
 const sse = (payload: unknown): string =>
@@ -95,8 +125,9 @@ function groqAnswer(parts: readonly string[], request: RecordedRequest, hang = f
   return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
 }
 
-const modelOf = (request: RecordedRequest): unknown =>
-  (JSON.parse(request.body) as { model?: unknown }).model;
+/** A side task's request (a title): its system prompt names conversations. */
+const isTitleRequest = (request: RecordedRequest): boolean =>
+  request.body.includes('You name conversations.');
 
 // ── A fake Supabase ─────────────────────────────────────────────────────────────────────────
 function turnContext(overrides: Record<string, unknown> = {}) {
@@ -135,13 +166,14 @@ function backend(conversationId: string, options: Backend = {}) {
           );
         case '/rest/v1/rpc/finalize_turn':
         case '/rest/v1/rpc/save_summary':
+        case '/rest/v1/rpc/record_usage':
           return new Response(null, { status: 204 });
         case '/rest/v1/conversations':
           return json([{ id: conversationId }]);
       }
     }
     if (request.url.href === GROQ_URL) {
-      if (modelOf(request) === 'openai/gpt-oss-20b') {
+      if (isTitleRequest(request)) {
         return groqAnswer([delta(options.title ?? 'A title'), finish, DONE], request);
       }
       return (
@@ -193,6 +225,10 @@ function events(response: Response) {
   };
 }
 
+/** Each logged entry as one line of JSON. */
+const logged = (spy: { mock: { calls: unknown[][] } }): string[] =>
+  spy.mock.calls.map((entry) => JSON.stringify(entry[0]));
+
 const answerText = (list: readonly StreamEvent[]) =>
   list.map((event) => (event.type === 'delta' ? event.text : '')).join('');
 
@@ -224,10 +260,12 @@ describe('POST /api/v1/conversations/{id}/messages', () => {
     // The turn begins as the user, so Row Level Security applies…
     const [begin] = rpc(requests, 'begin_turn');
     expect(begin?.headers.get('authorization')).toBe(`Bearer ${token}`);
+    // With nothing used yet today, the whole free allowance is left: the full daily cap.
     expect(bodyOf(begin)).toEqual({
       p_conversation_id: conversationId,
       p_parent_id: null,
       p_content: 'Hello',
+      p_capacity_left: 1,
     });
     // …and the answer is saved with the secret key, for the verified user only.
     const [finalize] = rpc(requests, 'finalize_turn');
@@ -382,6 +420,39 @@ describe('POST /api/v1/conversations/{id}/messages', () => {
     });
   });
 
+  it('refuses answers started too quickly, before the runner or the database', async () => {
+    const conversationId = crypto.randomUUID();
+    const requests = interceptFetch(backend(conversationId));
+    const info = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const tooFast = limiter(false);
+
+    const response = await send(conversationId, 'Hello', { bindings: { TURN_LIMITER: tooFast } });
+
+    expect(response.status).toBe(429);
+    expect(ErrorEnvelopeSchema.parse(await response.json()).error).toMatchObject({
+      code: 'rate_limited',
+      message: TOO_FAST_MESSAGE,
+      retryable: true,
+    });
+    // Counted per user, by the id in their verified token.
+    expect(tooFast.keys).toEqual([USER_ID]);
+    expect(requests).toHaveLength(0);
+    expect(logged(info).some((line) => line.includes('"turn_rate_limited"'))).toBe(true);
+  });
+
+  it('lets the answer through when the limiter cannot be asked', async () => {
+    const conversationId = crypto.randomUUID();
+    interceptFetch(backend(conversationId));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const response = await send(conversationId, 'Hello', {
+      bindings: { TURN_LIMITER: limiter(new Error('The limiter is down')) },
+    });
+
+    expect((await events(response).rest()).at(-1)).toEqual({ type: 'done', status: 'complete' });
+    expect(logged(warn).some((line) => line.includes('"turn_rate_unchecked"'))).toBe(true);
+  });
+
   it('reports a failed answer in the stream, after saving it', async () => {
     const conversationId = crypto.randomUUID();
     const requests = interceptFetch(
@@ -396,6 +467,13 @@ describe('POST /api/v1/conversations/{id}/messages', () => {
 
     const list = await events(await send(conversationId)).rest();
 
+    // gpt-oss-120b was rate limited, then gpt-oss-20b, Groq's other model, was too.
+    expect(list[1]).toEqual({
+      type: 'fallback',
+      model: { id: 'groq:openai/gpt-oss-20b', provider: 'groq' },
+      from: 'groq:openai/gpt-oss-120b',
+      reason: 'rate_limited',
+    });
     expect(list.at(-2)).toMatchObject({
       type: 'error',
       error: {
@@ -406,7 +484,17 @@ describe('POST /api/v1/conversations/{id}/messages', () => {
     expect(list.at(-1)).toEqual({ type: 'done', status: 'error' });
     expect(bodyOf(rpc(requests, 'finalize_turn')[0])).toMatchObject({
       p_status: 'error',
-      p_usage: { outcome: 'rate_limited', error_code: 'provider_unavailable', input_tokens: 0 },
+      p_usage: {
+        model: 'groq:openai/gpt-oss-20b',
+        outcome: 'rate_limited',
+        fallback_from: 'groq:openai/gpt-oss-120b',
+        fallback_notice: { from: 'groq:openai/gpt-oss-120b', reason: 'rate_limited' },
+        attempts: [
+          { provider: 'groq', model: 'groq:openai/gpt-oss-120b', outcome: 'rate_limited' },
+        ],
+        error_code: 'provider_unavailable',
+        input_tokens: 0,
+      },
     });
   });
 
@@ -452,8 +540,26 @@ describe('POST /api/v1/conversations/{id}/messages/{messageId}/regenerate', () =
     expect(bodyOf(rpc(requests, 'begin_regenerate')[0])).toEqual({
       p_conversation_id: conversationId,
       p_assistant_id: OLD_ANSWER_ID,
+      p_capacity_left: 1,
     });
     expect(rpc(requests, 'begin_turn')).toHaveLength(0);
+  });
+
+  it('counts against the same limit as a new message', async () => {
+    const conversationId = crypto.randomUUID();
+    const requests = interceptFetch(backend(conversationId));
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const tooFast = limiter(false);
+
+    const response = await call(`/${conversationId}/messages/${OLD_ANSWER_ID}/regenerate`, {
+      method: 'POST',
+      bindings: { TURN_LIMITER: tooFast },
+    });
+
+    expect(response.status).toBe(429);
+    expect(ErrorEnvelopeSchema.parse(await response.json()).error.code).toBe('rate_limited');
+    expect(tooFast.keys).toEqual([USER_ID]);
+    expect(requests).toHaveLength(0);
   });
 
   it('reports an answer that is not in the conversation as not found', async () => {
@@ -482,6 +588,7 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
     role: string,
     minute: number,
     feedback: { rating: number; reason: string | null } | null = null,
+    fallback: { from: string; reason: string } | null = null,
   ) => ({
     id,
     parent_id: parentId,
@@ -495,6 +602,8 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
     output_tokens: null,
     latency_ms: null,
     created_at: `2026-12-11T10:0${String(minute)}:00.123456+00:00`,
+    fallback_from: fallback?.from ?? null,
+    fallback_reason: fallback?.reason ?? null,
     message_feedback: feedback,
   });
 
@@ -508,7 +617,14 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
         // Newest first, as asked.
         return json([
           row(ASSISTANT_ID, USER_MESSAGE_ID, 'assistant', 2, { rating: 1, reason: null }),
-          row(OLD_ANSWER_ID, USER_MESSAGE_ID, 'assistant', 1, { rating: -1, reason: 'incorrect' }),
+          row(
+            OLD_ANSWER_ID,
+            USER_MESSAGE_ID,
+            'assistant',
+            1,
+            { rating: -1, reason: 'incorrect' },
+            { from: 'workers-ai:@cf/openai/gpt-oss-120b', reason: 'rate_limited' },
+          ),
           row(USER_MESSAGE_ID, null, 'user', 0),
         ]);
       }
@@ -534,6 +650,12 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
     });
     expect(list.messages[1]?.feedback).toEqual({ rating: 'down', reason: 'incorrect' });
     expect(list.messages[2]?.feedback).toEqual({ rating: 'up', reason: null });
+    // An answer another model wrote keeps the notice its stream showed.
+    expect(list.messages[1]?.fallback).toEqual({
+      from: 'workers-ai:@cf/openai/gpt-oss-120b',
+      reason: 'rate_limited',
+    });
+    expect(list.messages[2]?.fallback).toBeNull();
 
     const query = requests.find((request) => request.url.pathname === '/rest/v1/messages');
     expect(query?.url.searchParams.get('conversation_id')).toBe(`eq.${conversationId}`);

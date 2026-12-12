@@ -17,7 +17,9 @@ export interface ConversationListState {
 }
 
 /** What this screen changed or learned about a conversation. */
-export type ConversationChanges = Partial<Pick<Conversation, 'title' | 'pinned' | 'updatedAt'>>;
+export type ConversationChanges = Partial<
+  Pick<Conversation, 'title' | 'pinned' | 'updatedAt' | 'modelPreference'>
+>;
 
 export type ConversationListAction =
   | { readonly type: 'reload' }

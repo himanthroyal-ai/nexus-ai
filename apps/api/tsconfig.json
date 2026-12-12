@@ -4,5 +4,11 @@
     // Runtime and binding types come from worker-configuration.d.ts (`pnpm types`).
     "types": ["@cloudflare/vitest-plugin/types"]
   },
-  "include": ["worker-configuration.d.ts", "src/**/*.ts", "test/**/*.ts", "vitest.config.ts"]
+  "include": [
+    "worker-configuration.d.ts",
+    "src/**/*.ts",
+    "test/**/*.ts",
+    "test-live/**/*.ts",
+    "vitest.config.ts"
+  ]
 }

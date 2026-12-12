@@ -29,6 +29,13 @@ export const FORBIDDEN = {
   403: { description: 'The request was refused.', content: errorContent },
 } as const;
 
+export const UNKNOWN_MODEL = 'That model isn’t available here. Choose another, or Auto.';
+
+/** A model choice the server doesn't know. */
+export const BAD_MODEL = {
+  400: { description: 'The request is invalid, or names an unknown model.', content: errorContent },
+} as const;
+
 /** Why a turn may not start. */
 export const TURN_REFUSALS = {
   403: { description: 'The account has not finished onboarding.', content: errorContent },
@@ -37,5 +44,8 @@ export const TURN_REFUSALS = {
     content: errorContent,
   },
   413: { description: 'The message is too long for the model.', content: errorContent },
-  429: { description: 'Today’s free messages are used up.', content: errorContent },
+  429: {
+    description: 'Messages came too quickly, or today’s free messages are used up.',
+    content: errorContent,
+  },
 } as const;

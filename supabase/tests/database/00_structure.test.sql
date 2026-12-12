@@ -83,7 +83,7 @@ select ok(
   'users cannot call finalize_turn (server only)'
 );
 select ok(
-  has_function_privilege('authenticated', 'public.begin_turn(uuid, uuid, text)', 'execute')
+  has_function_privilege('authenticated', 'public.begin_turn(uuid, uuid, text, real)', 'execute')
   and has_function_privilege('authenticated', 'public.get_thread(uuid)', 'execute'),
   'users can call begin_turn and get_thread'
 );

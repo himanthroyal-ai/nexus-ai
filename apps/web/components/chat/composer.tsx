@@ -2,7 +2,7 @@
 
 import { MESSAGE_MAX_CHARS } from '@nexus/shared';
 import { ArrowUpIcon, LoaderCircleIcon, SquareIcon } from 'lucide-react';
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useAutosize } from './use-autosize';
@@ -20,6 +20,8 @@ interface ComposerProps {
   /** ↑ in an empty composer edits the last message. */
   readonly onEditLast?: (() => void) | undefined;
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
+  /** Controls at the start of the bottom row, such as the model picker. */
+  readonly controls?: ReactNode;
 }
 
 /** Where messages are written. Enter sends, Shift+Enter starts a new line, Esc stops. */
@@ -33,6 +35,7 @@ export function Composer({
   waiting = false,
   onEditLast,
   textareaRef,
+  controls,
 }: ComposerProps) {
   useAutosize(textareaRef, value);
   const content = value.trim();
@@ -78,7 +81,8 @@ export function Composer({
             }
           }}
         />
-        <div className="flex items-center justify-end gap-3 px-3 pb-3">
+        <div className="flex items-center gap-3 px-3 pb-3">
+          <div className="flex min-w-0 flex-1 items-center">{controls}</div>
           {nearLimit ? (
             <span
               className={cn(

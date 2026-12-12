@@ -16,9 +16,10 @@ import { dbFailure } from '../db/errors';
 import { userDb } from '../db/user-db';
 import { validationHook } from '../errors';
 import { requireUser, type AuthOptions } from '../middleware/auth';
+import { isModelChoice } from '../providers';
 import type { AuthedEnv } from '../types';
 import { registerMessageRoutes } from './messages';
-import { BEARER, NOT_FOUND, SIGNED_IN_ERRORS } from './responses';
+import { BAD_MODEL, BEARER, NOT_FOUND, SIGNED_IN_ERRORS, UNKNOWN_MODEL } from './responses';
 
 const COLUMNS =
   'id, title, pinned, archived_at, project_id, model_preference, created_at, updated_at';
@@ -178,6 +179,7 @@ export const createConversationRoute = createRoute({
   responses: {
     201: conversationResponse('The new conversation.'),
     ...SIGNED_IN_ERRORS,
+    ...BAD_MODEL,
     ...NOT_FOUND,
   },
 });
@@ -208,6 +210,7 @@ export const updateConversationRoute = createRoute({
   responses: {
     200: conversationResponse('The conversation after the change.'),
     ...SIGNED_IN_ERRORS,
+    ...BAD_MODEL,
     ...NOT_FOUND,
   },
 });
@@ -222,6 +225,13 @@ export const deleteConversationRoute = createRoute({
   request: { params: IdParams },
   responses: { 204: { description: 'Deleted.' }, ...SIGNED_IN_ERRORS, ...NOT_FOUND },
 });
+
+/** A model choice must be `auto` or a model the server knows; null and absent are fine. */
+function requireModelChoice(env: Cloudflare.Env, choice: string | null | undefined): void {
+  if (typeof choice === 'string' && !isModelChoice(env, choice)) {
+    throw new AppError('bad_request', UNKNOWN_MODEL);
+  }
+}
 
 /** /api/v1/conversations. Every query runs with the caller's token, so RLS applies. */
 export function conversationRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
@@ -279,6 +289,7 @@ export function conversationRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEn
   app.openapi(createConversationRoute, async (c) => {
     const { user } = c.var;
     const body = c.req.valid('json');
+    requireModelChoice(c.env, body.modelPreference);
     const { data, error, status } = await userDb(c.env, user.accessToken)
       .from('conversations')
       .insert({
@@ -310,6 +321,7 @@ export function conversationRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEn
     const { user } = c.var;
     const { id } = c.req.valid('param');
     const patch = c.req.valid('json');
+    requireModelChoice(c.env, patch.modelPreference);
     const { data, error, status } = await userDb(c.env, user.accessToken)
       .from('conversations')
       .update(toUpdate(patch))
