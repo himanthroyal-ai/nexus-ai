@@ -4,7 +4,7 @@ _Last updated: 2026-12-13_
 
 ## Current phase
 
-**Phase 7 — Agentic system: built and verified locally** (approved 2026-12-13, branch `phase-7-agentic-system`). Every task is done and every check passes on this computer; the phase is complete once CI passes on GitHub and the pull request is merged. NEXUS starts using tools: exact arithmetic, dates and times, searching your documents, a summary of a whole document, questions about every row of a CSV file, and explaining code. A question that needs no tool is answered as before, with one model call. A task with several steps shows its steps as they run, with a plan when the model makes one, and has its answer checked against what the tools found. Anything that would change your data waits for your approval, showing exactly what it would do. Limits on steps, tool calls, requests and time keep every run inside the free tiers. Tasks, each verified on its own:
+**Phase 7 — Agentic system: complete** (2026-12-13, branch `phase-7-agentic-system`). Every exit criterion was met, locally and in CI on GitHub (pull request #9, which you approved merging into `main` once CI passed). NEXUS starts using tools: exact arithmetic, dates and times, searching your documents, a summary of a whole document, questions about every row of a CSV file, and explaining code. A question that needs no tool is answered as before, with one model call. A task with several steps shows its steps as they run, with a plan when the model makes one, and has its answer checked against what the tools found. Anything that would change your data waits for your approval, showing exactly what it would do. Limits on steps, tool calls, requests and time keep every run inside the free tiers. Tasks, each verified on its own:
 
 - [x] 1. **Tool calls in the model layer** (`packages/core/src/chat-model.ts` and `json-tool-calls.ts`, `apps/api/src/providers`). Done 2026-12-13.
   - **The contract:** a request can offer tools (each a name, a description and a JSON Schema for its arguments) and say whether the model may, must or must not call one. A stream returns each call whole, before a finish that says `tool_calls`. A conversation carries the calls and, for each, a `tool` message with its result.
@@ -213,7 +213,7 @@ _Last updated: 2026-12-13_
     - eval (15): the datasets, including labels that contradict themselves (refused), tool names that match the app's, follow-ups that match `documents-questions.v2`, and planted files as described; scoring a task (each kind of failure, approvals, canaries in actions, claims, model calls); the report; scoring the classifier.
     - core (9): conversions, digits in any script, words in code, dates and recall questions; a claimed sender (3 marked, 2 that must pass); the memory-off line; the memory rule only when its tool is offered.
     - web (1): the planted files as the parsers cut them.
-- [x] 8. **Tests, docs and the gate.** Done 2026-12-13.
+- [x] 8. **Tests, docs and the gate.** Done 2026-12-13; CI passed on GitHub (pull request #9).
   - **End to end** (`e2e/tasks.spec.ts`, new). These run on desktop and mobile, against the production build under `wrangler dev`, with the offline model. It calls the tools a message's markers name, and the tools themselves are the real ones.
     - **A task with a tool:** the calculator works a sum out and the answer is checked. The line above the answer says "Calculated · checked the answer" and opens to the steps and the checks. All of it comes back after a reload.
     - **Approve and deny:** asked to remember something, the answer waits on a card ("Approve this?"). Approved, the memory is saved and the answer finishes. Denied, nothing is saved, and the line says so.
@@ -249,7 +249,7 @@ _Last updated: 2026-12-13_
 | Ceiling and approval tests pass | ✅ the loop's (task 4) and the turn's (task 5) unit tests pass, and approval works live (task 5, and `pnpm e2e:live` again in task 8). In the browser, end to end (task 8): approve, deny, a reload while a card waits, carrying on, stopping, and the most steps a task may take |
 | Trace records exist for every step | ✅ every step is saved with its run, which keeps the turn's trace id, and each request of a run logs an `agent_run` line (task 5). The live check read them back. |
 
-**What I'll need from you:** your OK to commit Phase 7, push the branch and open the pull request. CI then runs on GitHub. Everything runs on the free plans already set up.
+**What I'll need from you:** nothing more for Phase 7: you approved merging pull request #9 into `main` once CI passed. Everything runs on the free plans already set up.
 
 **Phase 6 — Document intelligence & RAG: complete** (2026-12-13). Every exit criterion was met, locally and in CI on GitHub (pull request #8, merged 2026-12-13). Its tasks and tests are under "Completed modules".
 
@@ -275,7 +275,7 @@ _Last updated: 2026-12-13_
 | 4 Model provider system | ✅ Complete (2026-12-12) |
 | 5 Memory engine | ✅ Complete (2026-12-12) |
 | 6 Document intelligence & RAG | ✅ Complete (2026-12-13) |
-| 7 Agentic system | 🟡 In progress |
+| 7 Agentic system | ✅ Complete (2026-12-13) |
 | 8 Web research & multimodal | ⏳ |
 | 9 Advanced frontend | ⏳ |
 | 10 Testing & security | ⏳ |
@@ -951,6 +951,7 @@ Phase 7 (2026-12-13):
 | Secret scan (gitleaks 8.30.1) | No leaks in the 126 files Phase 7 adds or changes, or in the full history. Your Groq key and Cloudflare token appear in none of the 528 repository files and none of the 263 build files. | — |
 | Build | Static export ✅: 10 pages and the icon, each page with its own CSP; the leak guard checked 83 output files. Worker bundle 871.96 KiB (238.93 KiB gzipped) against a 64 MiB limit: 137 KiB more than Phase 6, with the agent's tools and the CSV reader (papaparse). | — |
 | Live checks and evaluation (by hand, 2026-12-13) | `pnpm e2e:live`: 4 of 4 passed (task 8). `pnpm --filter @nexus/eval eval:agent`: 29 of 37 tasks at the baseline and 34 of 37 after the fixes; the tool classifier finds 97.7% of the tools needed on the 72 messages it was tuned on, and 81.1% on 57 held out (task 7). `pnpm test:live tool-calls`: 24 checks on Groq's and Workers AI's five models (task 1). | — |
+| **CI on GitHub** (pull request #9, Ubuntu 24.04) | All three jobs passed in 7 min 31 s:<br>• 1,591 unit tests, and the Worker types match its configuration;<br>• database: 390 pgTAP tests on a freshly built database, no lint or advisor warnings, and the generated types match;<br>• end-to-end: 168 passed, 16 skipped by design, none needing a retry;<br>• gitleaks over the full history: no leaks.<br>The first run ran out of memory in the lint step, which then checked the whole repository in one process; it now checks one package at a time (task 8). The bundle size is identical to the Windows build. | Same as local |
 
 Phase 6 (2026-12-13):
 
@@ -1261,7 +1262,7 @@ Still open:
 
 Not deployed:
 - The spike's two Workers ran on your Cloudflare account on 2026-12-11 and were deleted the same day.
-- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, Phase 3 through #5, Phase 4 through #6, Phase 5 through #7 (the last three merged 2026-12-12) and Phase 6 through #8 (merged 2026-12-13). The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
+- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, Phase 3 through #5, Phase 4 through #6, Phase 5 through #7 (the last three merged 2026-12-12) and Phase 6 through #8 (merged 2026-12-13). Phase 7 is pull request #9. The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
 
 ## Account security (2026-12-11)
 
@@ -1274,7 +1275,6 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Your OK to commit Phase 7, push the branch and open the pull request.** CI then runs on GitHub. Once it passes and you approve, the pull request is merged, as before.
-2. **Phase 8 — Web research & multimodal**, when you approve it.
+1. **Phase 8 — Web research & multimodal**, when you approve it.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.
