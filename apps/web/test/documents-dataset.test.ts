@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { documentTypeOf } from '@nexus/core';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseDocument } from '@/lib/documents/parse';
 import { chunkInput, documentCreate } from '@/lib/documents/upload';
 
@@ -60,9 +60,13 @@ async function parsed(name: string) {
 }
 
 describe('the evaluation passages', () => {
-  vi.stubGlobal('fetch', (url: string) =>
-    Promise.resolve(new Response(readFileSync(path.join(CMAPS, url.slice(CMAP_URL.length))))),
-  );
+  // The character maps come from pdfjs-dist, as the app serves them from public/pdfjs/cmaps.
+  // Before each test: the config puts the real `fetch` back after every test.
+  beforeEach(() => {
+    vi.stubGlobal('fetch', (url: string) =>
+      Promise.resolve(new Response(readFileSync(path.join(CMAPS, url.slice(CMAP_URL.length))))),
+    );
+  });
 
   it('are what the parsers cut from the makerspace files (v1)', async () => {
     const documents = [];
