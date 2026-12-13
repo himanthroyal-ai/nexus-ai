@@ -6,7 +6,9 @@ import { BrandMark } from '@/components/shell/brand';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { fallbackText, formatDuration, modelLabel, savedErrorText } from '@/lib/chat/labels';
-import type { ChatMessage } from '@/lib/chat/state';
+import { awaitedStep, runWaits, type ChatMessage, type Decision } from '@/lib/chat/state';
+import { AgentTimeline } from './agent-timeline';
+import { ApprovalCard, CarryOnRow } from './approval-card';
 import { BranchNav } from './branch-nav';
 import { CopyButton } from './copy-button';
 import { FeedbackButtons } from './feedback-buttons';
@@ -27,6 +29,12 @@ interface AssistantMessageProps {
   readonly onRate: (request: FeedbackRequest | null) => void;
   /** Opens a cited document at its passage; the same function between renders. */
   readonly onOpenSource?: OpenSource | undefined;
+  /** Approves or denies the call the answer's task waits on. */
+  readonly onDecide?: ((decision: Decision) => void) | undefined;
+  /** Carries on a task that paused between requests. */
+  readonly onCarryOn?: (() => void) | undefined;
+  /** This answer's task is being carried on now: with this decision, or `carry_on`. */
+  readonly resuming?: Decision | 'carry_on' | null | undefined;
 }
 
 /** An answer: unboxed Markdown, what became of it, and its trust strip. */
@@ -39,10 +47,19 @@ export function AssistantMessage({
   onSelectVersion,
   onRate,
   onOpenSource,
+  onDecide,
+  onCarryOn,
+  resuming = null,
 }: AssistantMessageProps) {
   const empty = message.content === '';
   const failed = message.status === 'error';
   const index = versions.findIndex((version) => version.id === message.id);
+  const { run } = message;
+  // An open answer whose task waits for the user isn't finished: it has no actions yet.
+  const open = message.status === 'pending' || message.status === 'streaming';
+  const waiting = open && runWaits(run);
+  const awaited = open ? awaitedStep(run) : undefined;
+  const working = run !== null && run.steps.length > 0;
   return (
     <div className="flex gap-3">
       <BrandMark className="mt-0.5 size-6" />
@@ -55,7 +72,8 @@ export function AssistantMessage({
             <span>{fallbackText(message.fallback, message.model, streaming)}</span>
           </p>
         ) : null}
-        {streaming && empty ? <Thinking /> : null}
+        {run === null ? null : <AgentTimeline run={run} streaming={streaming} />}
+        {streaming && empty && !working ? <Thinking /> : null}
         {empty ? null : (
           <Markdown
             text={message.content}
@@ -64,8 +82,22 @@ export function AssistantMessage({
             onOpenSource={onOpenSource}
           />
         )}
+        {awaited && onDecide ? (
+          <ApprovalCard
+            step={awaited}
+            deciding={resuming === 'approve' || resuming === 'deny' ? resuming : null}
+            disabled={busy && resuming === null}
+            onDecide={onDecide}
+          />
+        ) : null}
+        {open &&
+        run?.status === 'paused' &&
+        (!streaming || resuming === 'carry_on') &&
+        onCarryOn ? (
+          <CarryOnRow carrying={resuming === 'carry_on'} disabled={busy} onCarryOn={onCarryOn} />
+        ) : null}
 
-        {streaming ? null : (
+        {streaming || waiting ? null : (
           <>
             <SourceList
               citations={message.citations}

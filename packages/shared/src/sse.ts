@@ -56,24 +56,62 @@ export const DeltaEventSchema = z.object({
   text: z.string(),
 });
 
+/** How a step of an agent run stands, as `tool_executions` keeps it. */
+export const StepStatusSchema = z.enum([
+  'running',
+  'awaiting_approval',
+  'succeeded',
+  'failed',
+  'denied',
+  'timeout',
+  'cancelled',
+]);
+export type StepStatus = z.infer<typeof StepStatusSchema>;
+
+/**
+ * A step of an agent run (ARCHITECTURE §5.3), each time it starts or changes: the plan, a call
+ * to a tool, or the check of the answer against what the tools found. The timeline shows its
+ * summary, and opens to its input and output.
+ */
 export const StepEventSchema = z.object({
   type: z.literal('step'),
   runId: Id,
-  index: z.number().int().nonnegative(),
-  kind: z.enum(['plan', 'tool', 'verify', 'note']),
-  label: z.string().min(1),
-  status: z.enum(['running', 'done', 'failed']),
-  detail: z.string().optional(),
+  /** Its number in the run, from 0: a later event for the same number replaces it. */
+  step: z.number().int().nonnegative().max(499),
+  kind: z.enum(['plan', 'tool', 'check']),
+  /** For a call: the tool, as the model named it. */
+  tool: z.string().min(1).max(64).optional(),
+  status: StepStatusSchema,
+  /** The step in a line: "Found 3 passages in 2 documents". */
+  summary: z.string().max(300).optional(),
+  /** For a call that changes something: the exact action the user approves or denies. */
+  action: z.string().min(1).max(600).optional(),
+  input: z.unknown().optional(),
+  output: z.unknown().optional(),
+  /** Why it failed, or wasn't run. */
+  error: z.string().max(2000).optional(),
+  latencyMs: z.number().nonnegative().optional(),
 });
+export type StepEvent = z.infer<typeof StepEventSchema>;
 
+/**
+ * A call waits for the user's decision, and the stream ends (`done`, paused). Approving or
+ * denying it carries the run on in a new request.
+ */
 export const ApprovalRequiredEventSchema = z.object({
   type: z.literal('approval_required'),
   runId: Id,
-  executionId: Id,
-  tool: Id,
-  arguments: z.record(z.string(), z.unknown()),
+  step: z.number().int().nonnegative().max(499),
+  tool: z.string().min(1).max(64),
+  /** Exactly what it would do. */
+  action: z.string().min(1).max(600),
+  input: z.unknown().optional(),
 });
 
+/**
+ * The run carries on in a new request, which the client opens at once: this one has done what
+ * it may. The stream then ends (`done`, paused).
+ */
 export const ContinueEventSchema = z.object({
   type: z.literal('continue'),
   runId: Id,
@@ -107,8 +145,9 @@ export const CitationsEventSchema = z.object({
 });
 
 /**
- * The answer's text as saved, sent before its citations when it differs from what streamed:
- * citation marks that matched no source were taken out.
+ * The answer's text so far, in place of what streamed. At the end, before its citations, when
+ * citation marks that matched no source were taken out. During an agent run, when what streamed
+ * last is dropped: a reply that failed, or an answer the check asked to write again.
  */
 export const RevisedEventSchema = z.object({
   type: z.literal('revised'),
@@ -154,7 +193,8 @@ export const ErrorEventSchema = z.object({
 
 export const DoneEventSchema = z.object({
   type: z.literal('done'),
-  status: z.enum(['complete', 'cancelled', 'error']),
+  /** `paused`: the answer isn't finished. A run waits for approval, or carries on at once. */
+  status: z.enum(['complete', 'cancelled', 'error', 'paused']),
 });
 
 export const StreamEventSchema = z.discriminatedUnion('type', [

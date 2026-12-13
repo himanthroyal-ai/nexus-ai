@@ -1,13 +1,7 @@
-import {
-  ConversationSchema,
-  createSseParser,
-  MessageListSchema,
-  parseStreamEvent,
-  type StreamEvent,
-} from '@nexus/shared';
+import { ConversationSchema, MessageListSchema } from '@nexus/shared';
 import type { Page } from '@playwright/test';
 import { expect as baseExpect, test } from './fixtures';
-import type { TestUser } from './support/supabase';
+import { only, send } from './support/stream';
 
 /*
  * The live check (`pnpm e2e:live`, see playwright.live.config.ts): the real app answering with
@@ -20,52 +14,6 @@ const expect = baseExpect.configure({ timeout: 60_000 });
 
 const ANSWER_MODEL = { id: 'groq:openai/gpt-oss-120b', provider: 'groq' };
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message NEXUS' });
-
-interface Arrival {
-  readonly event: StreamEvent;
-  /** Milliseconds after the message was sent. */
-  readonly at: number;
-}
-
-/**
- * Sends a message through the API and reads its answer stream as it arrives, with the app's own
- * parser. (A browser test only sees the stream once it has ended.)
- */
-async function send(
-  origin: string,
-  user: TestUser,
-  conversationId: string,
-  content: string,
-): Promise<Arrival[]> {
-  const sentAt = performance.now();
-  const response = await fetch(`${origin}/api/v1/conversations/${conversationId}/messages`, {
-    method: 'POST',
-    headers: { authorization: user.bearer, 'content-type': 'application/json' },
-    body: JSON.stringify({ content, parentId: null }),
-  });
-  expect(response.status).toBe(200);
-  if (response.body === null) throw new Error('The answer stream has no body.');
-
-  const arrivals: Arrival[] = [];
-  const parser = createSseParser((message) => {
-    arrivals.push({ event: parseStreamEvent(message), at: performance.now() - sentAt });
-  });
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parser.push(decoder.decode(value, { stream: true }));
-  }
-  parser.push(decoder.decode());
-  return arrivals;
-}
-
-function only<T extends StreamEvent['type']>(arrivals: readonly Arrival[], type: T) {
-  return arrivals
-    .map(({ event }) => event)
-    .filter((event): event is Extract<StreamEvent, { type: T }> => event.type === type);
-}
 
 test('Groq streams an answer, names the chat, and the app keeps both', async ({
   memberPage: page,

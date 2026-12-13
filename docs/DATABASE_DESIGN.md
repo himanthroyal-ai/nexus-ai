@@ -87,8 +87,8 @@ The **memory policy** (what may be stored) lives in code and is enforced before 
 | Table | Key columns | Notes |
 |---|---|---|
 | `tool_definitions` | `id` (text, e.g. `calculator`), `version`, `description`, `input_schema` jsonb, `permission` (`read_only`/`external_read`/`consequential`), `requires_approval`, `enabled` | System-managed mirror of the code registry (code is the source of truth; the table allows admin enable/disable and analytics joins). Read-only to users. |
-| `agent_runs` | `owner_id`, `conversation_id` (FK⇢owner), `message_id`, `goal`, `plan` jsonb, `status` (`planning`/`running`/`awaiting_approval`/`succeeded`/`failed`/`cancelled`), `iterations`, `max_iterations`, `trace_id`, `started_at`, `finished_at` | Persisted so a run can pause for user approval and resume in a later request. |
-| `tool_executions` | `run_id` (FK⇢owner), `owner_id`, `tool_id` (FK), `step`, `input` jsonb (redacted), `output` jsonb (truncated ≤ 16 KB), `status` (`awaiting_approval`/`running`/`succeeded`/`failed`/`denied`/`timeout`), `error`, `approved_at`, `latency_ms` | Written by the Worker (secret key) only. Users can read their own. |
+| `agent_runs` | `owner_id`, `conversation_id` (FK⇢owner), `message_id`, `goal`, `plan` jsonb, `status` (`planning`/`running`/`awaiting_approval`/`paused`/`succeeded`/`failed`/`cancelled`), `iterations`, `max_iterations`, `tool_calls`, `passage_ids` uuid[], `memory_ids` uuid[], `state` jsonb (≤ 512 KB), `error_code`, `trace_id`, `started_at`, `finished_at` | Persisted so a run can pause for user approval, or for the next request, and resume in a later request. *(Phase 7)* `state` is what the Worker carries on from, and `memory_ids` the memories its first prompt held. Users can't read either, and `state` is dropped when the run ends (§12). |
+| `tool_executions` | `run_id` (FK⇢owner), `owner_id`, `step` (< 500), `kind` (`plan`/`tool`/`check`), `tool_id` (FK), or `tool_name` for a name that is no tool, `call_id`, `input` jsonb (redacted, ≤ 16 KB), `output` jsonb (truncated ≤ 16 KB), `summary`, `action` (what the user approves), `status` (`awaiting_approval`/`running`/`succeeded`/`failed`/`denied`/`timeout`/`cancelled`), `error_code`, `error`, `approved_at`, `latency_ms` | Written by the Worker (secret key) only. Users can read their own. |
 
 ### 3.6 Models, usage & operations
 
@@ -115,7 +115,7 @@ All tables have RLS **enabled**; `anon` has no grants on any application table.
 | document_chunks | own | — (service) | — (service) | cascade |
 | knowledge_base_documents | own | own | — | own |
 | tool_definitions, model_providers, models | all authenticated | — (service) | admin² | — |
-| agent_runs, tool_executions | own | — (service) | — (service) | cascade |
+| agent_runs, tool_executions | own (runs: every column but `state` and `memory_ids`) | — (service) | — (service) | cascade |
 | model_usage, user_daily_usage | own | — (service) | — (service) | — |
 | audit_logs | own | — (service) | — | — (retention cron) |
 
@@ -146,10 +146,11 @@ A request gets at most 50 external subrequests, and every round trip to Postgres
 | `insert_document_chunks(owner_id, document_id, model, chunks jsonb)` | system | *(Phase 6)* Up to 16 passages with their embeddings. Sending one again replaces it, so batches can be retried and uploads resumed. Saving ends the document's claim. |
 | `finish_document(owner_id, document_id)`, `fail_document(owner_id, document_id, error)` | system | *(Phase 6)* Marks a document ready once every passage is in, or failed with a short error code, dropping its passages. |
 | `delete_document(owner_id, document_id)` | system | *(Phase 6)* Deletes a document, with its passages and its places in knowledge bases, and writes the audit entry (its size and passage count, never its name). Returns its file's path, for the Worker to delete from Storage. |
-| `agent_checkpoint(owner_id, run_id, state, steps jsonb)` | system | Buffered write of agent run state and tool executions. |
-| `save_memories(owner_id, conversation_id, message_id, model, memories, duplicate_similarity?)` | system | *(Phase 5)* Saves up to 3 screened memories from a turn in one transaction: new ones, reinforcements of identical or near-identical text, and replacements. Nothing while memory or automatic remembering is off, and nothing new past 500. |
+| `agent_checkpoint(owner_id, run_id, run, steps?, answer?)` | system | *(Phase 7)* Saves a run's progress in one round trip: its status and counters, up to 50 steps added or changed, and the answer's text so far. The first checkpoint starts the run, and only for the owner's answer still being written. A run waiting for approval waits on exactly one step. A run that ends drops its state and cancels the steps it left unfinished. A run that had already ended (its answer was stopped) returns its status unchanged, which tells the Worker to stop. The first checkpoint also saves the memories the run's prompt held (`memory_ids`) (§12). |
+| `resume_agent_run(owner_id, conversation_id, run_id, decision?)` | system | *(Phase 7)* Carries on a paused run, or one waiting for approval with the owner's decision (`approve` or `deny`), taken once, and only through the run's own conversation. Returns the run with its state, the step decided, the passages its answer may cite, by number, and the turn's context: the conversation, its thread up to the question, the user's settings, and the memories the run's prompt held (§12). |
+| `save_memories(owner_id, conversation_id, message_id, model, memories, duplicate_similarity?, asked?)` | system | *(Phase 5)* Saves up to 3 screened memories from a turn in one transaction: new ones, reinforcements of identical or near-identical text, and replacements. Nothing while memory or automatic remembering is off, and nothing new past 500. *(Phase 7)* With `asked`, a memory the user asked for and approved word for word (the `save_memory` tool): automatic remembering being off doesn't stop it, but memory being off still does. |
 | `forget_memories(owner_id, memory_id?)` | system | *(Phase 5)* Forgets one memory or all of them, and writes the audit log entry (a count, never the text). |
-| `rollup_usage()`, `purge_expired_memories()`, `document_cleanup(limit?)`, `keepalive()` | system (cron) | Maintenance done inside Postgres, because cron Workers also get only 10 ms of CPU. *(Phase 6)* `document_cleanup` deletes documents left unfinished for a day and returns the files no document owns, for the Worker to delete (§6, §11). |
+| `rollup_usage()`, `purge_expired_memories()`, `document_cleanup(limit?)`, `agent_cleanup(limit?)`, `keepalive()` | system (cron) | Maintenance done inside Postgres, because cron Workers also get only 10 ms of CPU. *(Phase 6)* `document_cleanup` deletes documents left unfinished for a day and returns the files no document owns, for the Worker to delete (§6, §11). *(Phase 7)* `agent_cleanup` ends runs left behind and deletes runs that ended over 30 days ago (§12). |
 
 **Retrieval functions** (`security invoker`):
 
@@ -192,7 +193,7 @@ Default per-user quotas (configurable, enforced server-side): 25 documents, 3,00
 - Forward-only SQL files `supabase/migrations/<timestamp>_<name>.sql`, generated with the Supabase CLI and reviewed in PRs.
 - Backward compatible by default: add columns nullable/with defaults → back-fill → enforce; never rename/drop in the same release that stops using a column.
 - Every migration is applied to a local Supabase (Docker) in CI, followed by pgTAP RLS tests, before `supabase db push` to production. Since Phase 2 the same CI job also lints the schema, runs the security advisors and checks that the generated TypeScript types match.
-- Seed data (`supabase/seed.sql`): providers, models, tool definitions — no user data.
+- Seed data (`supabase/seed.sql`): providers — no user data. Models arrive with the router (Phase 4). *(Phase 7)* Tool definitions arrive in a migration generated from the code's tool catalog, which a test keeps in step (§12).
 
 ## 9. Phase 2 implementation notes
 
@@ -249,3 +250,24 @@ The document store's migration (`20261212160000_document_store.sql`) made these 
   - `finalize_turn` saves passage citations `{source_type: 'chunk', chunk_id, ordinal, title, quote, verified}`, numbered as in the prompt and checked by the server. Each passage is joined to the owner's `document_chunks`: one deleted while the answer was written, or someone else's, is saved without its link, title or quote, so the answer is still saved (before, the foreign key failed it).
   - `p_private_context` sets `conversations.private_context` and nothing ever clears it. `private.turn_context` returns it, so `begin_turn` and `begin_regenerate` tell the router that the history holds private context (SECURITY §9).
   - `forget_cited_passage` is a `before update of chunk_id` trigger on `message_citations`: when deleting a document clears a citation's `chunk_id`, it clears the quote and the title too. pgTAP checks it for deletion through the server and through the Data API.
+
+## 12. Phase 7 implementation notes
+
+The agent runs' migration (`20261213120000_agent_runs.sql`) made these decisions:
+
+- **Only the Worker writes runs and their steps**, with the secret key, as for documents. A run's owner is the user the Worker verified: `resume_agent_run` finds a run only by its id and that owner, so to anyone else it reads as not found. A user can't approve a call in someone else's run, or in their own through the Data API.
+- **One round trip per save.** `agent_checkpoint` saves the run, a batch of up to 50 steps and the answer's text so far together. The Worker saves when a run pauses, when it ends, and every few steps between. A step that ended stays as it ended, so a step can be sent again safely.
+- **Users read their runs, but not the state.** Column grants hide `state`, which holds the model's messages so far, with tool results in them. The timeline reads the steps: what each did in a line (`summary`), and the exact action waiting for approval (`action`).
+- **A decision is taken once.** Only a run waiting for approval takes one. The step it waits on becomes `running` (with `approved_at`) or `denied` in the same transaction as the run, so a second click, or a second tab, gets `run_not_resumable`.
+- **Pausing for the next request (`paused`).** A run that runs short of room in one request (its subrequests or its time) is saved and carried on by the next one, which the browser opens at once. It needs no decision.
+- **An answer that stops ends its run.** A trigger on `messages` (`private.end_answer_runs`) ends the run writing an answer when the answer is stopped, closed by a newer turn, or fails. It cancels the call the run waited on, so a stopped answer can't be approved later. It runs as the table owner because users can't write runs.
+- **Runs left behind** are ended by the hourly `agent_cleanup`. A run still working after an hour was left by a request that died: it fails. One paused for an hour, or waiting a week for approval, was left by its user: it is cancelled. Either way its answer closes too.
+- **Ended runs are deleted after 30 days**, with their steps: the answer keeps its text and citations, but not the timeline of the steps that wrote it. A run's state is dropped as soon as it ends, so only waiting runs hold one.
+- **Passages keep their numbers.** `passage_ids` lists the passages a run numbered, in order: `[1]` is the first. `resume_agent_run` returns those that are still the owner's, so a document deleted meanwhile leaves a gap, never a renumbering that would point a citation at the wrong passage.
+- **The tool definitions mirror the code.** `packages/core/test/tool-catalog.test.ts` builds the rows from `toolCatalog` and compares them with the newest migration that sets them. When the tools change, the test fails and prints the SQL for a new migration. A tool the code drops keeps its row, for the steps that used it, but is disabled. A call to a name that is no tool is saved with `tool_name` instead of `tool_id`.
+
+The resume migration (`20261213140000_agent_resume.sql`) added what a run's later requests need:
+
+- **A run carries on with the prompt it started with.** Its later requests need the conversation before its answer, the user's settings and the memories its first prompt held. `memory_ids` keeps those memories, best first, from the first checkpoint. `resume_agent_run` returns them with the turn's context (what `begin_turn` returned for the run's answer) in the same round trip. A memory forgotten, replaced or expired meanwhile is left out, and none come back while memory is off. The rest keep the run's order, each with similarity 0, because nothing compares them with the message again.
+- **Only through its own conversation.** `resume_agent_run` takes the conversation the request names, and a run in any other reads as not found (`run_not_found`). Turns of a conversation run one at a time, so a run can't carry on beside a newer turn.
+- **A memory the user asked for** is saved by `save_memories` with `asked`, after the user approved its exact words. Automatic remembering being off doesn't stop it, since the user asked. Memory being off still does. The tool screens the memory with the usual rules before the user is asked.

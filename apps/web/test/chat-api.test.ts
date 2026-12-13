@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, fetchUsage } from '@/lib/api';
 import {
   clearRating,
+  continueRun,
   createConversation,
   fetchModels,
   rateAnswer,
@@ -112,6 +113,23 @@ describe('sendMessage and regenerateAnswer', () => {
     expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ documents });
     expect(header(calls[0], 'content-type')).toBe('application/json');
     expect(calls[1]?.init.body).toBeUndefined();
+  });
+
+  it("carries an answer's task on, with the user's decision or with none", async () => {
+    const calls = answerWith(eventStream, eventStream);
+    const run = '00000000-0000-4000-8000-0000000000f1';
+
+    await continueRun(CONVERSATION, run, new AbortController().signal, 'approve');
+    await continueRun(CONVERSATION, run, new AbortController().signal);
+
+    expect(calls.map((call) => [call.url, call.init.method])).toEqual([
+      [`${base}/runs/${run}`, 'POST'],
+      [`${base}/runs/${run}`, 'POST'],
+    ]);
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ decision: 'approve' });
+    expect(header(calls[0], 'accept')).toBe('text/event-stream');
+    expect(calls[1]?.init.body).toBeUndefined();
+    expect(header(calls[1], 'content-type')).toBeUndefined();
   });
 
   it("throws the server's reason when it refuses to start an answer", async () => {

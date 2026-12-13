@@ -461,6 +461,13 @@ describe('prompts', () => {
     expect(chatSystemPrompt({ now })).toContain('(if unclear: English)');
   });
 
+  it("says when memory is off, so the model doesn't promise to remember", () => {
+    expect(chatSystemPrompt({ now, memoryOff: true })).toContain(
+      "If asked to remember something, say plainly that it won't be remembered",
+    );
+    expect(chatSystemPrompt({ now })).not.toContain('Memory is off');
+  });
+
   it('asks for a title from the first message only', () => {
     const request = titleRequest(words(2_000));
     expect(request.map((m) => m.role)).toEqual(['system', 'user']);

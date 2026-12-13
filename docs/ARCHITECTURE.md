@@ -278,11 +278,13 @@ stateDiagram-v2
     DirectAnswer --> [*]
 ```
 
+- **Classify costs no model call.** A check of the message (`chooseTools`) picks the tools its turn may offer: arithmetic (in digits of any script, and quantities to convert), dates, code, a memory the user asks for (not a question about what NEXUS remembers), a change to a knowledge base, and the document tools whenever Docs is on (the CSV query for rows and totals, and the calculator for a share of them). Words inside code ask for nothing. A turn offered none is answered directly, in one call, as before. One offered tools is answered by a model that can call them, with room kept for their results; when none is ready, it is answered directly too.
 - **Native tool calling** where the model supports it, with a JSON-schema fallback otherwise.
 - **Two budgets.**
-  - *Per request:* a guard stops at ~40 external subrequests and ≤ 4 steps.
-  - *Per run:* a cap on iterations, tool calls and wall-clock time.
-- **Continuation.** When a request's budget is nearly spent, the run state is checkpointed in one RPC and the stream emits `continue`; the browser immediately opens the next request. Long research runs therefore never hit the 50-subrequest wall.
+  - *Per request:* at most 48 outbound requests (the Worker's limit is 50) and 75 seconds, of which a new turn keeps 26 requests for its own work and a resumed one 17; and at most 4 model replies.
+  - *Per run:* 8 replies, 12 tool calls, 30 outbound requests and 3 minutes of work (waiting for the user doesn't count).
+- **Continuation.** When a request can't afford the run's next step, the run state is checkpointed in one RPC and the stream emits `continue`, then `done` (paused); the browser immediately opens the next request. Long research runs therefore never hit the 50-subrequest wall.
+- **Carrying a run on.** The next request is `POST /api/v1/conversations/{id}/runs/{runId}`: with no body after `continue`, or with `{ "decision": "approve" | "deny" }` after `approval_required`. `resume_agent_run` takes a decision once, only for the run's owner and in its own conversation, and returns the run with the turn's context, so the run carries on with the same tools, passages (under the same numbers), memories and room.
 - **Recorded and visible.** Every step is recorded (`agent_runs`, `tool_executions`, written in buffered batches) and streamed to the UI timeline.
 - **Concurrency.** Parallel page fetches are capped at 4, under the Worker's 6 concurrent connections.
 
@@ -295,17 +297,17 @@ The browser uses `POST` with a `fetch` stream, not `EventSource`, because `Event
 | `meta` | Message ids, conversation id, chosen model/provider (absent when no model can answer), trace id |
 | `fallback` | Another model writes the answer, before its first word: the new model, the one it replaced, and why (§5.1, §7) |
 | `delta` | Text fragment |
-| `step` | Agent timeline update (planning / tool start / tool result summary / verifying) |
-| `approval_required` | Run id, tool, exact arguments |
-| `continue` | Run id; the client should resume immediately |
+| `step` | Agent timeline update: run id, step number, kind (`plan`, `tool` or `check`), the tool, its status (running, awaiting approval, succeeded, failed, denied, timed out, cancelled), a one-line summary, and its input, output, error and latency. A later event for the same number replaces it. |
+| `approval_required` | Run id, step, tool, the exact action in words, and its arguments. The stream then ends (`done`, paused). |
+| `continue` | Run id; the client should carry the run on immediately (§5.3). The stream then ends (`done`, paused). |
 | `revised` | The answer's text as saved, when it differs from the deltas: marks that cited no passage were removed, and each mark is written as `[n]` (§9) |
 | `citations` | `[n]` → source (document/page/snippet, or URL/title), and whether what the answer says with it was found in it (`verified`) |
-| `checks` | What the server checked, for the trust strip: the passages used, citations checked, citations removed, passages that read like instructions, a search by words only |
+| `checks` | What the server checked, for the trust strip: the passages used, citations checked, citations removed, passages that read like instructions, a search by words only, and the answer's numbers against what the tools found |
 | `title` | The chat's new automatic title (see §5.1). The sidebar and the browser tab update at once. |
 | `memories` | The memories the answer used (§9), with the answer's end: the "memory used" chip lists them |
 | `usage` | Tokens, latency, quota-remaining hint |
 | `error` | Code, user-safe message, retryable flag, trace id |
-| `done` | Final status |
+| `done` | Final status: `complete`, `cancelled`, `error`, or `paused` (a run waits for approval, or carries on in the next request) |
 
 A comment heartbeat every 15 s keeps idle connections open. If the connection drops, the client reloads the persisted message; there's no partial-stream resume in v1.
 
@@ -419,6 +421,10 @@ If retrieval finds nothing relevant, the answer says so instead of guessing. Not
     - memory relevance;
     - tool success rate;
     - latency.
+  - **The agent** (`pnpm --filter @nexus/eval eval:agent`, by hand):
+    - Labelled tasks, each sent as a new message to the running app as a test user: one tool, several steps, approval, no tool, instructions planted in what the tools read, and follow-ups. Approvals are decided as labelled.
+    - Each is scored on success, tool choice, steps and cost (replies, model calls, tokens, time).
+    - The classifier that offers a turn's tools (§5.3, Classify) is measured offline on labelled messages, for the tools it misses and those it offers needlessly. A second set is held out: its messages are never used to tune the patterns, so it shows how they do on messages they haven't seen.
   - **LLM-as-judge runs on local Ollama by default**, so evaluations use no shared free quota.
   - Results are committed as reports, so every improvement is claimed against a measured baseline.
 

@@ -248,6 +248,9 @@ importers:
       jose:
         specifier: 6.2.19
         version: 6.2.19
+      papaparse:
+        specifier: 5.7.1
+        version: 5.7.1
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -258,6 +261,9 @@ importers:
       '@nexus/eval':
         specifier: workspace:*
         version: link:../../packages/eval
+      '@types/papaparse':
+        specifier: 5.5.2
+        version: 5.5.2
       '@vitest/coverage-istanbul':
         specifier: 5.1.2
         version: 5.1.2(vitest@5.1.2)
@@ -379,6 +385,9 @@ importers:
       '@nexus/shared':
         specifier: workspace:*
         version: link:../shared
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@vitest/coverage-v8':
         specifier: 5.1.2

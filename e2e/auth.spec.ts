@@ -179,7 +179,11 @@ test.describe('signing in', () => {
     await expect(page.getByText('Security check passed')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Continue' }).click();
 
-    await expect(page.getByRole('heading', { name: 'Welcome to NEXUS AI' })).toBeVisible();
+    // Finishing checks the Turnstile token with Cloudflare over the network, which can take
+    // more than 5 seconds while the whole suite runs at once.
+    await expect(page.getByRole('heading', { name: 'Welcome to NEXUS AI' })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(page).toHaveURL(/\/$/);
     await page.getByRole('button', { name: 'Account' }).click();
     await expect(page.getByRole('menu')).toContainText('Ada Lovelace');

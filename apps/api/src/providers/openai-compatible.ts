@@ -1,9 +1,12 @@
 import {
   ChatModelError,
   type ChatChunk,
+  type ChatMessage,
   type ChatModel,
   type ChatRequest,
   type FinishReason,
+  type ToolCall,
+  type ToolChoice,
 } from '@nexus/core';
 import { createSseParser } from '@nexus/shared';
 import { z } from 'zod';
@@ -70,18 +73,42 @@ const UsageSchema = z
   // Usage is bookkeeping: a malformed one is dropped instead of failing the answer.
   .catch(null);
 
+/**
+ * A piece of a tool call, as OpenAI streams it: the first piece of each call brings its `index`,
+ * `id` and name, and the ones after it more of the arguments' text.
+ */
+const ToolCallDeltaSchema = z.object({
+  index: z.number().int().nonnegative().nullish(),
+  id: z.string().nullish(),
+  function: z.object({ name: z.string().nullish(), arguments: z.string().nullish() }).nullish(),
+});
+
+/** A whole tool call in Workers AI's older shape, whose arguments may be an object. */
+const WholeToolCallSchema = z.object({
+  id: z.string().nullish(),
+  name: z.string(),
+  arguments: z.union([z.string(), z.record(z.string(), z.unknown())]).nullish(),
+});
+
 const ChunkSchema = z.object({
   choices: z
     .array(
       z.object({
-        // Only `content` is read, so reasoning text, if a provider sends any, stays hidden.
-        delta: z.object({ content: z.string().nullish() }).nullish(),
+        // Only `content` and `tool_calls` are read, so reasoning text, if a provider sends any,
+        // stays hidden.
+        delta: z
+          .object({
+            content: z.string().nullish(),
+            tool_calls: z.array(ToolCallDeltaSchema).nullish(),
+          })
+          .nullish(),
         finish_reason: z.string().nullish(),
       }),
     )
     .nullish(),
-  // Workers AI's older chunk shape: the text in `response`.
+  // Workers AI's older chunk shape: the text in `response`, and whole calls in `tool_calls`.
   response: z.string().nullish(),
+  tool_calls: z.array(WholeToolCallSchema).nullish(),
   // Where OpenAI puts usage (with stream_options.include_usage), and where Groq does.
   usage: UsageSchema,
   x_groq: z.object({ usage: UsageSchema }).nullish().catch(null),
@@ -107,7 +134,75 @@ const FINISH_REASONS: Readonly<Record<string, FinishReason>> = {
   stop: 'stop',
   length: 'length',
   content_filter: 'content_filter',
+  tool_calls: 'tool_calls',
 };
+
+/** A piece of a tool call, from either shape. `whole` when the provider sent the whole call. */
+interface CallPiece {
+  readonly index?: number;
+  readonly id?: string;
+  readonly name?: string;
+  readonly arguments?: string;
+  readonly whole?: boolean;
+}
+
+/** What one `data:` payload holds: chunks for the consumer, and pieces of tool calls. */
+type Decoded = ChatChunk | { readonly type: 'call_piece'; readonly piece: CallPiece };
+
+/**
+ * Gathers the pieces of the tool calls in one answer. A piece with an `index` belongs to that
+ * call. Without one (some providers leave it out), a piece starts a new call when it is whole or
+ * brings a new id or a second name, and otherwise adds to the call before it.
+ */
+class ToolCallPieces {
+  readonly #calls: { id: string; name: string; arguments: string }[] = [];
+  readonly #byIndex = new Map<number, number>();
+
+  get pending(): boolean {
+    return this.#calls.length > 0;
+  }
+
+  add(piece: CallPiece): void {
+    const last = this.#calls.at(-1);
+    let call: { id: string; name: string; arguments: string } | undefined;
+    if (piece.index !== undefined) {
+      const at = this.#byIndex.get(piece.index);
+      call = at === undefined ? undefined : this.#calls[at];
+      if (call === undefined) {
+        call = { id: '', name: '', arguments: '' };
+        this.#byIndex.set(piece.index, this.#calls.push(call) - 1);
+      }
+    } else {
+      const startsAnother =
+        last === undefined ||
+        piece.whole === true ||
+        (piece.id !== undefined && piece.id !== last.id) ||
+        (piece.id === undefined && piece.name !== undefined && last.name !== '');
+      call = startsAnother ? undefined : last;
+      if (call === undefined) {
+        call = { id: '', name: '', arguments: '' };
+        this.#calls.push(call);
+      }
+    }
+    if (piece.id !== undefined && call.id === '') call.id = piece.id;
+    if (piece.name !== undefined && call.name === '') call.name = piece.name;
+    if (piece.arguments !== undefined) call.arguments += piece.arguments;
+  }
+
+  /**
+   * The calls gathered so far, which are then forgotten. A call without an id gets one from its
+   * place, since its result must name it; one without arguments gets an empty object.
+   */
+  take(): ToolCall[] {
+    const calls = this.#calls.splice(0).map((call, n) => ({
+      id: call.id === '' ? `call_${String(n)}` : call.id,
+      name: call.name,
+      arguments: call.arguments === '' ? '{}' : call.arguments,
+    }));
+    this.#byIndex.clear();
+    return calls;
+  }
+}
 
 export function openAiCompatibleModel(settings: OpenAiCompatibleSettings): ChatModel {
   const doFetch = settings.fetch ?? fetch;
@@ -207,6 +302,9 @@ export function chatCompletionsModel(
         );
         let finished = false;
         let sawDone = false;
+        const calls = new ToolCallPieces();
+        const takeCalls = (): ChatChunk[] =>
+          calls.take().map((call) => ({ type: 'tool_call', call }));
 
         while (!sawDone) {
           let read: ReadableStreamReadResult<string>;
@@ -232,14 +330,33 @@ export function chatCompletionsModel(
             for (const chunk of decodeChunk(data)) {
               if (chunk.type === 'text') {
                 text += chunk.text;
+              } else if (chunk.type === 'call_piece') {
+                calls.add(chunk.piece);
+              } else if (chunk.type === 'finish') {
+                finished = true;
+                // Whole calls go before the finish, which then says they are what the model
+                // wants, whatever word the provider used (some say `stop`). A call cut short
+                // keeps `length`: its arguments are unfinished.
+                const taken = takeCalls();
+                others.push(...taken);
+                const calledTools = taken.length > 0 && chunk.reason !== 'length';
+                others.push(calledTools ? { type: 'finish', reason: 'tool_calls' } : chunk);
               } else {
-                if (chunk.type === 'finish') finished = true;
                 others.push(chunk);
               }
             }
           }
           if (text !== '') yield { type: 'text', text };
           yield* others;
+        }
+
+        // Calls of a provider that sent `[DONE]` without a finish reason.
+        if (calls.pending) {
+          yield* takeCalls();
+          if (!finished) {
+            finished = true;
+            yield { type: 'finish', reason: 'tool_calls' };
+          }
         }
 
         // A provider that leaves out `[DONE]` has still finished once it sent a finish reason.
@@ -263,20 +380,67 @@ function requestBody(
   request: ChatRequest,
 ): Record<string, unknown> {
   const limitFields = settings.maxTokensFields ?? ['max_completion_tokens'];
+  // `none` leaves the tools out of the request. Told not to call them, Groq's gpt-oss fails the
+  // answer (tool_use_failed), Workers AI's calls them anyway and Gemma writes a call as text
+  // (live checks, 2026-12-13); with no tools on offer, each of them answers in words.
+  const tools = request.toolChoice === 'none' ? [] : (request.tools ?? []);
   return {
     ...settings.extraBody,
     model: settings.model,
-    // Only role and content: Groq rejects `name`, and nothing else is needed.
-    messages: request.messages.map(({ role, content }) => ({ role, content })),
+    messages: request.messages.map(wireMessage),
     stream: true,
     stream_options: { include_usage: true },
     ...Object.fromEntries(limitFields.map((field) => [field, request.maxOutputTokens])),
     ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
+    ...(tools.length === 0
+      ? {}
+      : {
+          tools: tools.map(({ name, description, parameters }) => ({
+            type: 'function',
+            function: { name, description, parameters },
+          })),
+          ...(request.toolChoice === undefined
+            ? {}
+            : { tool_choice: wireToolChoice(request.toolChoice) }),
+        }),
   };
 }
 
-/** Decodes one `data:` payload of the stream into chunks: text first, then the rest. */
-function decodeChunk(data: string): ChatChunk[] {
+/**
+ * A message as OpenAI's format has it. Only the fields each role needs: Groq rejects `name`.
+ * An assistant message that called tools keeps its text even when that is empty: the format
+ * allows `content: null` there, but Workers AI's gpt-oss refuses it.
+ */
+function wireMessage(message: ChatMessage): Record<string, unknown> {
+  if (message.role === 'tool') {
+    return { role: 'tool', tool_call_id: message.toolCallId, content: message.content };
+  }
+  const calls = message.role === 'assistant' ? (message.toolCalls ?? []) : [];
+  if (calls.length > 0) {
+    return {
+      role: 'assistant',
+      content: message.content,
+      tool_calls: calls.map((call) => ({
+        id: call.id,
+        type: 'function',
+        function: { name: call.name, arguments: call.arguments },
+      })),
+    };
+  }
+  return { role: message.role, content: message.content };
+}
+
+function wireToolChoice(choice: ToolChoice): unknown {
+  return typeof choice === 'string'
+    ? choice
+    : { type: 'function', function: { name: choice.name } };
+}
+
+/**
+ * Decodes one `data:` payload of the stream: text first, then pieces of tool calls, then the
+ * rest.
+ */
+function decodeChunk(data: string): Decoded[] {
   let payload: unknown;
   try {
     payload = JSON.parse(data);
@@ -298,10 +462,33 @@ function decodeChunk(data: string): ChatChunk[] {
     });
   }
 
-  const chunks: ChatChunk[] = [];
+  const chunks: Decoded[] = [];
   if (parsed.data.response) chunks.push({ type: 'text', text: parsed.data.response });
+  for (const whole of parsed.data.tool_calls ?? []) {
+    const args = whole.arguments ?? {};
+    chunks.push({
+      type: 'call_piece',
+      piece: {
+        ...(whole.id ? { id: whole.id } : {}),
+        name: whole.name,
+        arguments: typeof args === 'string' ? args : JSON.stringify(args),
+        whole: true,
+      },
+    });
+  }
   for (const choice of parsed.data.choices ?? []) {
     if (choice.delta?.content) chunks.push({ type: 'text', text: choice.delta.content });
+    for (const delta of choice.delta?.tool_calls ?? []) {
+      chunks.push({
+        type: 'call_piece',
+        piece: {
+          ...(delta.index === null || delta.index === undefined ? {} : { index: delta.index }),
+          ...(delta.id ? { id: delta.id } : {}),
+          ...(delta.function?.name ? { name: delta.function.name } : {}),
+          ...(delta.function?.arguments ? { arguments: delta.function.arguments } : {}),
+        },
+      });
+    }
     if (choice.finish_reason) {
       chunks.push({ type: 'finish', reason: FINISH_REASONS[choice.finish_reason] ?? 'other' });
     }

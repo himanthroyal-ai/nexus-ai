@@ -42,7 +42,7 @@ insert into public.knowledge_base_documents (knowledge_base_id, document_id, own
 insert into public.message_citations (message_id, owner_id, ordinal, source_type, chunk_id) values
   ('a0000000-0000-4000-8000-000000000004', '11111111-1111-4111-8111-111111111111', 1, 'chunk',
    'a0000000-0000-4000-8000-000000000007');
-insert into public.tool_definitions (id, description, permission) values ('calculator', 'Arithmetic', 'read_only');
+-- The tools are seeded from the code since Phase 7; the steps below use the calculator.
 insert into public.agent_runs (id, owner_id, conversation_id, message_id, goal) values
   ('a0000000-0000-4000-8000-000000000009', '11111111-1111-4111-8111-111111111111',
    'a0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000004', 'Add numbers');

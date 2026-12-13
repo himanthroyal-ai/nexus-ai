@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DocumentScopeSchema } from './documents';
 import { UsedMemorySchema } from './memories';
-import { CheckSchema, CitationSchema, FallbackReasonSchema } from './sse';
+import { CheckSchema, CitationSchema, FallbackReasonSchema, StepEventSchema } from './sse';
 
 /**
  * The longest message a user may send, in characters. Whether it fits the model is decided by
@@ -56,6 +56,34 @@ export const FallbackNoticeSchema = z.object({
 });
 export type FallbackNotice = z.infer<typeof FallbackNoticeSchema>;
 
+/** Where an answer's task stands: working, waiting for the user or the next request, or ended. */
+export const AnswerRunStatusSchema = z.enum([
+  'planning',
+  'running',
+  'awaiting_approval',
+  'paused',
+  'succeeded',
+  'failed',
+  'cancelled',
+]);
+export type AnswerRunStatus = z.infer<typeof AnswerRunStatusSchema>;
+
+/** A step of a task as it stands: what its last `step` event said. */
+export const RunStepSchema = StepEventSchema.omit({ type: true, runId: true });
+export type RunStep = z.infer<typeof RunStepSchema>;
+
+/**
+ * The task that wrote an answer (ARCHITECTURE §5.3), when it used tools: its steps, for the
+ * timeline, and while it waits for the user, the step that waits (`awaiting_approval`).
+ */
+export const AnswerRunSchema = z.object({
+  id: z.uuid(),
+  status: AnswerRunStatusSchema,
+  /** In order of their numbers. */
+  steps: z.array(RunStepSchema),
+});
+export type AnswerRun = z.infer<typeof AnswerRunSchema>;
+
 export const MessageSchema = z.object({
   id: z.uuid(),
   /** The message this one follows; null for a first message. Siblings share a parent. */
@@ -87,6 +115,8 @@ export const MessageSchema = z.object({
   citations: z.array(CitationSchema),
   /** What the server checked about the answer, for the trust strip. */
   checks: z.array(CheckSchema),
+  /** The task that wrote the answer, when it used tools; null otherwise. */
+  run: AnswerRunSchema.nullable(),
 });
 export type Message = z.infer<typeof MessageSchema>;
 
@@ -116,6 +146,15 @@ export const RegenerateSchema = z.strictObject({
   documents: DocumentScopeSchema.optional(),
 });
 export type Regenerate = z.infer<typeof RegenerateSchema>;
+
+/**
+ * Carries on an answer's agent run: with the user's decision on the call it waits on, or with
+ * none for a run that paused because its last request had done what it could.
+ */
+export const ContinueRunSchema = z.strictObject({
+  decision: z.enum(['approve', 'deny']).optional(),
+});
+export type ContinueRun = z.infer<typeof ContinueRunSchema>;
 
 export const StopResponseSchema = z.object({
   /** False when no answer was being written. */

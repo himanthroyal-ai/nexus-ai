@@ -1,3 +1,4 @@
+import { MEMORY_REFUSED } from '@nexus/core';
 import {
   ErrorEnvelopeSchema,
   ForgottenSchema,
@@ -8,7 +9,7 @@ import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { OFFLINE_EMBEDDING_ID } from '../src/providers/embeddings';
-import { MEMORY_EDIT_UNAVAILABLE, MEMORY_REFUSED } from '../src/routes/memories';
+import { MEMORY_EDIT_UNAVAILABLE } from '../src/routes/memories';
 import {
   createTestKeys,
   interceptFetch,

@@ -28,6 +28,7 @@ import { useUsage } from '@/components/usage/usage-context';
 import { ApiError } from '@/lib/api';
 import {
   clearRating,
+  continueRun,
   createConversation,
   fetchConversation,
   fetchMessages,
@@ -46,6 +47,7 @@ import {
   firstTurnState,
   shownThread,
   type ChatMessage,
+  type Decision,
 } from '@/lib/chat/state';
 import { AssistantMessage } from './assistant-message';
 import { Composer } from './composer';
@@ -161,55 +163,76 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     );
   }, []);
 
-  /** Streams one turn into the screen; `open` starts it on the server. False if refused. */
+  /**
+   * Streams one turn into the screen; `open` starts it on the server. False if refused. A task
+   * that runs out of room in one request ends it with `continue`: the next request carries it
+   * on at once, in the same turn.
+   */
   const runTurn = useCallback(
     async (id: string, open: (signal: AbortSignal) => Promise<Response>): Promise<boolean> => {
       const controller = new AbortController();
       turnAbort.current = controller;
-      let response: Response;
-      try {
-        response = await open(controller.signal);
-      } catch (error) {
+      let request = open;
+      for (let first = true; ; first = false) {
+        let response: Response;
+        try {
+          response = await request(controller.signal);
+        } catch (error) {
+          if (turnAbort.current === controller) turnAbort.current = null;
+          // The refusal may be today's limit, reached here or in another tab.
+          refreshUsage();
+          if (first) dispatch({ type: 'turn_refused' });
+          // A task's next request that failed to start leaves its answer paused on the server.
+          else dispatch({ type: 'turn_ended', end: controller.signal.aborted ? 'stopped' : 'cut' });
+          if (controller.signal.aborted || !first) {
+            // Stopped before the server answered: it may have saved the message already.
+            window.setTimeout(() => {
+              if (mounted.current) refresh(id);
+            }, REFRESH_AFTER_CUT_MS);
+          }
+          if (!controller.signal.aborted) setNotice(noticeFor(error));
+          return !first;
+        }
+
+        // An object, not a `let`: the stream's callback sets it while this loop reads it.
+        const next = { runId: null as string | null };
+        const onEvent = (event: StreamEvent) => {
+          const now = new Date().toISOString();
+          if (event.type === 'meta') change(id, { updatedAt: now });
+          if (event.type === 'title') {
+            setTitle(event.title);
+            change(id, { title: event.title });
+          }
+          if (event.type === 'approval_required') {
+            setAnnouncement(`NEXUS is waiting for your approval: ${event.action}`);
+          }
+          if (event.type === 'continue') next.runId = event.runId;
+          if (event.type === 'done' && event.status !== 'paused') {
+            setAnnouncement(DONE_TEXT[event.status]);
+          }
+          dispatch({ type: 'turn_event', event, now });
+        };
+        const end = response.body ? await readTurnEvents(response.body, onEvent) : 'cut';
+        const closedHere = controller.signal.aborted;
+        const { runId } = next;
+        if (end === 'done' && runId !== null && !closedHere) {
+          request = (signal) => continueRun(id, runId, signal);
+          continue;
+        }
         if (turnAbort.current === controller) turnAbort.current = null;
-        dispatch({ type: 'turn_refused' });
-        // The refusal may be today's limit, reached here or in another tab.
+        dispatch({
+          type: 'turn_ended',
+          end: end === 'done' ? 'done' : closedHere ? 'stopped' : 'cut',
+        });
         refreshUsage();
-        if (controller.signal.aborted) {
-          // Stopped before the server answered: it may have saved the message already.
+        if (end === 'cut' && !closedHere) {
+          setAnnouncement('The connection was interrupted.');
           window.setTimeout(() => {
             if (mounted.current) refresh(id);
           }, REFRESH_AFTER_CUT_MS);
-        } else {
-          setNotice(noticeFor(error));
         }
-        return false;
+        return true;
       }
-
-      const onEvent = (event: StreamEvent) => {
-        const now = new Date().toISOString();
-        if (event.type === 'meta') change(id, { updatedAt: now });
-        if (event.type === 'title') {
-          setTitle(event.title);
-          change(id, { title: event.title });
-        }
-        if (event.type === 'done') setAnnouncement(DONE_TEXT[event.status]);
-        dispatch({ type: 'turn_event', event, now });
-      };
-      const end = response.body ? await readTurnEvents(response.body, onEvent) : 'cut';
-      if (turnAbort.current === controller) turnAbort.current = null;
-      const closedHere = controller.signal.aborted;
-      dispatch({
-        type: 'turn_ended',
-        end: end === 'done' ? 'done' : closedHere ? 'stopped' : 'cut',
-      });
-      refreshUsage();
-      if (end === 'cut' && !closedHere) {
-        setAnnouncement('The connection was interrupted.');
-        window.setTimeout(() => {
-          if (mounted.current) refresh(id);
-        }, REFRESH_AFTER_CUT_MS);
-      }
-      return true;
     },
     [refresh, change, refreshUsage],
   );
@@ -335,6 +358,20 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     void runTurn(id, async (signal) => {
       await modelSaves.current.queue;
       return regenerateAnswer(id, answer.id, signal, documents ? { documents } : {});
+    });
+  };
+
+  /** Carries an answer's task on: with the user's decision, or after a pause between requests. */
+  const resume = (answer: ChatMessage, decision?: Decision) => {
+    const run = answer.run;
+    if (busy || conversationId === null || run === null) return;
+    const id = conversationId;
+    setNotice(null);
+    followAnswer.current = true;
+    dispatch({ type: 'turn_resumed', assistantId: answer.id, decision });
+    void runTurn(id, (signal) => continueRun(id, run.id, signal, decision)).then((started) => {
+      // Refused: the task may have moved on meanwhile (decided in another tab). Show it as saved.
+      if (!started && mounted.current) refresh(id);
     });
   };
 
@@ -483,6 +520,17 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
                   rate(message, request);
                 }}
                 onOpenSource={openSource}
+                onDecide={(decision) => {
+                  resume(message, decision);
+                }}
+                onCarryOn={() => {
+                  resume(message);
+                }}
+                resuming={
+                  state.turn?.resumed && state.turn.assistantId === message.id
+                    ? (state.turn.decision ?? 'carry_on')
+                    : null
+                }
               />
             )}
           </li>

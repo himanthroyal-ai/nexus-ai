@@ -65,6 +65,12 @@ export interface ContextInput {
   readonly documents?: {
     readonly outcome: RetrievalOutcome;
     readonly passages: readonly RankedPassage[];
+    /**
+     * Each passage's [n], in the same order, when they are numbered already: an agent run's
+     * passages keep their numbers in every prompt it sends. Without them, the passages that fit
+     * are numbered from 1.
+     */
+    readonly numbers?: readonly number[];
     readonly nonce: string;
   };
 }
@@ -78,7 +84,7 @@ export interface Context {
   readonly omitted: number;
   /** The memories the prompt holds, best first. */
   readonly memories: readonly RankedMemory[];
-  /** The passages the prompt holds, numbered from 1 in this order. */
+  /** The passages the prompt holds, numbered from 1 in this order unless numbered already. */
   readonly passages: readonly RankedPassage[];
 }
 
@@ -127,15 +133,18 @@ export function buildContext(input: ContextInput): Context {
   let passages: RankedPassage[] = [];
   let documents: string | undefined;
   if (input.documents) {
-    const { outcome, nonce } = input.documents;
+    const { outcome, nonce, numbers } = input.documents;
+    const given = input.documents.passages;
     if (outcome === 'found') {
       const share = Math.floor(budget * DOCUMENT_RETRIEVAL.contextShare);
-      passages = fitPassages(input.documents.passages, Math.min(share, budget - used));
-      if (passages.length === 0) {
-        passages = fitPassages(input.documents.passages.slice(0, 1), budget - used);
-      }
+      passages = fitPassages(given, Math.min(share, budget - used));
+      if (passages.length === 0) passages = fitPassages(given.slice(0, 1), budget - used);
       if (passages.length === 0) throw new AppError('payload_too_large', PASSAGES_TOO_LONG);
-      documents = documentBlock(passages, nonce);
+      documents = documentBlock(
+        passages,
+        nonce,
+        numbers && passages.map((passage) => numbers[given.indexOf(passage)] ?? 0),
+      );
     } else {
       documents = documentNote(outcome);
     }

@@ -2,9 +2,11 @@ import { messageTree } from '@nexus/core';
 import type { ErrorBody, MessageList, StreamEvent } from '@nexus/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  awaitedStep,
   chatReducer,
   EMPTY_CHAT,
   firstTurnState,
+  runWaits,
   shownThread,
   type ChatAction,
   type ChatMessage,
@@ -34,6 +36,7 @@ function message(
     forgottenMemories: 0,
     citations: [],
     checks: [],
+    run: null,
     ...fields,
   };
 }
@@ -389,5 +392,248 @@ describe('shownThread', () => {
         afterId: null,
       },
     });
+  });
+});
+
+describe('chatReducer: tasks', () => {
+  const RUN = '00000000-0000-4000-8000-0000000000f1';
+  const asking = { content: 'Remember I like tea', parentId: null };
+  const started = (): ChatState =>
+    run(
+      EMPTY_CHAT,
+      { type: 'turn_requested', question: asking, afterId: null },
+      event(meta('u1', 'a1')),
+    );
+  const step = (
+    fields: Partial<Extract<StreamEvent, { type: 'step' }>> & { step: number },
+  ): StreamEvent => ({ type: 'step', runId: RUN, kind: 'tool', status: 'running', ...fields });
+  const calculated = step({
+    step: 0,
+    tool: 'calculator',
+    status: 'succeeded',
+    summary: 'Calculated 2 + 2 = 4',
+    input: { expression: '2 + 2' },
+    output: { value: '4' },
+  });
+  const approval: StreamEvent = {
+    type: 'approval_required',
+    runId: RUN,
+    step: 1,
+    tool: 'save_memory',
+    action: 'Save to your memory: “Likes tea”',
+    input: { content: 'Likes tea' },
+  };
+  /** The first request of a task that waits for the user's approval, ended. */
+  const waiting = (): ChatState =>
+    run(
+      started(),
+      event(step({ step: 0, tool: 'calculator', input: { expression: '2 + 2' } })),
+      event(calculated),
+      event(
+        step({
+          step: 1,
+          tool: 'save_memory',
+          status: 'awaiting_approval',
+          action: 'Save to your memory: “Likes tea”',
+          input: { content: 'Likes tea' },
+        }),
+      ),
+      event(approval),
+      event({ type: 'done', status: 'paused' }),
+      { type: 'turn_ended', end: 'done' },
+    );
+
+  it('follows the steps of the task that writes an answer, each as its last event says', () => {
+    let state = run(
+      started(),
+      event(step({ step: 0, tool: 'calculator', input: { expression: '2 + 2' } })),
+    );
+    expect(find(state, 'a1')?.run).toEqual({
+      id: RUN,
+      status: 'running',
+      steps: [
+        {
+          step: 0,
+          kind: 'tool',
+          tool: 'calculator',
+          status: 'running',
+          input: { expression: '2 + 2' },
+        },
+      ],
+    });
+
+    state = run(
+      state,
+      event(step({ step: 1, kind: 'check', status: 'succeeded' })),
+      event(calculated),
+      event({ type: 'delta', text: '2 + 2 is 4.' }),
+      event({ type: 'done', status: 'complete' }),
+      { type: 'turn_ended', end: 'done' },
+    );
+    expect(find(state, 'a1')).toMatchObject({
+      content: '2 + 2 is 4.',
+      status: 'complete',
+      run: {
+        id: RUN,
+        status: 'succeeded',
+        steps: [
+          {
+            step: 0,
+            kind: 'tool',
+            tool: 'calculator',
+            status: 'succeeded',
+            summary: 'Calculated 2 + 2 = 4',
+            input: { expression: '2 + 2' },
+            output: { value: '4' },
+          },
+          { step: 1, kind: 'check', status: 'succeeded' },
+        ],
+      },
+    });
+  });
+
+  it('keeps an answer open while its task waits for approval, and shows what waits', () => {
+    const state = waiting();
+    const answer = find(state, 'a1');
+    expect(answer?.status).toBe('streaming');
+    expect(answer?.interrupted).toBeUndefined();
+    expect(answer?.run?.status).toBe('awaiting_approval');
+    expect(awaitedStep(answer?.run ?? null)).toEqual({
+      step: 1,
+      kind: 'tool',
+      tool: 'save_memory',
+      status: 'awaiting_approval',
+      action: 'Save to your memory: “Likes tea”',
+      input: { content: 'Likes tea' },
+    });
+    expect(runWaits(answer?.run ?? null)).toBe(true);
+    expect(state.turn).toBeNull();
+  });
+
+  it('carries the same answer on once the user decides', () => {
+    let state = chatReducer(waiting(), {
+      type: 'turn_resumed',
+      assistantId: 'a1',
+      decision: 'approve',
+    });
+    expect(state.turn).toEqual({
+      assistantId: 'a1',
+      stopping: false,
+      question: null,
+      afterId: 'u1',
+      resumed: true,
+      decision: 'approve',
+    });
+
+    state = run(
+      state,
+      // The request is answered by another model this time.
+      event({
+        type: 'meta',
+        conversationId: 'c1',
+        userMessageId: 'u1',
+        assistantMessageId: 'a1',
+        model: { id: 'workers-ai:@cf/google/gemma-4-26b-a4b-it', provider: 'workers-ai' },
+        traceId: 't2',
+      }),
+      event(step({ step: 1, tool: 'save_memory', action: 'Save to your memory: “Likes tea”' })),
+    );
+    expect(find(state, 'a1')?.run?.status).toBe('running');
+    expect(awaitedStep(find(state, 'a1')?.run ?? null)).toBeUndefined();
+
+    state = run(
+      state,
+      event(
+        step({ step: 1, tool: 'save_memory', status: 'succeeded', summary: 'Saved to memory' }),
+      ),
+      event({ type: 'delta', text: 'Saved.' }),
+      event({ type: 'done', status: 'complete' }),
+      { type: 'turn_ended', end: 'done' },
+    );
+    expect(state.messages.map((m) => m.id)).toEqual(['u1', 'a1']);
+    expect(find(state, 'a1')).toMatchObject({
+      content: 'Saved.',
+      status: 'complete',
+      model: 'workers-ai:@cf/google/gemma-4-26b-a4b-it',
+      provider: 'workers-ai',
+      run: { status: 'succeeded' },
+    });
+    expect(find(state, 'a1')?.run?.steps.map((s) => s.status)).toEqual(['succeeded', 'succeeded']);
+  });
+
+  it('marks a task paused between its requests', () => {
+    const state = run(
+      started(),
+      event(calculated),
+      event({ type: 'continue', runId: RUN }),
+      event({ type: 'done', status: 'paused' }),
+    );
+    expect(find(state, 'a1')).toMatchObject({ status: 'streaming', run: { status: 'paused' } });
+  });
+
+  it('cancels the steps left unfinished when the answer is stopped or cut off', () => {
+    const stopped = run(
+      started(),
+      event(calculated),
+      event(step({ step: 1, tool: 'calculator' })),
+      event({ type: 'done', status: 'cancelled' }),
+      { type: 'turn_ended', end: 'done' },
+    );
+    expect(find(stopped, 'a1')?.run).toMatchObject({ status: 'cancelled' });
+    expect(find(stopped, 'a1')?.run?.steps.map((s) => s.status)).toEqual([
+      'succeeded',
+      'cancelled',
+    ]);
+
+    const cut = run(started(), event(step({ step: 0, tool: 'calculator' })), {
+      type: 'turn_ended',
+      end: 'cut',
+    });
+    expect(find(cut, 'a1')).toMatchObject({ status: 'cancelled', interrupted: true });
+    expect(find(cut, 'a1')?.run).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('closes an answer that waits when a new turn starts, as the server does', () => {
+    const state = run(
+      waiting(),
+      {
+        type: 'turn_requested',
+        question: { content: 'Never mind', parentId: 'a1' },
+        afterId: 'a1',
+      },
+      event(meta('u2', 'a2'), T2),
+    );
+    expect(find(state, 'a1')).toMatchObject({ status: 'cancelled', run: { status: 'cancelled' } });
+    expect(find(state, 'a1')?.run?.steps.map((s) => s.status)).toEqual(['succeeded', 'cancelled']);
+    expect(find(state, 'a2')?.status).toBe('streaming');
+  });
+
+  it("takes the server's copy of an answer whose task waits, over one this screen closed", () => {
+    const closedHere = run(
+      waiting(),
+      { type: 'turn_resumed', assistantId: 'a1' },
+      {
+        type: 'turn_ended',
+        end: 'cut',
+      },
+    );
+    expect(find(closedHere, 'a1')?.status).toBe('cancelled');
+
+    const saved = message({
+      id: 'a1',
+      role: 'assistant',
+      parentId: 'u1',
+      status: 'streaming',
+      run: {
+        id: RUN,
+        status: 'paused',
+        steps: [{ step: 0, kind: 'tool', tool: 'calculator', status: 'succeeded' }],
+      },
+    });
+    const state = chatReducer(closedHere, {
+      type: 'loaded',
+      list: list([message({ id: 'u1', role: 'user', parentId: null }), saved], 'a1'),
+    });
+    expect(find(state, 'a1')).toMatchObject({ status: 'streaming', run: { status: 'paused' } });
   });
 });

@@ -11,13 +11,13 @@ import {
   estimateMessageTokens,
   estimateTokens,
   INTERNAL_ERROR_MESSAGE,
-  isAppError,
   isChatModelError,
   MEMORY_POLICY,
   memoryExtractionRequest,
   memorySignal,
   MESSAGE_TOO_LONG,
   parseMemoryExtraction,
+  passageNumbers,
   planSummary,
   promptBudget,
   rankMemories,
@@ -26,7 +26,6 @@ import {
   SUMMARY_MAX_SHARE,
   summaryRequest,
   titleRequest,
-  type CallResult,
   type ChatMessage,
   type ChatModel,
   type ContextInput,
@@ -36,30 +35,62 @@ import {
   type Exclusion,
   type ModelInfo,
   type ModelQuota,
+  type NumberedPassage,
+  type PassageNumbers,
+  type RankedMemory,
   type RankedPassage,
   type Reservation,
+  type RetrievalOutcome,
   type RouteContext,
   type RoutePlan,
-  type Settlement,
-  type TokenCount,
+  type ToolSet,
 } from '@nexus/core';
-import type {
-  Check,
-  Citation,
-  DocumentScope,
-  FallbackNotice,
-  FallbackReason,
-  StreamEvent,
-} from '@nexus/shared';
-import type { CitationToSave, FailedCall, SideCall, SystemRepo } from '../db/system-repo';
+import type { Check, Citation, DocumentScope, FallbackNotice, StreamEvent } from '@nexus/shared';
+import type { CitationToSave, ResumedRun, SideCall, SystemRepo } from '../db/system-repo';
 import type { ThreadRow, TurnContext, TurnRepo } from '../db/turn-repo';
 import { log, serializeError } from '../log';
 import type { ModelCatalog } from '../providers';
 import { EMBEDDING_TIMEOUT_MS } from '../providers/embeddings';
 import type { CallReport, HealthSnapshot } from '../routing/health';
+import {
+  agentInput,
+  minimumRoom,
+  readTurnState,
+  runRoom,
+  savedAnswer,
+  waitEvent,
+  writeAgentAnswer,
+  type AgentAnswer,
+  type RunResult,
+  type TurnState,
+} from './agent';
+import {
+  announce,
+  callLog,
+  callResult,
+  exclusionReason,
+  failedCall,
+  failureFields,
+  fallbackReason,
+  FALLBACK_DEADLINE_MS,
+  logFailure,
+  MAX_ANSWER_CALLS,
+  modelRef,
+  outcomeOf,
+  pause,
+  RETRY_DELAY_MS,
+  retriesSameModel,
+  toUserError,
+  usedTokens,
+  type AnswerCall,
+  type CallLog,
+} from './calls';
 import type { Retrieval } from './documents';
 import type { EventSink } from './events';
 import type { QueryEmbedding } from './memory';
+import { readsUserData, turnTools, type ToolStores } from './tools';
+
+export { FALLBACK_DEADLINE_MS, MAX_ANSWER_CALLS, RETRY_DELAY_MS, toUserError } from './calls';
 
 /** What the user asked for. `documents`: Docs on, answer from these documents. */
 export type TurnAction =
@@ -75,15 +106,25 @@ export type TurnAction =
       readonly documents?: DocumentScope | undefined;
     };
 
-/** What the Worker hands the TurnRunner: the verified caller and what they asked for. */
-export interface TurnRequest {
+/** Who asked, and from where: what the Worker verified about a request. */
+export interface TurnCaller {
   readonly conversationId: string;
   readonly userId: string;
   readonly accessToken: string;
   readonly traceId: string;
-  readonly action: TurnAction;
   /** Where the request came from: Cloudflare's `request.cf.country` (ADR-016). */
   readonly country?: string | undefined;
+}
+
+/** What the Worker hands the TurnRunner: the verified caller and what they asked for. */
+export interface TurnRequest extends TurnCaller {
+  readonly action: TurnAction;
+}
+
+/** Carries on an answer's agent run, with the user's decision on the call it waits on. */
+export interface ResumeRequest extends TurnCaller {
+  readonly runId: string;
+  readonly decision?: 'approve' | 'deny' | undefined;
 }
 
 export interface TurnDeps {
@@ -101,7 +142,7 @@ export interface TurnDeps {
   readonly turns: TurnRepo;
   readonly system: Pick<
     SystemRepo,
-    'finalizeTurn' | 'saveSummary' | 'recordUsage' | 'saveMemories'
+    'finalizeTurn' | 'saveSummary' | 'recordUsage' | 'saveMemories' | 'agentCheckpoint'
   >;
   /** Embeds new memories; absent when embeddings are unavailable (ARCHITECTURE §12). */
   readonly embedder?: EmbeddingModel | undefined;
@@ -109,6 +150,11 @@ export interface TurnDeps {
   readonly queryEmbedding?: QueryEmbedding | undefined;
   /** With Docs on: what searching the user's documents found for the message. */
   readonly documents?: Retrieval | undefined;
+  /**
+   * Where the turn's tools read and write, for the documents in its scope. Without it, only
+   * the tools that need nothing of the user's are offered.
+   */
+  readonly tools?: ((scope: DocumentScope | undefined) => ToolStores) | undefined;
   /** A random string for the fences around untrusted text (tests fix it). */
   readonly nonce?: () => string;
   /** The time in milliseconds. */
@@ -119,7 +165,10 @@ export interface TurnDeps {
   readonly random?: () => number;
 }
 
-export type TurnStatus = 'complete' | 'cancelled' | 'error';
+/** How an answer ended. */
+type AnswerStatus = 'complete' | 'cancelled' | 'error';
+/** How a request of a turn ended: `paused` when its agent run waits. */
+export type TurnStatus = AnswerStatus | 'paused';
 
 export interface TurnResult {
   readonly status: TurnStatus;
@@ -127,12 +176,6 @@ export interface TurnResult {
   readonly followUp: Promise<void>;
 }
 
-/** The most calls one answer makes: a retry and two fallbacks (ARCHITECTURE §5.1). */
-export const MAX_ANSWER_CALLS = 4;
-/** No call for an answer starts this long after the turn began: the user has waited enough. */
-export const FALLBACK_DEADLINE_MS = 45_000;
-/** A model that failed is tried again after half to one and a half times this. */
-export const RETRY_DELAY_MS = 500;
 /** The most models a side task (a title, a summary) tries. */
 const SIDE_TASK_MODELS = 2;
 /** Room for the extraction's JSON, and for a reasoning model's thinking before it. */
@@ -147,14 +190,20 @@ const SUMMARY_TIMEOUT_MS = 30_000;
 /** What any side model must hold of a summary's request: its instructions and some turns. */
 const SUMMARY_MINIMUM_PROMPT_TOKENS = 1_000;
 
+/** A run whose saved state this code can't read, or whose conversation can't be read. */
+const CANT_CARRY_ON = 'This task can’t carry on. Please ask again.';
+
 /**
  * Runs one turn after begin_turn (or begin_regenerate) saved its messages. The router orders
  * the models (ARCHITECTURE §7); the answer streams from the first that works, with one write
  * per network read (ADR-015). A model that fails before its first word is tried once more, or
  * replaced by the next, and a `fallback` event says so. After the first word, a failure ends
- * the answer with an honest error. The answer is saved, and the stream ends with `usage`, any
- * `error`, and `done`. A first answer also names the conversation. Aborting `signal` stops the
- * answer; what was written is saved as `cancelled`.
+ * the answer with an honest error. A message that needs tools (a sum, a date, the user's
+ * documents) is answered by an agent run instead (ARCHITECTURE §5.3), whose steps stream as
+ * they happen, and which may pause: for the user's approval, or for the next request. The
+ * answer is saved, and the stream ends with `usage`, any `error`, and `done`. A first answer
+ * also names the conversation. Aborting `signal` stops the answer; what was written is saved
+ * as `cancelled`.
  */
 export async function runTurn(
   deps: TurnDeps,
@@ -167,43 +216,319 @@ export async function runTurn(
   const calls = callLog(deps, request.traceId);
   if (deps.queryEmbedding) calls.side.push(deps.queryEmbedding.call);
   if (deps.documents?.call) calls.side.push(deps.documents.call);
-  const route = routeAnswer(deps, request, began, new Date(started));
-  const first = route.plan.models[0];
-  sink.send({
-    type: 'meta',
-    conversationId: request.conversationId,
-    userMessageId: began.user_message_id,
-    assistantMessageId: began.assistant_message_id,
-    ...(first && { model: modelRef(first) }),
-    traceId: request.traceId,
-  });
-  const pin = route.plan.pinnedUnavailable;
-  const pinNotice = first && pin ? { from: pin.id, reason: exclusionReason(pin) } : undefined;
-  if (first && pinNotice) announce(sink, request.traceId, { to: first, ...pinNotice });
-
+  const now = new Date(started);
+  const prepared = prepare(() =>
+    contextInput(began, now, memoryInput(deps, began, now), documentInput(deps)),
+  );
+  // The tools are chosen from the message, before anything untrusted is read (SECURITY §6.3).
+  const scope = request.action.documents;
+  const stores = deps.tools?.(scope);
+  const numbers = passageNumbers();
+  const tools =
+    'input' in prepared
+      ? offeredTools(deps, began, prepared.input.message, {
+          documents: deps.documents !== undefined,
+          stores,
+          numbers,
+        })
+      : undefined;
+  const nonce = fenceNonce(deps);
+  let route = routeAnswer(
+    deps,
+    request,
+    began,
+    prepared,
+    tools && tools.tools.length > 0 ? { tools, nonce } : undefined,
+  );
+  if (route.run && route.plan.models.length === 0) {
+    // No model can use the tools now: the answer is written without them.
+    log('info', 'tools_unroutable', {
+      traceId: request.traceId,
+      tools: route.run.tools.tools.map((tool) => tool.name),
+    });
+    route = routeAnswer(deps, request, began, prepared);
+  }
+  const pinNotice = startStream(sink, request, began, route);
   // Naming runs beside the answer, so the title is usually ready when the answer is.
   const naming = began.title === '' ? nameConversation(deps, request, began, calls) : undefined;
 
-  const answer = await writeAnswer(deps, request, route, calls, sink, signal, started);
-  const { failure, text } = answer;
-  const last = answer.calls.at(-1);
+  const { run, input } = route;
+  const retrieval = deps.documents && {
+    outcome: deps.documents.outcome,
+    wordsOnly: deps.documents.wordsOnly === true,
+  };
+  let written: Written;
+  if (run && input) {
+    const answer = await writeAgentAnswer(
+      deps,
+      {
+        runId: crypto.randomUUID(),
+        userId: request.userId,
+        traceId: request.traceId,
+        tools: run.tools,
+        numbers,
+        input,
+        plan: route.plan,
+        failure: route.failure,
+        roomTokens: run.roomTokens,
+        nonce,
+        notice: pinNotice,
+        documents: scope && retrieval && { scope, ...retrieval },
+        start: {
+          conversationId: request.conversationId,
+          messageId: began.assistant_message_id,
+          goal: input.message,
+          kind: request.action.kind,
+        },
+      },
+      calls,
+      sink,
+      signal,
+    );
+    written = fromRun(answer);
+  } else {
+    const answer = await writeAnswer(deps, request, route, calls, sink, signal, started);
+    written = fromPlain(deps, answer, { started, signal, pinNotice });
+  }
+  return finishTurn(deps, request, began, written, {
+    calls,
+    sink,
+    signal,
+    naming,
+    kind: request.action.kind,
+    task: route.plan.task,
+    retrieval,
+    stores,
+  });
+}
 
-  const status: TurnStatus =
+/**
+ * Carries a turn's agent run on (ARCHITECTURE §5.3): with the user's decision on the call it
+ * waited on, or at once after a request that did what it could. resume_agent_run gave the run
+ * and its turn's context; the run's prompts hold what its first one held, its passages keep
+ * their numbers, and it keeps its tools. The stream goes on from where the last one stopped,
+ * and ends as a turn's does.
+ */
+export async function resumeTurn(
+  deps: TurnDeps,
+  request: ResumeRequest,
+  resumed: ResumedRun,
+  sink: EventSink,
+  signal: AbortSignal,
+): Promise<TurnResult> {
+  const started = deps.now();
+  const calls = callLog(deps, request.traceId);
+  const began = resumed.context;
+  const state = readTurnState(resumed.run.state);
+  const documents = state?.documents;
+  const stores = deps.tools?.(documents?.scope);
+  const numbers = passageNumbers(
+    resumed.passages.map(({ passage }) => ({ ...passage, rerankScore: null })),
+    resumed.run.passageIds,
+  );
+  // The passages its first prompt held, with their numbers: those still there.
+  const held = numbers.numbered().filter(({ n }) => n <= (documents?.first ?? 0));
+  const now = new Date(started);
+  const prepared: Prepared = state
+    ? prepare(() =>
+        contextInput(
+          began,
+          now,
+          heldMemories(deps, began),
+          documents && {
+            outcome: documents.outcome,
+            passages: held.map(({ passage }) => passage),
+            numbers: held.map(({ n }) => n),
+            nonce: fenceNonce(deps),
+          },
+        ),
+      )
+    : { failure: new AppError('internal', CANT_CARRY_ON) };
+  const tools =
+    state && 'input' in prepared
+      ? offeredTools(deps, began, prepared.input.message, {
+          documents: documents !== undefined,
+          stores,
+          numbers,
+          names: state.tools,
+        })
+      : undefined;
+  const route = routeAnswer(
+    deps,
+    request,
+    began,
+    prepared,
+    state && tools && { tools, nonce: state.agent.nonce, roomTokens: state.roomTokens },
+  );
+  const pinNotice = startStream(sink, request, began, route);
+
+  const { run, input } = route;
+  let written: Written;
+  if (state && run && input) {
+    const answer = await writeAgentAnswer(
+      deps,
+      {
+        runId: resumed.run.id,
+        userId: request.userId,
+        traceId: request.traceId,
+        tools: run.tools,
+        numbers,
+        input,
+        plan: route.plan,
+        failure: route.failure,
+        roomTokens: run.roomTokens,
+        nonce: state.agent.nonce,
+        notice: pinNotice,
+        documents: documents && {
+          scope: documents.scope,
+          outcome: documents.outcome,
+          wordsOnly: documents.wordsOnly,
+        },
+        resume: { state, first: held, decision: request.decision },
+      },
+      calls,
+      sink,
+      signal,
+    );
+    written = fromRun(answer);
+  } else {
+    // Its answer ends with an error, which ends the run (end_answer_runs).
+    const failure =
+      'failure' in prepared ? prepared.failure : new AppError('internal', CANT_CARRY_ON);
+    log('error', 'agent_not_resumed', {
+      traceId: request.traceId,
+      runId: resumed.run.id,
+      readable: state !== undefined,
+      error: serializeError(failure),
+    });
+    written = unresumed(state, resumed.run.state, failure);
+  }
+  return finishTurn(deps, request, began, written, {
+    calls,
+    sink,
+    signal,
+    naming: undefined,
+    kind: state?.kind ?? 'send',
+    task: route.plan.task,
+    retrieval: documents && { outcome: documents.outcome, wordsOnly: documents.wordsOnly },
+    stores,
+  });
+}
+
+// ── Finishing a turn's request ──────────────────────────────────────────────────────────────
+
+/** An answer as written, plainly or by an agent run, for the turn to finish. */
+interface Written {
+  /** The answer to save, before its citations are checked. */
+  readonly text: string;
+  /** The answer as the user saw it stream. */
+  readonly streamed: string;
+  /** This request's model calls, in order: only the last wrote the end of the answer. */
+  readonly calls: readonly AnswerCall[];
+  /** The last prompt, and the limits of the model that wrote the answer (for the summary). */
+  readonly context: Context | undefined;
+  readonly limits: ContextLimits | undefined;
+  readonly usage: { readonly input: number; readonly output: number };
+  /** The provider reported what the answer used (a plain answer). */
+  readonly reported?: boolean | undefined;
+  /** When the first words came, and how long the answer took, from the turn's start. */
+  readonly firstTokenMs: number | undefined;
+  readonly totalMs: number;
+  /** Why the answer failed or stopped; undefined when it completed, or a run waits. */
+  readonly failure: unknown;
+  /** The first switch to another model the user was told of. */
+  readonly notice: FallbackNotice | undefined;
+  /** The first model called, when another one wrote the answer. */
+  readonly fallbackFrom: string | undefined;
+  /** The memories its prompt held, when it wrote anything. */
+  readonly memories: readonly RankedMemory[];
+  /** The passages it may cite, by their numbers, when it wrote anything. */
+  readonly passages: readonly NumberedPassage[];
+  /** What a run's own checks found. */
+  readonly checks: readonly Check[];
+  readonly run?: RunResult | undefined;
+}
+
+/** How a turn's request finishes, besides its answer. */
+interface Finishing {
+  readonly calls: CallLog;
+  readonly sink: EventSink;
+  readonly signal: AbortSignal;
+  /** The conversation's naming, which started with the answer. */
+  readonly naming: Promise<string | undefined> | undefined;
+  /** What the user asked for: only a new message has new memories in it. */
+  readonly kind: TurnAction['kind'];
+  readonly task: RoutePlan['task'];
+  /** With Docs on: what searching the documents for the message came to. */
+  readonly retrieval:
+    { readonly outcome: RetrievalOutcome; readonly wordsOnly: boolean } | undefined;
+  /** The tools' stores: what their calls to models cost is recorded with the turn's. */
+  readonly stores: ToolStores | undefined;
+}
+
+/**
+ * Finishes a request of a turn. A run that waits was saved: the stream says what it waits for,
+ * and ends paused. Otherwise the answer is saved, its citations checked, before the stream says
+ * `done`; then, off the user's path, the calls' report, the title, the summary, what's worth
+ * remembering from a new message, and what all those cost.
+ */
+async function finishTurn(
+  deps: TurnDeps,
+  request: TurnCaller,
+  began: TurnContext,
+  written: Written,
+  finishing: Finishing,
+): Promise<TurnResult> {
+  const { calls, sink, signal, naming } = finishing;
+  const { failure, text, run } = written;
+  const last = written.calls.at(-1);
+  if (finishing.stores) calls.side.push(...finishing.stores.sideCalls);
+
+  if (run?.waits) {
+    const title = naming ? await settleWithin(naming, TITLE_WAIT_MS) : undefined;
+    const events: StreamEvent[] = [];
+    if (title !== undefined) events.push({ type: 'title', title });
+    events.push(waitEvent(run.id, run.waits.approval), { type: 'done', status: 'paused' });
+    sink.send(...events);
+    sink.close();
+    log('info', 'turn', {
+      traceId: request.traceId,
+      kind: finishing.kind,
+      status: 'paused',
+      runId: run.id,
+      waits: run.waits.approval ? 'approval' : 'next_request',
+      model: last?.model.id,
+      task: finishing.task,
+      calls: written.calls.length,
+      steps: run.steps,
+      totalMs: written.totalMs,
+    });
+    const followUp = (async () => {
+      await calls.flush();
+      if (naming) await naming;
+      await Promise.all([calls.flush(), recordSideCalls(deps, request, calls.side)]);
+    })();
+    return { status: 'paused', followUp };
+  }
+
+  const status: AnswerStatus =
     failure === undefined ? 'complete' : signal.aborted ? 'cancelled' : 'error';
   const userError = status === 'error' ? toUserError(failure) : undefined;
   if (userError) logFailure(request.traceId, failure);
 
-  const totalMs = deps.now() - started;
-  const usage = answer.reported ?? estimatedUsage(status, answer.context, text);
-  const fallbackFrom = fallbackOrigin(answer.calls);
-  // The memories in the prompt of the model that wrote the answer, if it wrote any.
-  const usedMemories = text === '' ? [] : (answer.context?.memories ?? []);
+  const { usage, totalMs, fallbackFrom } = written;
+  const usedMemories = written.memories;
   // With Docs on: the answer without invented citations, what it cites, and what was checked.
-  const sourced = deps.documents && answerSources(deps.documents, answer);
+  const sourced = finishing.retrieval && answerSources(finishing.retrieval, text, written.passages);
   const finalText = sourced?.text ?? text;
-  const passages = text === '' ? [] : (answer.context?.passages ?? []);
+  const passages = written.passages.map(({ passage }) => passage);
+  const checks =
+    sourced?.checks !== undefined || written.checks.length > 0
+      ? [...(sourced?.checks ?? []), ...written.checks]
+      : undefined;
   // The answer was written from the user's memories or documents (ADR-016).
-  const privateContext = usedMemories.length > 0 || passages.length > 0;
+  const privateContext =
+    usedMemories.length > 0 || passages.length > 0 || run?.readPrivate === true;
   if (passages.some((passage) => passage.flagged)) {
     // A security event (SECURITY §6.4): the passage went in marked, and only as data.
     log('warn', 'flagged_passage_used', {
@@ -231,12 +556,16 @@ export async function runTurn(
             ? 'ok'
             : 'fallback',
       fallbackFrom,
-      fallbackNotice: pinNotice ?? answer.notice,
-      failedCalls: answer.calls.slice(0, -1).map(failedCall),
+      fallbackNotice: written.notice,
+      // A run's replies before its last one count with the answer, unless they failed.
+      failedCalls: written.calls
+        .slice(0, -1)
+        .filter((call) => call.error !== undefined)
+        .map(failedCall),
       errorCode: userError?.code,
       memoryIds: usedMemories.map((memory) => memory.id),
       citations: sourced?.citations,
-      checks: sourced?.checks,
+      checks,
       privateContext,
     });
     saved = result === 'saved';
@@ -247,16 +576,16 @@ export async function runTurn(
   }
 
   const title = naming ? await settleWithin(naming, TITLE_WAIT_MS) : undefined;
-  const finalStatus: TurnStatus = saved ? status : 'error';
+  const finalStatus: AnswerStatus = saved ? status : 'error';
   const shownError = saved
     ? userError
     : new AppError('internal', 'The answer could not be saved. Please try again.');
   const events: StreamEvent[] = [];
-  if (finalText !== text) events.push({ type: 'revised', content: finalText });
+  if (finalText !== written.streamed) events.push({ type: 'revised', content: finalText });
   if (saved && sourced && sourced.citations.length > 0) {
     events.push({ type: 'citations', citations: sourced.citations.map(citationEvent) });
   }
-  if (saved && sourced?.checks) events.push({ type: 'checks', checks: [...sourced.checks] });
+  if (saved && checks) events.push({ type: 'checks', checks });
   if (title !== undefined) events.push({ type: 'title', title });
   if (saved && usedMemories.length > 0) {
     events.push({
@@ -268,7 +597,7 @@ export async function runTurn(
     type: 'usage',
     inputTokens: usage.input,
     outputTokens: usage.output,
-    firstTokenMs: (answer.firstTokenAt ?? deps.now()) - started,
+    firstTokenMs: written.firstTokenMs ?? totalMs,
     totalMs,
   });
   if (shownError) {
@@ -288,24 +617,26 @@ export async function runTurn(
 
   log('info', 'turn', {
     traceId: request.traceId,
-    kind: request.action.kind,
+    kind: finishing.kind,
     status: finalStatus,
     model: last?.model.id,
-    task: route.plan.task,
-    calls: answer.calls.length,
+    task: finishing.task,
+    calls: written.calls.length,
+    runId: run?.id,
+    steps: run?.steps,
     fallbackFrom,
     memories: usedMemories.length,
-    documents: deps.documents?.outcome,
+    documents: finishing.retrieval?.outcome,
     passages: passages.length,
     cited: sourced?.citations.length,
     verified: sourced?.citations.filter((citation) => citation.verified).length,
     invented: sourced?.invented,
-    estimatedPromptTokens: answer.context?.promptTokens,
+    estimatedPromptTokens: written.context?.promptTokens,
     inputTokens: usage.input,
     outputTokens: usage.output,
-    providerReportedUsage: answer.reported !== undefined,
-    historyOmitted: answer.context?.omitted,
-    firstTokenMs: answer.firstTokenAt === undefined ? undefined : answer.firstTokenAt - started,
+    providerReportedUsage: written.reported,
+    historyOmitted: written.context?.omitted,
+    firstTokenMs: written.firstTokenMs,
     totalMs,
   });
 
@@ -314,11 +645,12 @@ export async function runTurn(
   const followUp = (async () => {
     await calls.flush();
     if (naming) await naming;
-    if (finalStatus === 'complete' && answer.limits) {
+    if (finalStatus === 'complete' && written.limits) {
       const privateHistory = began.private_context || privateContext;
-      await updateSummary(deps, request, began, finalText, answer.limits, calls, privateHistory);
+      await updateSummary(deps, request, began, finalText, written.limits, calls, privateHistory);
     }
-    if (saved && finalStatus !== 'error' && request.action.kind === 'send') {
+    // A run that saved a memory did what the user asked: nothing more is taken from it.
+    if (saved && finalStatus !== 'error' && finishing.kind === 'send' && !run?.savedMemory) {
       await rememberTurn(deps, request, began, calls);
     }
     await Promise.all([calls.flush(), recordSideCalls(deps, request, calls.side)]);
@@ -326,10 +658,165 @@ export async function runTurn(
   return { status: finalStatus, followUp };
 }
 
-// ── Choosing the models (ARCHITECTURE §7) ───────────────────────────────────────────────────
-function modelRef(model: ModelInfo): { id: string; provider: string } {
-  return { id: model.id, provider: model.provider };
+/** A plain answer, for the turn to finish. */
+function fromPlain(
+  deps: TurnDeps,
+  answer: Answer,
+  options: {
+    readonly started: number;
+    readonly signal: AbortSignal;
+    readonly pinNotice: FallbackNotice | undefined;
+  },
+): Written {
+  const { text, context } = answer;
+  const errored = answer.failure !== undefined && !options.signal.aborted;
+  const wrote = text !== '';
+  return {
+    text,
+    streamed: text,
+    calls: answer.calls,
+    context,
+    limits: answer.limits,
+    usage: answer.reported ?? estimatedUsage(errored, context, text),
+    reported: answer.reported !== undefined,
+    firstTokenMs:
+      answer.firstTokenAt === undefined ? undefined : answer.firstTokenAt - options.started,
+    totalMs: deps.now() - options.started,
+    failure: answer.failure,
+    notice: options.pinNotice ?? answer.notice,
+    fallbackFrom: fallbackOrigin(answer.calls),
+    // The memories and passages in the prompt of the model that wrote the answer.
+    memories: wrote ? (context?.memories ?? []) : [],
+    passages: wrote
+      ? (context?.passages ?? []).map((passage, index) => ({ n: index + 1, passage }))
+      : [],
+    checks: [],
+  };
 }
+
+/** A request of an agent run, for the turn to finish, or to pause. */
+function fromRun(answer: AgentAnswer): Written {
+  const { run, text } = answer;
+  const last = answer.calls.at(-1)?.model.id;
+  const wrote = text !== '';
+  return {
+    text,
+    streamed: answer.streamed,
+    calls: answer.calls,
+    context: answer.context,
+    limits: answer.limits,
+    usage: run.usage,
+    firstTokenMs: run.firstTokenMs,
+    totalMs: run.elapsedMs,
+    failure: answer.failure,
+    notice: run.notice,
+    fallbackFrom:
+      run.firstModel !== undefined && last !== undefined && last !== run.firstModel
+        ? run.firstModel
+        : undefined,
+    memories: wrote ? run.memories : [],
+    passages: wrote ? run.passages : [],
+    checks: run.checks,
+    run,
+  };
+}
+
+/** A run that can't carry on: its answer so far, which ends with an error. */
+function unresumed(state: TurnState | undefined, saved: unknown, failure: unknown): Written {
+  const text = state?.agent.answer ?? savedAnswer(saved);
+  return {
+    text,
+    streamed: text,
+    calls: [],
+    context: undefined,
+    limits: undefined,
+    usage: state?.usage ?? { input: 0, output: 0 },
+    firstTokenMs: state?.firstTokenMs,
+    totalMs: state?.elapsedMs ?? 0,
+    failure,
+    notice: state?.notice,
+    fallbackFrom: undefined,
+    memories: [],
+    passages: [],
+    checks: [],
+  };
+}
+
+/**
+ * Starts the stream: the messages, and the first model to try. When the model the user chose
+ * can't answer, a `fallback` event says so; the notice is returned, to be saved with the answer.
+ */
+function startStream(
+  sink: EventSink,
+  request: TurnCaller,
+  began: TurnContext,
+  route: AnswerRoute,
+): FallbackNotice | undefined {
+  const first = route.plan.models[0];
+  sink.send({
+    type: 'meta',
+    conversationId: request.conversationId,
+    userMessageId: began.user_message_id,
+    assistantMessageId: began.assistant_message_id,
+    ...(first && { model: modelRef(first) }),
+    traceId: request.traceId,
+  });
+  const pin = route.plan.pinnedUnavailable;
+  const pinNotice = first && pin ? { from: pin.id, reason: exclusionReason(pin) } : undefined;
+  if (first && pinNotice) announce(sink, request.traceId, { to: first, ...pinNotice });
+  return pinNotice;
+}
+
+/**
+ * The tools a turn offers, chosen from its message and the answer before it (SECURITY §6.3):
+ * none for most messages. A run carried on keeps the tools it was offered.
+ */
+function offeredTools(
+  deps: TurnDeps,
+  began: TurnContext,
+  message: string,
+  options: {
+    readonly documents: boolean;
+    readonly stores: ToolStores | undefined;
+    readonly numbers: PassageNumbers;
+    readonly names?: readonly string[] | undefined;
+  },
+): ToolSet {
+  return turnTools({
+    message,
+    lastAnswer: began.thread.slice(0, -1).findLast((row) => row.role === 'assistant')?.content,
+    timeZone: began.timezone,
+    documents: options.documents,
+    memory: began.preferences?.memory_enabled !== false && deps.embedder !== undefined,
+    stores: options.stores,
+    numbers: options.numbers,
+    names: options.names,
+  });
+}
+
+/** The prompt's parts, or why they can't be had. */
+type Prepared = { readonly input: Omit<ContextInput, 'limits'> } | { readonly failure: unknown };
+
+function prepare(parts: () => Omit<ContextInput, 'limits'>): Prepared {
+  try {
+    return { input: parts() };
+  } catch (failure) {
+    return { failure };
+  }
+}
+
+/** A run's memories, in the order its first prompt held them: ranked once, as it began. */
+function heldMemories(deps: TurnDeps, began: TurnContext): ContextInput['memories'] {
+  if (began.preferences?.memory_enabled === false || began.memories.length === 0) {
+    return undefined;
+  }
+  return {
+    ranked: began.memories.map((memory) => ({ ...memory, score: 1 })),
+    nonce: fenceNonce(deps),
+  };
+}
+
+// ── Choosing the models (ARCHITECTURE §7) ───────────────────────────────────────────────────
 
 /** The user's choice: the conversation's model, else their default. `auto` means none. */
 function pinnedModel(began: TurnContext): string | undefined {
@@ -337,7 +824,7 @@ function pinnedModel(began: TurnContext): string | undefined {
   return chosen === 'auto' ? undefined : chosen;
 }
 
-function routeContext(deps: TurnDeps, request: TurnRequest, began: TurnContext): RouteContext {
+function routeContext(deps: TurnDeps, request: TurnCaller, began: TurnContext): RouteContext {
   return {
     available: deps.models.available,
     trainingConsent: began.preferences?.allow_training_providers === true,
@@ -354,34 +841,54 @@ interface AnswerRoute {
   readonly input: Omit<ContextInput, 'limits'> | undefined;
   /** Why no model can answer, when none can. */
   readonly failure: unknown;
+  /** For an agent run: its tools, and the room its messages may take in each prompt. */
+  readonly run?: { readonly tools: ToolSet; readonly roomTokens: number } | undefined;
 }
 
-/** The models to try for the answer, best first, and the prompt to send them. */
+/** An agent run to route: its tools and its nonce, and its room once it has one. */
+interface RunRouting {
+  readonly tools: ToolSet;
+  readonly nonce: string;
+  /** A run carried on keeps its room. */
+  readonly roomTokens?: number | undefined;
+}
+
+/**
+ * The models to try for the answer, best first, and the prompt to send them. An agent run's
+ * prompt holds its rules, and its models must call tools and hold its room beside the prompt.
+ */
 function routeAnswer(
   deps: TurnDeps,
-  request: TurnRequest,
+  request: TurnCaller,
   began: TurnContext,
-  now: Date,
+  prepared: Prepared,
+  run?: RunRouting,
 ): AnswerRoute {
-  let input: Omit<ContextInput, 'limits'>;
-  try {
-    input = contextInput(began, now, memoryInput(deps, began, now), documentInput(deps));
-  } catch (error) {
-    return { plan: { task: 'chat', models: [], excluded: [] }, input: undefined, failure: error };
+  if (!('input' in prepared)) {
+    return {
+      plan: { task: 'chat', models: [], excluded: [] },
+      input: undefined,
+      failure: prepared.failure,
+    };
   }
+  const input = run ? agentInput(prepared.input, run.nonce, run.tools) : prepared.input;
   const demand = contextDemand(input);
+  const room = run ? (run.roomTokens ?? minimumRoom(run.tools)) : 0;
   const plan = routeModels(
     {
       purpose: 'chat',
       text: input.message,
-      promptTokens: demand.promptTokens,
-      minimumPromptTokens: demand.minimumPromptTokens,
+      promptTokens: demand.promptTokens + room,
+      minimumPromptTokens: demand.minimumPromptTokens + room,
+      ...(run && { needs: ['tools'] as const }),
       // A prompt with memories or passages from documents never goes to a provider that may
-      // train on it, nor does one whose history was written from them (ADR-016).
+      // train on it, nor does one whose history was written from them, nor a run whose tools
+      // read the user's documents (ADR-016).
       privateContext:
         input.memories !== undefined ||
         (input.documents?.passages.length ?? 0) > 0 ||
-        began.private_context,
+        began.private_context ||
+        (run !== undefined && readsUserData(run.tools)),
       pinned: pinnedModel(began),
     },
     routeContext(deps, request, began),
@@ -392,6 +899,12 @@ function routeAnswer(
     input,
     failure:
       plan.models.length === 0 ? noModelError(plan, deps.health.quota, deps.now()) : undefined,
+    ...(run && {
+      run: {
+        tools: run.tools,
+        roomTokens: run.roomTokens ?? runRoom(plan.models, room, demand.minimumPromptTokens),
+      },
+    }),
   };
 }
 
@@ -436,16 +949,6 @@ export function tryAgainIn(ms: number): string {
 }
 
 // ── Writing the answer, with retries and fallbacks ──────────────────────────────────────────
-/** One call to a model for the answer. */
-interface AnswerCall {
-  readonly model: ModelInfo;
-  readonly startedAt: number;
-  readonly endedAt: number;
-  /** When its first text arrived. */
-  readonly firstTokenAt: number | undefined;
-  /** Why it failed; undefined when it completed. */
-  readonly error: unknown;
-}
 
 interface Answer {
   readonly text: string;
@@ -472,7 +975,7 @@ interface Answer {
  */
 async function writeAnswer(
   deps: TurnDeps,
-  request: TurnRequest,
+  request: TurnCaller,
   route: AnswerRoute,
   modelCalls: CallLog,
   sink: EventSink,
@@ -586,219 +1089,11 @@ async function callModel(
   return { call, answer: { text, reported, firstTokenAt } };
 }
 
-/**
- * What a call used: what the provider reported, else an estimate. A call that wrote nothing is
- * taken to have used nothing: a refused or failed request costs no tokens.
- */
-function usedTokens(
-  reported: { input: number; output: number } | undefined,
-  promptTokens: number,
-  text: string,
-): TokenCount {
-  if (reported) return { inputTokens: reported.input, outputTokens: reported.output };
-  if (text === '') return { inputTokens: 0, outputTokens: 0 };
-  return { inputTokens: promptTokens, outputTokens: estimateTokens(text) };
-}
-
-/** An outage or an unreadable reply may pass; a limit, a timeout or a refusal won't soon. */
-function retriesSameModel(error: unknown): boolean {
-  return isChatModelError(error) && (error.code === 'unavailable' || error.code === 'bad_response');
-}
-
-/** Tells the user another model writes the answer, and logs why. */
-function announce(
-  sink: EventSink,
-  traceId: string,
-  change: { to: ModelInfo; from: string; reason: FallbackReason; failure?: unknown },
-): void {
-  sink.send({
-    type: 'fallback',
-    model: modelRef(change.to),
-    from: change.from,
-    reason: change.reason,
-  });
-  log('warn', 'model_fallback', {
-    traceId,
-    from: change.from,
-    to: change.to.id,
-    reason: change.reason,
-    ...(change.failure === undefined ? {} : failureFields(change.failure)),
-  });
-}
-
-/** Why a model was passed over before any call, as the user is told. */
-function exclusionReason(pin: { readonly reason: Exclusion | 'unknown' }): FallbackReason {
-  switch (pin.reason) {
-    case 'exhausted':
-    case 'minute_tokens':
-      return 'rate_limited';
-    case 'too_small':
-      return 'too_long';
-    case 'missing_capability':
-      return 'unsupported';
-    case 'no_consent':
-    case 'region':
-    case 'private_context':
-      return pin.reason;
-    case 'not_configured':
-    case 'disabled':
-    case 'breaker_open':
-    case 'unknown':
-      return 'unavailable';
-  }
-}
-
-/** Why a model's call failed, as the user is told. */
-function fallbackReason(error: unknown): FallbackReason {
-  if (isChatModelError(error)) {
-    if (error.code === 'rate_limited') return 'rate_limited';
-    if (error.code === 'timeout') return 'timeout';
-    if (error.code === 'invalid_request' && error.status === 413) return 'too_long';
-    return 'unavailable';
-  }
-  if (isAppError(error) && error.code === 'payload_too_large') return 'too_long';
-  return 'unavailable';
-}
-
 /** The first model called, when a later call on another model wrote (or tried) the answer. */
 function fallbackOrigin(calls: readonly AnswerCall[]): string | undefined {
   const first = calls[0];
   const last = calls.at(-1);
   return first && last && first.model.id !== last.model.id ? first.model.id : undefined;
-}
-
-function failedCall(call: AnswerCall): FailedCall {
-  return {
-    provider: call.model.provider,
-    model: call.model.id,
-    outcome: outcomeOf(call.error),
-    latencyMs: call.endedAt - call.startedAt,
-  };
-}
-
-// ── What the calls say of each model's health ───────────────────────────────────────────────
-/**
- * What a call says of its model's health. A request the provider refused as invalid says
- * nothing of it, and neither does a call the user stopped before its first word.
- */
-function callResult(call: AnswerCall): CallResult | undefined {
-  const { error } = call;
-  const firstTokenMs =
-    call.firstTokenAt === undefined ? undefined : call.firstTokenAt - call.startedAt;
-  const ok: CallResult = { model: call.model.id, outcome: 'ok', at: call.endedAt, firstTokenMs };
-  if (error === undefined) return ok;
-  if (!isChatModelError(error))
-    return { model: call.model.id, outcome: 'failed', at: call.endedAt };
-  switch (error.code) {
-    case 'cancelled':
-      return call.firstTokenAt === undefined ? undefined : ok;
-    case 'invalid_request':
-      return undefined;
-    case 'rate_limited':
-      return {
-        model: call.model.id,
-        outcome: 'rate_limited',
-        at: call.endedAt,
-        retryAfterMs: error.retryAfterMs,
-      };
-    case 'unavailable':
-    case 'timeout':
-    case 'bad_response':
-    case 'unauthorized':
-      return { model: call.model.id, outcome: 'failed', at: call.endedAt };
-  }
-}
-
-/** A model call as the coordinator knows it: what it reserved, and whether that was recorded. */
-interface CallTicket {
-  readonly reservation: Reservation;
-  readonly recorded: Promise<boolean>;
-}
-
-/**
- * The turn's model calls, for the ModelCoordinator (ARCHITECTURE §7): each reserves what it may
- * use as it starts, so other turns' routes count it; how each ended is reported in batches.
- */
-interface CallLog {
-  /** The calls for a title or a summary, for model_usage (the answer's go with finalize_turn). */
-  readonly side: SideCall[];
-  /** Reserves what a call may use: its prompt, and its whole answer reserve. */
-  start(model: ModelInfo, at: number, estimate: TokenCount): CallTicket;
-  /** Records how a call ended: what it says of the model's health, and what it used. */
-  end(ticket: CallTicket, result: CallResult | undefined, used: TokenCount): void;
-  /** Reports the calls that ended since the last report. Never fails. */
-  flush(): Promise<void>;
-}
-
-function callLog(deps: Pick<TurnDeps, 'reserveCall' | 'reportCalls'>, traceId: string): CallLog {
-  let started = 0;
-  let results: CallResult[] = [];
-  let ended: { ticket: CallTicket; used: TokenCount }[] = [];
-  return {
-    side: [],
-    start(model, at, estimate) {
-      const reservation: Reservation = {
-        id: `${traceId}:${String(started)}`,
-        model: model.id,
-        at,
-        ...estimate,
-      };
-      started += 1;
-      return { reservation, recorded: deps.reserveCall(reservation).catch(() => false) };
-    },
-    end(ticket, result, used) {
-      if (result) results.push(result);
-      ended.push({ ticket, used });
-    },
-    async flush() {
-      const calls = results;
-      const settling = ended;
-      results = [];
-      ended = [];
-      if (calls.length === 0 && settling.length === 0) return;
-      // Each reservation has been answered before its settlement is sent, so it arrives first.
-      const settlements = await Promise.all(
-        settling.map(async ({ ticket, used }): Promise<Settlement> => {
-          const { reservation } = ticket;
-          return {
-            ...reservation,
-            ...used,
-            ...((await ticket.recorded) && {
-              reserved: {
-                inputTokens: reservation.inputTokens,
-                outputTokens: reservation.outputTokens,
-              },
-            }),
-          };
-        }),
-      );
-      try {
-        await deps.reportCalls({ calls, settlements });
-      } catch {
-        // The store logs its own failures; a lost report only delays a breaker.
-      }
-    },
-  };
-}
-
-/** Waits `ms`, unless `signal` aborts first. */
-function pause(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const stopped = () => new ChatModelError('cancelled', 'The turn was stopped');
-    if (signal.aborted) {
-      reject(stopped());
-      return;
-    }
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      reject(stopped());
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
 }
 
 // ── The prompt ──────────────────────────────────────────────────────────────────────────────
@@ -807,11 +1102,11 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
  * used nothing: an outage must not count against the user's daily cap.
  */
 function estimatedUsage(
-  status: TurnStatus,
+  errored: boolean,
   context: Context | undefined,
   text: string,
 ): { input: number; output: number } {
-  if (status === 'error' && text === '') return { input: 0, output: 0 };
+  if (errored && text === '') return { input: 0, output: 0 };
   return { input: context?.promptTokens ?? 0, output: estimateTokens(text) };
 }
 
@@ -871,6 +1166,7 @@ function contextInput(
       timeZone: began.timezone,
       style: began.preferences?.response_style,
       language: began.preferences?.preferred_language,
+      memoryOff: began.preferences?.memory_enabled === false,
     }),
     instructions: began.preferences?.custom_instructions,
     summary,
@@ -900,15 +1196,18 @@ interface AnswerSources {
 }
 
 /**
- * Checks the answer's [n] marks against the passages its prompt held, numbered as there: those
- * that match none go, the rest are checked against their passages.
+ * Checks the answer's [n] marks against the passages it may cite, by their numbers: those that
+ * match none go, the rest are checked against their passages.
  */
-function answerSources(retrieval: Retrieval, answer: Answer): AnswerSources {
-  const passages = answer.context?.passages ?? [];
+function answerSources(
+  retrieval: { readonly outcome: RetrievalOutcome; readonly wordsOnly: boolean },
+  text: string,
+  numbered: readonly NumberedPassage[],
+): AnswerSources {
   const report = checkCitations(
-    answer.text,
-    passages.map((passage, index) => ({
-      n: index + 1,
+    text,
+    numbered.map(({ n, passage }) => ({
+      n,
       title: passage.documentTitle,
       content: passage.content,
       headingPath: passage.headingPath,
@@ -916,8 +1215,9 @@ function answerSources(retrieval: Retrieval, answer: Answer): AnswerSources {
       pageEnd: passage.pageEnd,
     })),
   );
+  const byNumber = new Map(numbered.map(({ n, passage }) => [n, passage]));
   const citations = report.citations.flatMap((citation) => {
-    const passage = passages[citation.n - 1];
+    const passage = byNumber.get(citation.n);
     return passage
       ? [
           {
@@ -935,12 +1235,12 @@ function answerSources(retrieval: Retrieval, answer: Answer): AnswerSources {
     text: report.text,
     citations,
     invented: report.invented,
-    ...(answer.text !== '' && {
+    ...(text !== '' && {
       checks: documentChecks({
         outcome: retrieval.outcome,
-        passages,
+        passages: numbered.map(({ passage }) => passage),
         report,
-        wordsOnly: retrieval.wordsOnly === true,
+        wordsOnly: retrieval.wordsOnly,
       }),
     }),
   };
@@ -964,7 +1264,7 @@ function citationEvent(citation: CitationToSave & { readonly passage: RankedPass
 /** The models for a side task, cheapest first (ARCHITECTURE §7). */
 function routeSide(
   deps: TurnDeps,
-  request: TurnRequest,
+  request: TurnCaller,
   began: TurnContext,
   demand: { promptTokens: number; minimumPromptTokens: number },
   privateContext = false,
@@ -1058,7 +1358,7 @@ function timedOut(error: unknown, signal: AbortSignal): unknown {
 /** Records what the title and summary calls cost. A failure only loses that record. */
 async function recordSideCalls(
   deps: TurnDeps,
-  request: TurnRequest,
+  request: TurnCaller,
   sideCalls: readonly SideCall[],
 ): Promise<void> {
   if (sideCalls.length === 0) return;
@@ -1072,7 +1372,7 @@ async function recordSideCalls(
 /** Names a new conversation after its first message; undefined if that fails or loses a race. */
 async function nameConversation(
   deps: TurnDeps,
-  request: TurnRequest,
+  request: TurnCaller,
   began: TurnContext,
   calls: CallLog,
 ): Promise<string | undefined> {
@@ -1105,7 +1405,7 @@ async function nameConversation(
  */
 async function updateSummary(
   deps: TurnDeps,
-  request: TurnRequest,
+  request: TurnCaller,
   began: TurnContext,
   answer: string,
   answeredBy: ContextLimits,
@@ -1184,7 +1484,7 @@ async function updateSummary(
  */
 async function rememberTurn(
   deps: TurnDeps,
-  request: TurnRequest,
+  request: TurnCaller,
   began: TurnContext,
   calls: CallLog,
 ): Promise<void> {
@@ -1276,85 +1576,4 @@ export async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<
   } finally {
     stopTimer();
   }
-}
-
-/** What the user is told when an answer fails. Provider wording never reaches them. */
-export function toUserError(error: unknown): AppError {
-  if (isAppError(error)) return error;
-  if (!isChatModelError(error)) return new AppError('internal', INTERNAL_ERROR_MESSAGE);
-  switch (error.code) {
-    case 'rate_limited': {
-      const seconds =
-        error.retryAfterMs === undefined ? undefined : Math.ceil(error.retryAfterMs / 1000);
-      return new AppError(
-        'provider_unavailable',
-        seconds !== undefined && seconds <= 120
-          ? `The free AI model is busy. Try again in ${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}.`
-          : 'The free AI model is busy right now. Try again in a minute.',
-      );
-    }
-    case 'timeout':
-      return new AppError(
-        'provider_unavailable',
-        'The AI model took too long to answer. Try again.',
-      );
-    case 'invalid_request':
-      return error.status === 413
-        ? new AppError(
-            'payload_too_large',
-            'This message and the conversation before it are too long for the free model. ' +
-              'Try a shorter message, or start a new conversation.',
-          )
-        : new AppError('internal', 'The AI model could not answer this request.', {
-            retryable: true,
-          });
-    case 'unauthorized':
-      return new AppError('provider_unavailable', 'The AI model is not set up correctly.', {
-        retryable: false,
-      });
-    case 'cancelled':
-    case 'unavailable':
-    case 'bad_response':
-      return new AppError(
-        'provider_unavailable',
-        'The AI model is unavailable right now. Try again in a moment.',
-      );
-  }
-}
-
-/** How a failed call is recorded (model_usage.outcome). */
-function outcomeOf(error: unknown): FailedCall['outcome'] {
-  if (isChatModelError(error) && error.code === 'rate_limited') return 'rate_limited';
-  if (isChatModelError(error) && error.code === 'timeout') return 'timeout';
-  return 'error';
-}
-
-/**
- * Log fields for a failure. A model error is described by its code and the provider's status
- * and code only: its cause can quote the provider's output.
- */
-function failureFields(error: unknown): Record<string, unknown> {
-  if (isChatModelError(error)) {
-    return {
-      code: error.code,
-      status: error.status,
-      providerCode: error.providerCode,
-      retryAfterMs: error.retryAfterMs,
-    };
-  }
-  return { error: serializeError(error) };
-}
-
-function logFailure(traceId: string, failure: unknown): void {
-  // Outages and limits are the provider's; anything else is ours to fix.
-  const providers =
-    isChatModelError(failure) &&
-    ['rate_limited', 'unavailable', 'timeout', 'bad_response'].includes(failure.code);
-  // So is finding no model to call: every one was failing or out of its free allowance.
-  const expected =
-    isAppError(failure) && (failure.status < 500 || failure.code === 'provider_unavailable');
-  log(providers || expected ? 'warn' : 'error', 'answer_failed', {
-    traceId,
-    ...failureFields(failure),
-  });
 }

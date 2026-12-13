@@ -1,9 +1,11 @@
 import {
   ChatModelError,
   type ChatChunk,
+  type ChatMessage,
   type ChatModel,
   type ChatRequest,
   type ModelInfo,
+  type ToolCall,
 } from '@nexus/core';
 
 /**
@@ -25,6 +27,10 @@ import {
  * With passages from documents in its prompt, the answer is the first passage's first sentence,
  * citing it as [1]; `[[passages]]` instead repeats every passage's text as the prompt holds it,
  * so a test can see what reached the model.
+ *
+ * When the request offers tools, `[[tool:<name> <json arguments>]]` makes a tool call: one marker
+ * a step, in order, or all at once with `[[parallel]]`. The arguments go out as written, so a
+ * test can send broken ones. Once every marked call has its result, the answer repeats them.
  */
 export interface ScriptedModelOptions {
   /** `side` answers with the first words of the last message, as a title or summary. */
@@ -76,7 +82,10 @@ export const SCRIPTED_MODELS: readonly ModelInfo[] = [
 const SLOW_DELAY_MS = 400;
 /** Up to three words with the whitespace after them: pieces that join back into the answer. */
 const PIECE = /(?:\S+\s*){1,3}/g;
-const MARKER = /\[\[(slow|fail|fallback|cut|busy|long|markdown|remember|update|passages)\]\]/g;
+const MARKER =
+  /\[\[(slow|fail|fallback|cut|busy|long|markdown|remember|update|passages|parallel)\]\]/g;
+/** `[[tool:<name> <json arguments>]]`: a call to make when the request offers tools. */
+const TOOL_MARKER = /\[\[tool:([A-Za-z0-9_-]+)(?:\s+(\{[\s\S]*?\}))?\]\]/g;
 /** How the memory extraction prompt starts (packages/core/src/memory/extraction.ts). */
 const EXTRACTION_PROMPT = "You keep a user's long-term memory";
 /** The fenced passages in an answer's prompt (packages/core/src/rag/retrieval.ts). */
@@ -116,9 +125,12 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
     },
 
     async *stream(request: ChatRequest, signal: AbortSignal): AsyncGenerator<ChatChunk> {
-      const last = request.messages.findLast((m) => m.role === 'user')?.content ?? '';
+      const asked = request.messages.findLastIndex((m) => m.role === 'user');
+      const last = request.messages[asked]?.content ?? '';
       const markers = new Set([...last.matchAll(MARKER)].map((match) => match[1]));
-      const text = last.replace(MARKER, '').trim();
+      const text = withoutMarkers(last);
+      // The turn so far: the calls made since the user's message, and their results.
+      const turn = asked === -1 ? [] : request.messages.slice(asked + 1);
 
       await pause(delayMs, signal);
       if (markers.has('fail') || (markers.has('fallback') && model === FIRST_CHOICE)) {
@@ -129,6 +141,14 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
           status: 429,
           retryAfterMs: 7_000,
         });
+      }
+
+      const calls = role === 'chat' ? nextCalls(request, last, turn, markers.has('parallel')) : [];
+      if (calls.length > 0) {
+        for (const call of calls) yield { type: 'tool_call', call };
+        yield { type: 'finish', reason: 'tool_calls' };
+        yield usage(request, calls.map((call) => call.name + call.arguments).join(''));
+        return;
       }
 
       const system = request.messages.find((m) => m.role === 'system')?.content ?? '';
@@ -144,11 +164,12 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
                 ? longAnswer()
                 : markers.has('passages')
                   ? passages.join('\n\n') || 'No passages were in the prompt.'
-                  : passages[0] !== undefined
-                    ? fromDocuments(passages[0])
-                    : `You said: “${text.slice(0, 120)}”. This is the offline test model, so no ` +
-                      `AI provider was called. It received ${String(request.messages.length)} ` +
-                      'messages.';
+                  : (fromTools(turn) ??
+                    (passages[0] !== undefined
+                      ? fromDocuments(passages[0])
+                      : `You said: “${text.slice(0, 120)}”. This is the offline test model, so ` +
+                        `no AI provider was called. It received ` +
+                        `${String(request.messages.length)} messages.`));
 
       const cutAfter = markers.has('cut') ? 2 : Infinity;
       for (const [index, piece] of (answer.match(PIECE) ?? []).entries()) {
@@ -157,12 +178,64 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
         await pause(markers.has('slow') ? SLOW_DELAY_MS : delayMs, signal);
       }
       yield { type: 'finish', reason: 'stop' };
-      yield {
-        type: 'usage',
-        inputTokens: Math.ceil(request.messages.reduce((n, m) => n + m.content.length, 0) / 4),
-        outputTokens: Math.ceil(answer.length / 4),
-      };
+      yield usage(request, answer);
     },
+  };
+}
+
+/** A message without the markers in it. */
+function withoutMarkers(message: string): string {
+  return message.replace(MARKER, '').replace(TOOL_MARKER, '').trim();
+}
+
+/**
+ * The calls that the `[[tool:…]]` markers ask for next: the first one not made yet, or with
+ * `[[parallel]]` all of them at once. None when the request offers no tools or rules them out.
+ */
+function nextCalls(
+  request: ChatRequest,
+  last: string,
+  turn: readonly ChatMessage[],
+  parallel: boolean,
+): ToolCall[] {
+  if ((request.tools ?? []).length === 0 || request.toolChoice === 'none') return [];
+  const marked = [...last.matchAll(TOOL_MARKER)].map((match, index): ToolCall => ({
+    id: `scripted_call_${String(index + 1)}`,
+    name: match[1] ?? '',
+    arguments: match[2] ?? '{}',
+  }));
+  const made = turn.reduce(
+    (count, message) =>
+      count + (message.role === 'assistant' ? (message.toolCalls?.length ?? 0) : 0),
+    0,
+  );
+  if (parallel) return made === 0 ? marked : [];
+  return marked.slice(made, made + 1);
+}
+
+/** An answer from the tool results in this turn: each tool's name and what it returned. */
+function fromTools(turn: readonly ChatMessage[]): string | undefined {
+  const names = new Map<string, string>();
+  const results: string[] = [];
+  for (const message of turn) {
+    if (message.role === 'assistant') {
+      for (const call of message.toolCalls ?? []) names.set(call.id, call.name);
+    } else if (message.role === 'tool') {
+      const name = names.get(message.toolCallId) ?? 'an unknown tool';
+      const content = message.content.replace(/\s+/g, ' ').trim().slice(0, 200);
+      results.push(`${name} returned ${content}`);
+    }
+  }
+  return results.length > 0 ? `From the tools: ${results.join('; ')}.` : undefined;
+}
+
+/** Token counts, at about four characters a token. */
+function usage(request: ChatRequest, output: string): ChatChunk {
+  const input = request.messages.reduce((count, message) => count + message.content.length, 0);
+  return {
+    type: 'usage',
+    inputTokens: Math.ceil(input / 4),
+    outputTokens: Math.ceil(output.length / 4),
   };
 }
 
@@ -172,7 +245,7 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
  */
 function scriptedMemories(prompt: string): string {
   const message = /<<message:[A-Za-z0-9]+>>\n([\s\S]*?)\n<<\/message:/.exec(prompt)?.[1] ?? '';
-  const content = message.replace(MARKER, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const content = withoutMarkers(message).replace(/\s+/g, ' ').slice(0, 200);
   const memory = { kind: 'fact', content, importance: 0.8, confidence: 0.95 };
   if (content !== '' && message.includes('[[update]]') && prompt.includes('[m1]')) {
     return JSON.stringify({ memories: [{ action: 'update', id: 'm1', ...memory }] });

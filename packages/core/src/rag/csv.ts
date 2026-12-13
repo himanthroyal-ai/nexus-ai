@@ -64,6 +64,34 @@ export function hasHeaderRow(rows: readonly (readonly string[])[]): boolean {
   return typedBelow || (cells.every((cell) => cell !== '') && new Set(cells).size === cells.length);
 }
 
+/** A cell's number, read as the profiles read them ($1,250.50 is 1250.5), or undefined. */
+export function csvNumber(value: string): number | undefined {
+  const text = tidyLine(value);
+  if (!NUMBER.test(text)) return undefined;
+  const number = numberValue(text);
+  return Number.isFinite(number) ? number : undefined;
+}
+
+/** Whether a cell is an ISO date (2026-12-13), with a time or not: such dates sort as text. */
+export function csvIsoDate(value: string): boolean {
+  return ISO_DATE.test(tidyLine(value));
+}
+
+/** The columns' names (from the header row, else "Column 1", "Column 2"…) and the data rows. */
+export function csvColumns(rows: readonly (readonly string[])[]): {
+  readonly header: boolean;
+  readonly names: readonly string[];
+  readonly data: readonly (readonly string[])[];
+} {
+  const header = hasHeaderRow(rows);
+  const width = rows.reduce((widest, row) => Math.max(widest, row.length), 0);
+  const names = Array.from({ length: width }, (_, index) => {
+    const name = header ? tidyLine(rows[0]?.[index] ?? '') : '';
+    return name !== '' ? name : `Column ${String(index + 1)}`;
+  });
+  return { header, names, data: header ? rows.slice(1) : rows };
+}
+
 function formatNumber(value: number): string {
   if (Number.isInteger(value)) return String(value);
   return String(Number(value.toPrecision(6)));
@@ -115,13 +143,7 @@ function profileColumn(name: string, values: readonly string[]): CsvColumn {
 
 /** The profile of a CSV file's rows (as a parser such as papaparse returns them). */
 export function profileCsv(rows: readonly (readonly string[])[]): CsvProfile {
-  const header = hasHeaderRow(rows);
-  const width = rows.reduce((widest, row) => Math.max(widest, row.length), 0);
-  const names = Array.from({ length: width }, (_, index) => {
-    const name = header ? tidyLine(rows[0]?.[index] ?? '') : '';
-    return name !== '' ? name : `Column ${String(index + 1)}`;
-  });
-  const data = header ? rows.slice(1) : rows;
+  const { header, names, data } = csvColumns(rows);
   const columns = names.map((name, index) =>
     profileColumn(
       name,

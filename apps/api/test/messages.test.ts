@@ -10,6 +10,7 @@ import {
 import { env } from 'cloudflare:workers';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
+import { RUN_NOT_FOUND } from '../src/db/system-repo';
 import { TOO_FAST_MESSAGE } from '../src/routes/messages';
 import { BUSY_MESSAGE } from '../src/turn/runner';
 import { resetModelHealth } from './helpers/health';
@@ -105,6 +106,22 @@ const finish = sse({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }
 const usage = (input: number, output: number): string =>
   sse({ choices: [], usage: { prompt_tokens: input, completion_tokens: output } });
 const DONE = sse('[DONE]');
+/** A whole tool call in one piece, then the end of a reply that calls tools. */
+const toolCall = (id: string, name: string, args: unknown): string =>
+  sse({
+    choices: [
+      {
+        index: 0,
+        delta: {
+          tool_calls: [
+            { index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } },
+          ],
+        },
+        finish_reason: null,
+      },
+    ],
+  });
+const callsFinish = sse({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] });
 
 /** A streamed Groq answer. With `hang` it stays open until the call is aborted. */
 function groqAnswer(parts: readonly string[], request: RecordedRequest, hang = false): Response {
@@ -174,6 +191,10 @@ interface Backend {
   /** What searching the documents returns: nothing, unless a test says. */
   readonly search?: (request: RecordedRequest) => Response;
   readonly title?: string;
+  /** What saving a run's progress returns: the status it was given, unless a test says. */
+  readonly checkpoint?: (request: RecordedRequest) => Response;
+  /** What carrying a run on returns. */
+  readonly resume?: (request: RecordedRequest) => Response;
 }
 
 function backend(conversationId: string, options: Backend = {}) {
@@ -188,6 +209,13 @@ function backend(conversationId: string, options: Backend = {}) {
           );
         case '/rest/v1/rpc/hybrid_search_chunks':
           return options.search?.(request) ?? json([]);
+        case '/rest/v1/rpc/agent_checkpoint':
+          return (
+            options.checkpoint?.(request) ??
+            json((bodyOf(request).p_run as { status: string }).status)
+          );
+        case '/rest/v1/rpc/resume_agent_run':
+          return options.resume?.(request) ?? unexpected(request);
         case '/rest/v1/rpc/finalize_turn':
         case '/rest/v1/rpc/save_summary':
         case '/rest/v1/rpc/record_usage':
@@ -846,6 +874,7 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
       document_chunks: null,
       ...citation,
     })),
+    agent_runs: [] as unknown[],
   });
   const checks = [
     { id: 'sources', label: '2 passages from 1 document', status: 'info' },
@@ -993,6 +1022,112 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
         'document_chunks(document_id,page_start,ordinal),memory_items(id,kind,content))',
     );
     expect(query?.headers.get('authorization')).toBe(`Bearer ${token}`);
+    expect(list.messages.map((message) => message.run)).toEqual([null, null, null]);
+  });
+
+  it('returns the task that wrote an answer, with its steps in order', async () => {
+    const runId = '22222222-2222-4222-8222-2222222222f1';
+    const step = (fields: Record<string, unknown>) => ({
+      kind: 'tool',
+      tool_id: null,
+      tool_name: null,
+      summary: null,
+      action: null,
+      input: {},
+      output: null,
+      error: null,
+      latency_ms: null,
+      ...fields,
+    });
+    const answer = {
+      ...row(ASSISTANT_ID, USER_MESSAGE_ID, 'assistant', 1),
+      status: 'streaming',
+      agent_runs: [
+        {
+          id: runId,
+          status: 'awaiting_approval',
+          created_at: '2026-12-11T10:01:00.5+00:00',
+          tool_executions: [
+            step({
+              step: 2,
+              tool_id: 'save_memory',
+              status: 'awaiting_approval',
+              action: 'Save to your memory: “Prefers tea”',
+              input: { content: 'Prefers tea' },
+            }),
+            step({ step: 0, kind: 'plan', status: 'succeeded', output: { steps: ['Add up'] } }),
+            step({
+              step: 1,
+              tool_id: 'calculator',
+              status: 'succeeded',
+              summary: 'Calculated 2 + 2 = 4',
+              input: { expression: '2 + 2' },
+              output: { value: '4' },
+              latency_ms: 3,
+            }),
+            // A call to a name that is no tool keeps the name the model called.
+            step({
+              step: 3,
+              tool_name: 'weather',
+              status: 'failed',
+              error: 'There is no tool called “weather”.',
+            }),
+          ],
+        },
+      ],
+    };
+    const requests = interceptFetch((request) => {
+      if (request.url.pathname === '/rest/v1/conversations') {
+        return json([{ active_leaf_id: ASSISTANT_ID }]);
+      }
+      if (request.url.pathname === '/rest/v1/messages') {
+        return json([answer, row(USER_MESSAGE_ID, null, 'user', 0)]);
+      }
+      return unexpected(request);
+    });
+
+    const response = await call(`/${crypto.randomUUID()}/messages`);
+
+    expect(response.status).toBe(200);
+    const list = MessageListSchema.parse(await response.json());
+    expect(list.messages[0]?.run).toBeNull();
+    expect(list.messages[1]?.run).toEqual({
+      id: runId,
+      status: 'awaiting_approval',
+      steps: [
+        { step: 0, kind: 'plan', status: 'succeeded', output: { steps: ['Add up'] } },
+        {
+          step: 1,
+          kind: 'tool',
+          tool: 'calculator',
+          status: 'succeeded',
+          summary: 'Calculated 2 + 2 = 4',
+          input: { expression: '2 + 2' },
+          output: { value: '4' },
+          latencyMs: 3,
+        },
+        {
+          step: 2,
+          kind: 'tool',
+          tool: 'save_memory',
+          status: 'awaiting_approval',
+          action: 'Save to your memory: “Prefers tea”',
+          input: { content: 'Prefers tea' },
+        },
+        {
+          step: 3,
+          kind: 'tool',
+          tool: 'weather',
+          status: 'failed',
+          error: 'There is no tool called “weather”.',
+        },
+      ],
+    });
+    const query = requests.find((request) => request.url.pathname === '/rest/v1/messages');
+    expect(query?.url.searchParams.get('select')).toContain(
+      'agent_runs(id,status,created_at,tool_executions(step,kind,tool_id,tool_name,status,' +
+        'summary,action,input,output,error,latency_ms))',
+    );
   });
 
   it('reports a conversation the caller cannot see as not found', async () => {
@@ -1149,5 +1284,201 @@ describe('rating an answer', () => {
     expect(response.status).toBe(204);
     const removal = requests.find((request) => request.method === 'DELETE');
     expect(removal?.url.searchParams.get('message_id')).toBe(`eq.${ASSISTANT_ID}`);
+  });
+});
+
+describe('agent runs through the API', () => {
+  /** The thread of a new conversation whose first message is `content`. */
+  const askedIn = (content: string) =>
+    turnContext({
+      thread: [{ id: USER_MESSAGE_ID, parent_id: null, role: 'user', content, status: 'complete' }],
+    });
+  const groqCalls = (requests: readonly RecordedRequest[]) =>
+    requests.filter((request) => request.url.href === GROQ_URL);
+
+  it('streams a task’s steps and its answer, and saves its trace with the answer', async () => {
+    const conversationId = crypto.randomUUID();
+    const message = 'What is 15% of 347?';
+    let replies = 0;
+    const requests = interceptFetch(
+      backend(conversationId, {
+        begin: () => json(askedIn(message)),
+        answer: (request) => {
+          replies += 1;
+          return replies === 1
+            ? groqAnswer(
+                [toolCall('call_1', 'calculator', { expression: '0.15 * 347' }), callsFinish, DONE],
+                request,
+              )
+            : groqAnswer([delta('15% of 347 is 52.05.'), finish, usage(900, 9), DONE], request);
+        },
+      }),
+    );
+
+    const list = await events(await send(conversationId, message)).rest();
+
+    const steps = list.flatMap((event) => (event.type === 'step' ? [event] : []));
+    expect(steps.map((step) => [step.step, step.kind, step.status])).toEqual([
+      [0, 'tool', 'running'],
+      [0, 'tool', 'succeeded'],
+      [1, 'check', 'succeeded'],
+    ]);
+    expect(answerText(list)).toBe('15% of 347 is 52.05.');
+    expect(list.at(-1)).toEqual({ type: 'done', status: 'complete' });
+
+    // The model was offered the calculator, and read its result as a tool message.
+    const groq = groqCalls(requests);
+    expect(bodyOf(groq[0])).toMatchObject({
+      tools: [{ type: 'function', function: { name: 'calculator' } }],
+    });
+    expect(bodyOf(groq[1]).messages).toContainEqual(
+      expect.objectContaining({ role: 'tool', tool_call_id: 'call_1' }),
+    );
+    // The trace is saved with the secret key, for the verified user, before the answer.
+    const [checkpoint] = rpc(requests, 'agent_checkpoint');
+    expect(checkpoint?.headers.get('apikey')).toBe('sb_secret_test');
+    expect(bodyOf(checkpoint)).toMatchObject({
+      p_owner_id: USER_ID,
+      p_run_id: steps[0]?.runId,
+      p_run: {
+        status: 'succeeded',
+        conversation_id: conversationId,
+        message_id: ASSISTANT_ID,
+        goal: message,
+        tool_calls: 1,
+      },
+      p_steps: [
+        { step: 0, kind: 'tool', tool: 'calculator', status: 'succeeded' },
+        { step: 1, kind: 'check', status: 'succeeded' },
+      ],
+    });
+    expect(requests.indexOf(checkpoint ?? requests[0]!)).toBeLessThan(
+      requests.indexOf(rpc(requests, 'finalize_turn')[0] ?? requests[0]!),
+    );
+    expect(bodyOf(rpc(requests, 'finalize_turn')[0])).toMatchObject({
+      p_content: '15% of 347 is 52.05.',
+      p_status: 'complete',
+    });
+  });
+
+  it('carries on a paused task in a new request, from where it was saved', async () => {
+    const conversationId = crypto.randomUUID();
+    const message = 'Work out 1 * 2, 2 * 2, 3 * 2 and 4 * 2.';
+    let replies = 0;
+    let saved: { runId: string; run: Record<string, unknown> } | undefined;
+    const requests = interceptFetch(
+      backend(conversationId, {
+        begin: () => json(askedIn(message)),
+        answer: (request) => {
+          replies += 1;
+          const n = String(replies);
+          return replies <= 4
+            ? groqAnswer(
+                [
+                  toolCall(`call_${n}`, 'calculator', { expression: `${n} * 2` }),
+                  callsFinish,
+                  DONE,
+                ],
+                request,
+              )
+            : groqAnswer([delta('They are 2, 4, 6 and 8.'), finish, DONE], request);
+        },
+        checkpoint: (request) => {
+          const body = bodyOf(request);
+          const run = body.p_run as Record<string, unknown>;
+          saved = { runId: String(body.p_run_id), run };
+          return json(run.status);
+        },
+        // What resume_agent_run returns: the run as it was saved, and its turn's context.
+        resume: () =>
+          json({
+            run: {
+              id: saved?.runId,
+              message_id: ASSISTANT_ID,
+              goal: message,
+              state: saved?.run.state,
+              passage_ids: saved?.run.passage_ids ?? [],
+              memory_ids: saved?.run.memory_ids ?? [],
+              trace_id: saved?.run.trace_id,
+            },
+            decided: null,
+            passages: [],
+            context: { ...askedIn(message), memories: [] },
+          }),
+      }),
+    );
+
+    const first = await events(await send(conversationId, message)).rest();
+
+    const runId = saved?.runId ?? '';
+    expect(first.slice(-2)).toEqual([
+      { type: 'continue', runId },
+      { type: 'done', status: 'paused' },
+    ]);
+    expect(saved?.run).toMatchObject({ status: 'paused', tool_calls: 4 });
+    expect(rpc(requests, 'finalize_turn')).toEqual([]);
+
+    const response = await call(`/${conversationId}/runs/${runId}`, { method: 'POST' });
+
+    expect(response.status).toBe(200);
+    const rest = await events(response).rest();
+    expect(answerText(rest)).toBe('They are 2, 4, 6 and 8.');
+    expect(rest.at(-1)).toEqual({ type: 'done', status: 'complete' });
+    const [resume] = rpc(requests, 'resume_agent_run');
+    expect(resume?.headers.get('apikey')).toBe('sb_secret_test');
+    expect(bodyOf(resume)).toEqual({
+      p_owner_id: USER_ID,
+      p_conversation_id: conversationId,
+      p_run_id: runId,
+    });
+    // The fifth reply read the four results the first request saved.
+    const fifth = bodyOf(groqCalls(requests)[4]).messages as { role: string }[];
+    expect(fifth.filter((entry) => entry.role === 'tool')).toHaveLength(4);
+    expect(bodyOf(rpc(requests, 'finalize_turn')[0])).toMatchObject({
+      p_content: 'They are 2, 4, 6 and 8.',
+      p_status: 'complete',
+    });
+  });
+
+  it('refuses to carry on a task that is not the caller’s, or not waiting for this', async () => {
+    const conversationId = crypto.randomUUID();
+    const runId = crypto.randomUUID();
+    let answer = (): Response =>
+      json({ code: 'P0002', message: 'run_not_found', details: null, hint: null }, { status: 400 });
+    const requests = interceptFetch((request) =>
+      request.url.pathname === '/rest/v1/rpc/resume_agent_run' ? answer() : unexpected(request),
+    );
+    const resume = (body?: unknown) =>
+      call(`/${conversationId}/runs/${runId}`, {
+        method: 'POST',
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+      });
+
+    const missing = await resume({ decision: 'approve' });
+    expect(missing.status).toBe(404);
+    expect(ErrorEnvelopeSchema.parse(await missing.json()).error.message).toBe(RUN_NOT_FOUND);
+    expect(bodyOf(rpc(requests, 'resume_agent_run')[0])).toEqual({
+      p_owner_id: USER_ID,
+      p_conversation_id: conversationId,
+      p_run_id: runId,
+      p_decision: 'approve',
+    });
+
+    answer = () =>
+      json(
+        { code: 'P0001', message: 'decision_required', details: null, hint: null },
+        { status: 400 },
+      );
+    const undecided = await resume();
+    expect(undecided.status).toBe(400);
+    expect(ErrorEnvelopeSchema.parse(await undecided.json()).error.message).toBe(
+      'This task is waiting for your decision: approve or deny it.',
+    );
+
+    // A decision it can't read never reaches the database.
+    const before = rpc(requests, 'resume_agent_run').length;
+    const garbled = await resume({ decision: 'maybe' });
+    expect(garbled.status).toBe(400);
+    expect(rpc(requests, 'resume_agent_run')).toHaveLength(before);
   });
 });

@@ -49,3 +49,17 @@ export const TURN_REFUSALS = {
     content: errorContent,
   },
 } as const;
+
+/** Why an answer's task may not carry on. */
+export const RUN_REFUSALS = {
+  400: {
+    description: 'The request is invalid, or the task waits for a decision and none was given.',
+    content: errorContent,
+  },
+  409: {
+    description:
+      'An answer is being written in this conversation, or the task isn’t waiting for this.',
+    content: errorContent,
+  },
+  429: { description: 'Requests came too quickly.', content: errorContent },
+} as const;

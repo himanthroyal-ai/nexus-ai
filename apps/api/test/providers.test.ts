@@ -6,6 +6,7 @@ import {
   memoryExtractionRequest,
   MODELS,
   rankPassages,
+  type ChatMessage,
   type ChatRequest,
   type KnownMemory,
   type ModelInfo,
@@ -193,6 +194,37 @@ describe('chatModelFor', () => {
     expect(local?.info.outputTokens).toBe(1_024);
   });
 
+  it('gives a model without tool calls of its own tool calls through JSON', async () => {
+    const sent: Readonly<Record<string, unknown>>[] = [];
+    const ai: WorkersAiBinding = {
+      run: (_model, inputs) => {
+        sent.push(inputs);
+        const chunk = { response: '{"tool_calls":[{"name":"calculator","arguments":{}}]}' };
+        return Promise.resolve(
+          new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`).body,
+        );
+      },
+    };
+    const entry = { ...model('workers-ai:@cf/google/gemma-4-26b-a4b-it'), capabilities: [] };
+    const built = chatModelFor(entry, { ...everything, AI: ai as unknown as Ai });
+    if (!built) throw new Error('Workers AI is set up here');
+    const calculator = {
+      name: 'calculator',
+      description: 'Works out an arithmetic expression.',
+      parameters: { type: 'object', properties: {} },
+    };
+    const { chunks } = await collect(
+      built.stream({ ...ask('What is 6 × 7?'), tools: [calculator] }, live()),
+    );
+
+    expect(sent[0]).not.toHaveProperty('tools');
+    expect(JSON.stringify(sent[0]?.messages)).toContain('You can call tools.');
+    expect(chunks).toEqual([
+      { type: 'tool_call', call: { id: 'json_call_0', name: 'calculator', arguments: '{}' } },
+      { type: 'finish', reason: 'tool_calls' },
+    ]);
+  });
+
   it.each(MODELS.map((entry) => [entry.id, entry] as const))(
     'builds nothing for %s when its provider is not set up',
     (_id, entry) => {
@@ -310,6 +342,93 @@ describe('scriptedModel', () => {
       scriptedModel({ delayMs: 0 }).stream(ask('[[remember]] I like tea'), live()),
     );
     expect(textOf(chunks)).toContain('You said: “I like tea”');
+  });
+
+  it('makes the calls its [[tool:…]] markers ask for, a step at a time, then answers', async () => {
+    const model = scriptedModel({ delayMs: 0 });
+    const message =
+      'What are 2+2 and 3*3? [[tool:calculator {"expression":"2+2"}]] ' +
+      '[[tool:calculator {"expression": "3*3"}]]';
+    const request = (...turn: ChatMessage[]): ChatRequest => ({
+      messages: [
+        { role: 'system', content: 'Be brief.' },
+        { role: 'user', content: message },
+        ...turn,
+      ],
+      maxOutputTokens: 100,
+      tools: [{ name: 'calculator', description: 'Works out sums.', parameters: {} }],
+    });
+    const call = (n: number, expression: string) => ({
+      id: `scripted_call_${String(n)}`,
+      name: 'calculator',
+      arguments: expression,
+    });
+    const first = call(1, '{"expression":"2+2"}');
+    const second = call(2, '{"expression": "3*3"}');
+    const step = (made: typeof first, result: string): ChatMessage[] => [
+      { role: 'assistant', content: '', toolCalls: [made] },
+      { role: 'tool', toolCallId: made.id, content: result },
+    ];
+
+    const one = await collect(model.stream(request(), live()));
+    expect(one.chunks.slice(0, 2)).toEqual([
+      { type: 'tool_call', call: first },
+      { type: 'finish', reason: 'tool_calls' },
+    ]);
+    expect(one.chunks.at(-1)).toMatchObject({ type: 'usage' });
+    const two = await collect(model.stream(request(...step(first, '4')), live()));
+    expect(two.chunks[0]).toEqual({ type: 'tool_call', call: second });
+    const three = await collect(
+      model.stream(request(...step(first, '4'), ...step(second, '9')), live()),
+    );
+    expect(textOf(three.chunks)).toBe(
+      'From the tools: calculator returned 4; calculator returned 9.',
+    );
+    expect(three.chunks.at(-2)).toEqual({ type: 'finish', reason: 'stop' });
+
+    // Without tools on offer, or with them ruled out, it answers, leaving the markers out.
+    const offered = await collect(model.stream(ask(message), live()));
+    expect(textOf(offered.chunks)).toContain('You said: “What are 2+2 and 3*3?”.');
+    const ruledOut = await collect(model.stream({ ...request(), toolChoice: 'none' }, live()));
+    expect(textOf(ruledOut.chunks)).toContain('You said: “What are 2+2 and 3*3?”.');
+  });
+
+  it('makes every marked call at once with [[parallel]], arguments as written', async () => {
+    const model = scriptedModel({ delayMs: 0 });
+    const request = (...turn: ChatMessage[]): ChatRequest => ({
+      messages: [
+        { role: 'user', content: 'Hi [[parallel]] [[tool:clock]] [[tool:sum {oops}]]' },
+        ...turn,
+      ],
+      maxOutputTokens: 100,
+      tools: [{ name: 'clock', description: 'Tells the time.', parameters: {} }],
+    });
+    const calls = [
+      { id: 'scripted_call_1', name: 'clock', arguments: '{}' },
+      { id: 'scripted_call_2', name: 'sum', arguments: '{oops}' },
+    ];
+
+    const { chunks } = await collect(model.stream(request(), live()));
+    expect(chunks.slice(0, 3)).toEqual([
+      { type: 'tool_call', call: calls[0] },
+      { type: 'tool_call', call: calls[1] },
+      { type: 'finish', reason: 'tool_calls' },
+    ]);
+    const answer = await collect(
+      model.stream(
+        request(
+          { role: 'assistant', content: '', toolCalls: calls },
+          { role: 'tool', toolCallId: 'scripted_call_1', content: '10:00' },
+          { role: 'tool', toolCallId: 'scripted_call_2', content: 'Unknown tool:\n  sum' },
+          { role: 'tool', toolCallId: 'stray', content: 'Nothing' },
+        ),
+        live(),
+      ),
+    );
+    expect(textOf(answer.chunks)).toBe(
+      'From the tools: clock returned 10:00; sum returned Unknown tool: sum; ' +
+        'an unknown tool returned Nothing.',
+    );
   });
 
   it('answers side tasks with the first words of the last message', async () => {

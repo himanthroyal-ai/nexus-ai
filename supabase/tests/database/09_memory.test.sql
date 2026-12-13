@@ -59,7 +59,7 @@ select ok(
   and not bool_or(has_function_privilege(r, f, 'execute')),
   'users look up their memories; only the server saves, purges and forgets them')
 from unnest(array['anon', 'authenticated']) as r,
-     unnest(array['public.save_memories(uuid, uuid, uuid, text, jsonb, real)',
+     unnest(array['public.save_memories(uuid, uuid, uuid, text, jsonb, real, boolean)',
                   'public.purge_expired_memories()',
                   'public.forget_memories(uuid, uuid)']) as f;
 

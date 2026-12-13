@@ -241,7 +241,8 @@ describe('openAiCompatibleModel: streaming', () => {
     ['stop', 'stop'],
     ['length', 'length'],
     ['content_filter', 'content_filter'],
-    ['tool_calls', 'other'],
+    ['tool_calls', 'tool_calls'],
+    ['function_call', 'other'],
   ])('maps the finish reason %s to %s', async (sent, expected) => {
     const { model } = modelWith(streamed([finish(sent) + DONE]));
     const { chunks } = await collect(model.stream(REQUEST, live()));
@@ -282,6 +283,210 @@ describe('openAiCompatibleModel: streaming', () => {
     expect(chunks).toEqual([
       { type: 'text', text: 'A' },
       { type: 'finish', reason: 'stop' },
+    ]);
+  });
+});
+
+/** A piece of a tool call, as OpenAI streams it. */
+const callPiece = (
+  index: number | undefined,
+  piece: { id?: string; name?: string; args?: string },
+): string =>
+  sse({
+    choices: [
+      {
+        index: 0,
+        delta: {
+          tool_calls: [
+            {
+              ...(index === undefined ? {} : { index }),
+              ...(piece.id ? { id: piece.id, type: 'function' } : {}),
+              function: {
+                ...(piece.name ? { name: piece.name } : {}),
+                ...(piece.args === undefined ? {} : { arguments: piece.args }),
+              },
+            },
+          ],
+        },
+        finish_reason: null,
+      },
+    ],
+  });
+
+const CALCULATOR = {
+  name: 'calculator',
+  description: 'Works out an arithmetic expression exactly.',
+  parameters: {
+    type: 'object',
+    properties: { expression: { type: 'string' } },
+    required: ['expression'],
+  },
+} as const;
+
+describe('openAiCompatibleModel: tool calls', () => {
+  it('offers tools in OpenAI’s shape, and sends calls and their results back', async () => {
+    const { model, sent } = modelWith(streamed([finish() + DONE]));
+    const messages: ChatMessage[] = [
+      { role: 'user', content: 'What is 6 × 7?' },
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: 'call_a', name: 'calculator', arguments: '{"expression":"6*7"}' }],
+      },
+      { role: 'tool', toolCallId: 'call_a', content: '42' },
+      { role: 'assistant', content: 'Checking.', toolCalls: [] },
+    ];
+    await collect(
+      model.stream(
+        { messages, maxOutputTokens: 100, tools: [CALCULATOR], toolChoice: 'required' },
+        live(),
+      ),
+    );
+
+    expect(sent[0]?.body).toMatchObject({
+      messages: [
+        { role: 'user', content: 'What is 6 × 7?' },
+        {
+          role: 'assistant',
+          // Not null, though the format allows it: Workers AI's gpt-oss refuses null.
+          content: '',
+          tool_calls: [
+            {
+              id: 'call_a',
+              type: 'function',
+              function: { name: 'calculator', arguments: '{"expression":"6*7"}' },
+            },
+          ],
+        },
+        { role: 'tool', tool_call_id: 'call_a', content: '42' },
+        { role: 'assistant', content: 'Checking.' },
+      ],
+      tools: [{ type: 'function', function: CALCULATOR }],
+      tool_choice: 'required',
+    });
+  });
+
+  it('names a tool the model must call, and sends no tools when none may be called', async () => {
+    const { model, sent } = modelWith(streamed([finish() + DONE]));
+    await collect(
+      model.stream({ ...REQUEST, tools: [CALCULATOR], toolChoice: { name: 'calculator' } }, live()),
+    );
+    await collect(model.stream({ ...REQUEST, tools: [], toolChoice: 'required' }, live()));
+    await collect(model.stream({ ...REQUEST, tools: [CALCULATOR] }, live()));
+    // Providers don't all keep to tool_choice none, so the tools are left out instead.
+    await collect(model.stream({ ...REQUEST, tools: [CALCULATOR], toolChoice: 'none' }, live()));
+
+    expect(sent[0]?.body).toMatchObject({
+      tool_choice: { type: 'function', function: { name: 'calculator' } },
+    });
+    expect(sent[1]?.body).not.toHaveProperty('tools');
+    expect(sent[1]?.body).not.toHaveProperty('tool_choice');
+    expect(sent[2]?.body).toHaveProperty('tools');
+    expect(sent[2]?.body).not.toHaveProperty('tool_choice');
+    expect(sent[3]?.body).not.toHaveProperty('tools');
+    expect(sent[3]?.body).not.toHaveProperty('tool_choice');
+  });
+
+  it('gathers each call from its pieces, across reads, and yields it whole before finish', async () => {
+    const { model } = modelWith(
+      streamed([
+        delta('Let me work these out.') + callPiece(0, { id: 'call_a', name: 'calculator' }),
+        callPiece(0, { args: '{"expre' }) + callPiece(1, { id: 'call_b', name: 'calculator' }),
+        callPiece(1, { args: '{"expression":"2^10"}' }) + callPiece(0, { args: 'ssion":"6*7"}' }),
+        finish('tool_calls') + usage(40, 25) + DONE,
+      ]),
+    );
+    const { chunks, error } = await collect(
+      model.stream({ ...REQUEST, tools: [CALCULATOR] }, live()),
+    );
+    expect(error).toBeUndefined();
+    expect(chunks).toEqual([
+      { type: 'text', text: 'Let me work these out.' },
+      {
+        type: 'tool_call',
+        call: { id: 'call_a', name: 'calculator', arguments: '{"expression":"6*7"}' },
+      },
+      {
+        type: 'tool_call',
+        call: { id: 'call_b', name: 'calculator', arguments: '{"expression":"2^10"}' },
+      },
+      { type: 'finish', reason: 'tool_calls' },
+      { type: 'usage', inputTokens: 40, outputTokens: 25 },
+    ]);
+  });
+
+  it('says tool_calls for a provider that says stop, and keeps length for a call cut short', async () => {
+    const said = modelWith(
+      streamed([callPiece(0, { id: 'call_a', name: 'calculator', args: '{}' }), finish('stop')]),
+    );
+    expect((await collect(said.model.stream(REQUEST, live()))).chunks.at(-1)).toEqual({
+      type: 'finish',
+      reason: 'tool_calls',
+    });
+
+    const cut = modelWith(
+      streamed([
+        callPiece(0, { id: 'call_a', name: 'calculator', args: '{"expr' }),
+        finish('length'),
+      ]),
+    );
+    expect((await collect(cut.model.stream(REQUEST, live()))).chunks).toEqual([
+      { type: 'tool_call', call: { id: 'call_a', name: 'calculator', arguments: '{"expr' } },
+      { type: 'finish', reason: 'length' },
+    ]);
+  });
+
+  it('reads calls without an index, whole or in pieces, as some providers send them', async () => {
+    const { model } = modelWith(
+      streamed([
+        callPiece(undefined, { id: 'one', name: 'calculator', args: '{"expression":"1+1"}' }),
+        callPiece(undefined, { id: 'two', name: 'calculator', args: '{"expression":' }),
+        callPiece(undefined, { args: '"2+2"}' }),
+        callPiece(undefined, { name: 'datetime' }),
+        finish('tool_calls') + DONE,
+      ]),
+    );
+    const { chunks } = await collect(model.stream(REQUEST, live()));
+    expect(chunks).toEqual([
+      {
+        type: 'tool_call',
+        call: { id: 'one', name: 'calculator', arguments: '{"expression":"1+1"}' },
+      },
+      {
+        type: 'tool_call',
+        call: { id: 'two', name: 'calculator', arguments: '{"expression":"2+2"}' },
+      },
+      // No id: named by its place, and no arguments make an empty object.
+      { type: 'tool_call', call: { id: 'call_2', name: 'datetime', arguments: '{}' } },
+      { type: 'finish', reason: 'tool_calls' },
+    ]);
+  });
+
+  it('reads whole calls in Workers AI’s older shape, and calls with no finish reason', async () => {
+    const { model } = modelWith(
+      streamed([
+        sse({
+          response: null,
+          tool_calls: [
+            { name: 'calculator', arguments: { expression: '3*3' } },
+            { name: 'datetime', arguments: '{"zone":"Asia/Kolkata"}' },
+          ],
+        }),
+        DONE,
+      ]),
+    );
+    const { chunks, error } = await collect(model.stream(REQUEST, live()));
+    expect(error).toBeUndefined();
+    expect(chunks).toEqual([
+      {
+        type: 'tool_call',
+        call: { id: 'call_0', name: 'calculator', arguments: '{"expression":"3*3"}' },
+      },
+      {
+        type: 'tool_call',
+        call: { id: 'call_1', name: 'datetime', arguments: '{"zone":"Asia/Kolkata"}' },
+      },
+      { type: 'finish', reason: 'tool_calls' },
     ]);
   });
 });

@@ -63,6 +63,7 @@ describe('GET /api/v1/openapi.json', () => {
         'POST /api/v1/conversations/{id}/messages',
         'POST /api/v1/conversations/{id}/messages/{messageId}/regenerate',
         'POST /api/v1/conversations/{id}/stop',
+        'POST /api/v1/conversations/{id}/runs/{runId}',
         'GET /api/v1/documents',
         'POST /api/v1/documents',
         'PATCH /api/v1/documents/{id}',

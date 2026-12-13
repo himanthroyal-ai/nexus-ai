@@ -3,7 +3,8 @@ import { log, serializeError } from './log';
 
 /**
  * Hourly, at seven past (wrangler.jsonc `triggers`): model_usage rolled up into daily totals,
- * expired memories deleted, and abandoned uploads and orphaned files cleared.
+ * expired memories deleted, abandoned uploads and orphaned files cleared, and agent runs left
+ * behind ended.
  */
 export const USAGE_ROLLUP_CRON = '7 * * * *';
 
@@ -39,5 +40,13 @@ export async function runScheduled(cron: string, env: Cloudflare.Env): Promise<v
     log('info', 'documents_cleaned', { abandoned, files: paths.length });
   } catch (error) {
     log('error', 'document_cleanup_failed', { error: serializeError(error) });
+  }
+  try {
+    // A run still working after an hour was left by a request that died; one paused for an
+    // hour, or waiting a week for approval, by its user. Runs that ended a month ago go.
+    const result = await system.cleanupAgentRuns();
+    log('info', 'agent_runs_cleaned', result);
+  } catch (error) {
+    log('error', 'agent_cleanup_failed', { error: serializeError(error) });
   }
 }

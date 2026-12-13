@@ -12,6 +12,7 @@ import { interceptFetch, json, PROJECT_URL, unexpected } from './helpers/auth';
 const ROLLUP_URL = `${PROJECT_URL}/rest/v1/rpc/rollup_usage`;
 const PURGE_URL = `${PROJECT_URL}/rest/v1/rpc/purge_expired_memories`;
 const CLEANUP_URL = `${PROJECT_URL}/rest/v1/rpc/document_cleanup`;
+const AGENT_CLEANUP_URL = `${PROJECT_URL}/rest/v1/rpc/agent_cleanup`;
 const REMOVE_URL = `${PROJECT_URL}/storage/v1/object/documents`;
 const LEFT_BEHIND = [
   '11111111-1111-4111-8111-111111111111/00000000-0000-4000-8000-0000000000d1/original.pdf',
@@ -22,13 +23,14 @@ const logged = (spy: { mock: { calls: unknown[][] } }): string[] =>
   spy.mock.calls.map((call) => JSON.stringify(call[0]));
 
 describe('scheduled jobs', () => {
-  it('runs the hourly jobs as the server: usage, memories, abandoned uploads', async () => {
+  it('runs the hourly jobs as the server: usage, memories, uploads, agent runs', async () => {
     const info = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const requests = interceptFetch((request) => {
       if (request.url.href === ROLLUP_URL) return json({ rows: 4, purged: 120 });
       if (request.url.href === PURGE_URL) return json(3);
       if (request.url.href === CLEANUP_URL) return json({ abandoned: 1, paths: LEFT_BEHIND });
       if (request.method === 'DELETE' && request.url.href === REMOVE_URL) return json([]);
+      if (request.url.href === AGENT_CLEANUP_URL) return json({ ended: 2, deleted: 5 });
       return unexpected(request);
     });
     const ctx = createExecutionContext();
@@ -44,6 +46,7 @@ describe('scheduled jobs', () => {
       `POST ${PURGE_URL}`,
       `POST ${CLEANUP_URL}`,
       `DELETE ${REMOVE_URL}`,
+      `POST ${AGENT_CLEANUP_URL}`,
     ]);
     for (const request of requests) {
       expect(request.headers.get('apikey')).toBe('sb_secret_test');
@@ -59,6 +62,9 @@ describe('scheduled jobs', () => {
     expect(logged(info)).toContainEqual(
       JSON.stringify({ level: 'info', message: 'documents_cleaned', abandoned: 1, files: 2 }),
     );
+    expect(logged(info)).toContainEqual(
+      JSON.stringify({ level: 'info', message: 'agent_runs_cleaned', ended: 2, deleted: 5 }),
+    );
   });
 
   it('calls Storage only when files are left behind', async () => {
@@ -67,6 +73,7 @@ describe('scheduled jobs', () => {
       if (request.url.href === ROLLUP_URL) return json({ rows: 0, purged: 0 });
       if (request.url.href === PURGE_URL) return json(0);
       if (request.url.href === CLEANUP_URL) return json({ abandoned: 0, paths: [] });
+      if (request.url.href === AGENT_CLEANUP_URL) return json({ ended: 0, deleted: 0 });
       return unexpected(request);
     });
     await runScheduled(USAGE_ROLLUP_CRON, env);
@@ -74,6 +81,7 @@ describe('scheduled jobs', () => {
       ROLLUP_URL,
       PURGE_URL,
       CLEANUP_URL,
+      AGENT_CLEANUP_URL,
     ]);
   });
 
@@ -97,6 +105,7 @@ describe('scheduled jobs', () => {
     await runScheduled(USAGE_ROLLUP_CRON, env);
     expect(logged(error).some((line) => line.includes('memory_purge_failed'))).toBe(true);
     expect(logged(error).some((line) => line.includes('document_cleanup_failed'))).toBe(true);
+    expect(logged(error).some((line) => line.includes('agent_cleanup_failed'))).toBe(true);
   });
 
   it('runs nothing for a schedule it does not know', async () => {

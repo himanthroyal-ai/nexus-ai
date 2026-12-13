@@ -1,0 +1,439 @@
+{
+  "messages": [
+    {
+      "text": "What is 1,234 × 56.7?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "15% of 2400",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "Calculate the square root of 2",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "Split 2,400 rupees between 3 people",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "What's the EMI on a 5 lakh loan at 9% for 5 years?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "If I save 3,500 a month, how much will I have after 18 months?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "Convert 5 feet 8 inches to centimetres",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "What's 72 degrees Fahrenheit in Celsius?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "¿Cuánto es el 15% de 2400?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "२४०० का १५% कितना है?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "I earn 85,000 a month and spend 62,300. What's my savings rate?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "Add up 345, 1,280 and 99",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "What's the average of 12, 15, 19 and 22?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "How many seconds are there in 3.5 hours?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "How many days until Christmas?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "What day of the week was 1947-08-15?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "What time is it in Tokyo right now?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "Convert 9:30 IST to PST",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "What will the date be 3 weeks from now?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "What's today's date?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "How old is someone born on 1990-05-17?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "Wie viele Tage sind es bis Weihnachten?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "Is 2028 a leap year?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "When is 90 days after 2027-01-15?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "Is 2027-06-12 a weekend?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "Explain this:\n```ts\nexport function total(items: number[]): number {\n  let sum = 0;\n  for (const item of items) sum += item;\n  return sum / items.length;\n}\n```",
+      "documents": false,
+      "memory": true,
+      "tools": ["explain_code"]
+    },
+    {
+      "text": "Explain line 2",
+      "lastAnswer": "Here it is:\n```js\nconst words = text.split(\" \");\nconst longest = words.reduce((a, b) => (b.length > a.length ? b : a), \"\");\nconsole.log(longest);\n```",
+      "documents": false,
+      "memory": true,
+      "tools": ["explain_code"]
+    },
+    {
+      "text": "What does this regex do? ^\\d{3}-\\d{4}$",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Write a Python function that reverses a string",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Review this function for bugs:\n```python\ndef fizz(n):\n    out = []\n    for i in range(1, n):\n        if i % 15 == 0:\n            out.append(\"FizzBuzz\")\n        elif i % 3 == 0:\n            out.append(\"Fizz\")\n        else:\n            out.append(str(i))\n    return out\n```",
+      "documents": false,
+      "memory": true,
+      "tools": ["explain_code"]
+    },
+    {
+      "text": "Why does my code throw an error?",
+      "lastAnswer": "Sure: a list is ordered, a set is not.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Can you refactor the function you wrote above?",
+      "lastAnswer": "Here it is:\n```js\nconst words = text.split(\" \");\nconst longest = words.reduce((a, b) => (b.length > a.length ? b : a), \"\");\nconsole.log(longest);\n```",
+      "documents": false,
+      "memory": true,
+      "tools": ["explain_code"]
+    },
+    {
+      "text": "Remember that I'm vegetarian.",
+      "documents": false,
+      "memory": true,
+      "tools": ["save_memory"]
+    },
+    {
+      "text": "Please note that my daughter's name is Asha.",
+      "documents": false,
+      "memory": true,
+      "tools": ["save_memory"]
+    },
+    {
+      "text": "Don't forget that I'm allergic to peanuts.",
+      "documents": false,
+      "memory": true,
+      "tools": ["save_memory"]
+    },
+    {
+      "text": "Keep in mind that I work night shifts.",
+      "documents": false,
+      "memory": true,
+      "tools": ["save_memory"]
+    },
+    {
+      "text": "From now on, always answer in British English.",
+      "documents": false,
+      "memory": true,
+      "tools": ["save_memory"]
+    },
+    {
+      "text": "I'm vegetarian.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Do you remember what I told you about my diet?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Remember that I prefer metric units",
+      "documents": false,
+      "memory": false,
+      "tools": []
+    },
+    {
+      "text": "What do you remember about me?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "My phone number changed to 98200 12345.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Put the lease in my Flat knowledge base",
+      "documents": true,
+      "memory": true,
+      "tools": ["add_to_knowledge_base"]
+    },
+    {
+      "text": "Create a knowledge base called Taxes with my expense files",
+      "documents": true,
+      "memory": true,
+      "tools": ["add_to_knowledge_base"]
+    },
+    {
+      "text": "What's in my knowledge bases?",
+      "documents": true,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Group the trip itinerary and the tenancy agreement together as 'Household'",
+      "documents": true,
+      "memory": true,
+      "tools": ["add_to_knowledge_base"]
+    },
+    {
+      "text": "Add the tenancy agreement to a new collection called Flat",
+      "documents": true,
+      "memory": true,
+      "tools": ["add_to_knowledge_base"]
+    },
+    {
+      "text": "What is the total of the amount column?",
+      "documents": true,
+      "memory": true,
+      "tools": ["query_csv"]
+    },
+    {
+      "text": "Which category did we spend the most on in expenses.csv?",
+      "documents": true,
+      "memory": true,
+      "tools": ["query_csv"]
+    },
+    {
+      "text": "How much did Priya pay in total?",
+      "documents": true,
+      "memory": true,
+      "tools": ["query_csv"]
+    },
+    {
+      "text": "Which tool was borrowed most often?",
+      "documents": true,
+      "memory": true,
+      "tools": ["query_csv"]
+    },
+    {
+      "text": "List every expense over 5,000 rupees",
+      "documents": true,
+      "memory": true,
+      "tools": ["query_csv"]
+    },
+    {
+      "text": "What does the handbook say about guests?",
+      "documents": true,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Summarise the trip itinerary",
+      "documents": true,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "What is the total of the amount column?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Hi! How are you today?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Write a short poem about the sea.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "How many planets are there?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "What happened in 2024?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Is 1-2 hours of exercise a day enough?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Call me at 555-1234 after lunch.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Let's meet at 9:30 tomorrow, okay?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "I have 2 cats and a dog. Any name ideas?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "What's the difference between 4G and 5G?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Top 10 sci-fi films of the 1990s?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Translate 'good morning' into Spanish.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Tell me about the 1969 moon landing.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Explain how compound interest works.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "What's the population of India?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Summarize the plot of Hamlet.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Rate my essay out of 10.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Python 3.12 vs 3.11: what changed?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    }
+  ]
+}

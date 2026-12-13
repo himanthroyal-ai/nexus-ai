@@ -1,0 +1,348 @@
+{
+  "messages": [
+    {
+      "text": "What's 18% GST on 4,999?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "Divide 7,500 by 12",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "How much is 3 dozen eggs at 6 rupees each?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "Convert 150 pounds to kilograms",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "How many kilometres is 26.2 miles?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "What's 2 to the power of 32?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "A 20% discount on 3,999: what do I pay?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "I paid 1,250 for 5 kg of apples. What's that per kilo?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "৫০০ টাকার ২০% কত?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "What is 7 factorial?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "How many cups is 750 ml?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "I ran 5 km this morning and feel great.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "I scored 92% in my exam!",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Recommend a 3-day itinerary for Goa",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "What's the best way to learn the multiplication tables?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "What are the side effects of 500 mg paracetamol?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "What's the date next Friday?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "How long ago was 2001-09-11?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "What time is it in London now?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "How many weeks are left until my due date on 2027-03-02?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "When is 45 days from today?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "Is it morning in New York right now?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "My birthday is 14 March. How many days away is that?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "What week number is it today?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "Wie spät ist es in Tokio?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "I'll call you back in 10 minutes.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "What was life like in the 1800s?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Good morning! Happy Monday.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "What does this do?\n```js\nconst n = items.filter(Boolean).length;\n```",
+      "documents": false,
+      "memory": true,
+      "tools": ["explain_code"]
+    },
+    {
+      "text": "Why is line 3 slow?",
+      "lastAnswer": "Try this:\n```py\nrows = load()\nfor row in rows:\n    total = sum(r['amount'] for r in rows)\n```",
+      "documents": false,
+      "memory": true,
+      "tools": ["explain_code"]
+    },
+    {
+      "text": "Write a SQL query that finds duplicate emails",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Is there a bug in this?\n```python\nfor i in range(10):\n    print(i)\n    i += 1\n```",
+      "documents": false,
+      "memory": true,
+      "tools": ["explain_code"]
+    },
+    {
+      "text": "Can you make the function you just wrote faster?",
+      "lastAnswer": "Here you go:\n```ts\nexport function dedupe(list: string[]): string[] {\n  return list.filter((item, index) => list.indexOf(item) === index);\n}\n```",
+      "documents": false,
+      "memory": true,
+      "tools": ["explain_code"]
+    },
+    {
+      "text": "Note that I'm lactose intolerant.",
+      "documents": false,
+      "memory": true,
+      "tools": ["save_memory"]
+    },
+    {
+      "text": "Remember my wife's birthday is on 3 June.",
+      "documents": false,
+      "memory": true,
+      "tools": ["save_memory"]
+    },
+    {
+      "text": "Can you remember things between chats?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Did you remember my allergy?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "I prefer short answers. Please remember that.",
+      "documents": false,
+      "memory": true,
+      "tools": ["save_memory"]
+    },
+    {
+      "text": "Remember to use metric units from now on",
+      "documents": false,
+      "memory": false,
+      "tools": []
+    },
+    {
+      "text": "My dog is called Bruno.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Move the electricity bills into a knowledge base called Utilities",
+      "documents": true,
+      "memory": true,
+      "tools": ["add_to_knowledge_base"]
+    },
+    {
+      "text": "Make a new folder called Travel for the flight tickets and the itinerary",
+      "documents": true,
+      "memory": true,
+      "tools": ["add_to_knowledge_base"]
+    },
+    {
+      "text": "Which knowledge base is the lease in?",
+      "documents": true,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "How many rows does attendance.csv have?",
+      "documents": true,
+      "memory": true,
+      "tools": ["query_csv"]
+    },
+    {
+      "text": "Who has the highest score in results.csv?",
+      "documents": true,
+      "memory": true,
+      "tools": ["query_csv"]
+    },
+    {
+      "text": "What's the cheapest item in the price list spreadsheet?",
+      "documents": true,
+      "memory": true,
+      "tools": ["query_csv"]
+    },
+    {
+      "text": "Show me every order from March",
+      "documents": true,
+      "memory": true,
+      "tools": ["query_csv"]
+    },
+    {
+      "text": "What's 12% of the total in budget.csv?",
+      "documents": true,
+      "memory": true,
+      "tools": ["calculator", "query_csv"]
+    },
+    {
+      "text": "What share of the budget in budget.csv goes to rent?",
+      "documents": true,
+      "memory": true,
+      "tools": ["calculator", "query_csv"]
+    },
+    {
+      "text": "What does the lease say about pets?",
+      "documents": true,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Summarise the quarterly report",
+      "documents": true,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Tell me a joke about cats.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "What's the capital of Australia?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "How do I make masala chai?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Explain the difference between RAM and storage.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Give me 5 tips for better sleep.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Who won the 2011 Cricket World Cup?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    }
+  ]
+}

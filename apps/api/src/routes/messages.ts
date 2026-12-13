@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono } from '@hono/zod-openapi';
 import { AppError } from '@nexus/core';
 import {
   CheckSchema,
+  ContinueRunSchema,
   FeedbackRequestSchema,
   FeedbackSchema,
   MessageListSchema,
@@ -10,11 +11,13 @@ import {
   SendMessageSchema,
   StopResponseSchema,
   StreamEventSchema,
+  type AnswerRun,
   type Feedback,
   type Check,
   type Citation,
   type FeedbackRequest,
   type Message,
+  type RunStep,
 } from '@nexus/shared';
 import { z } from 'zod';
 import type { AuthUser } from '../auth/jwt';
@@ -26,12 +29,12 @@ import { log, serializeError } from '../log';
 import type { TurnAction } from '../turn/turn';
 import type { AuthedEnv } from '../types';
 import { requestCountry } from './request';
-import { BEARER, NOT_FOUND, SIGNED_IN_ERRORS, TURN_REFUSALS } from './responses';
+import { BEARER, NOT_FOUND, RUN_REFUSALS, SIGNED_IN_ERRORS, TURN_REFUSALS } from './responses';
 
 // One literal string, so postgrest-js can infer the row type from it. The rating is the
 // caller's own: Row Level Security shows nobody else's.
 const MESSAGE_COLUMNS =
-  'id, parent_id, role, content, status, error_code, model, provider, input_tokens, output_tokens, latency_ms, created_at, fallback_from, fallback_reason, checks, message_feedback(rating, reason), message_citations(ordinal, source_type, title, quote, verified, document_chunks(document_id, page_start, ordinal), memory_items(id, kind, content))';
+  'id, parent_id, role, content, status, error_code, model, provider, input_tokens, output_tokens, latency_ms, created_at, fallback_from, fallback_reason, checks, message_feedback(rating, reason), message_citations(ordinal, source_type, title, quote, verified, document_chunks(document_id, page_start, ordinal), memory_items(id, kind, content)), agent_runs(id, status, created_at, tool_executions(step, kind, tool_id, tool_name, status, summary, action, input, output, error, latency_ms))';
 /** The newest messages a conversation shows. Older ones stay saved. */
 const MAX_MESSAGES = 500;
 
@@ -68,6 +71,25 @@ type MessageRow = Pick<
     > | null;
     memory_items: Pick<Tables<'memory_items'>, 'id' | 'kind' | 'content'> | null;
   })[];
+  /** The task that wrote an answer, if it used tools. */
+  agent_runs: RunRow[];
+};
+
+type RunRow = Pick<Tables<'agent_runs'>, 'id' | 'status' | 'created_at'> & {
+  tool_executions: Pick<
+    Tables<'tool_executions'>,
+    | 'step'
+    | 'kind'
+    | 'tool_id'
+    | 'tool_name'
+    | 'status'
+    | 'summary'
+    | 'action'
+    | 'input'
+    | 'output'
+    | 'error'
+    | 'latency_ms'
+  >[];
 };
 
 /** The passages an answer cites, by their [n] (ARCHITECTURE §9). */
@@ -95,6 +117,44 @@ const SavedChecksSchema = z.object({ items: z.array(CheckSchema) });
 function checksOf(saved: Json | null): Check[] {
   const parsed = SavedChecksSchema.safeParse(saved);
   return parsed.success ? parsed.data.items : [];
+}
+
+/** An answer's task, with its steps in order. An answer has one; were there more, the newest. */
+function runOf(runs: readonly RunRow[]): AnswerRun | null {
+  const run = runs.reduce<RunRow | undefined>(
+    (newest, candidate) =>
+      newest === undefined || candidate.created_at > newest.created_at ? candidate : newest,
+    undefined,
+  );
+  if (!run) return null;
+  const steps = [...run.tool_executions].sort((a, b) => a.step - b.step);
+  return {
+    id: run.id,
+    // Parsing the message narrows the statuses, which the database checks.
+    status: run.status as AnswerRun['status'],
+    steps: steps.map((step): RunStep => ({
+      step: step.step,
+      kind: step.kind as RunStep['kind'],
+      ...(step.kind === 'tool' && { tool: step.tool_id ?? step.tool_name ?? undefined }),
+      status: step.status as RunStep['status'],
+      ...(step.summary !== null && { summary: step.summary }),
+      ...(step.action !== null && { action: step.action }),
+      // A step with no arguments saves an empty object: there is nothing to show.
+      ...(!isEmptyObject(step.input) && { input: step.input }),
+      ...(step.output !== null && { output: step.output }),
+      ...(step.error !== null && { error: step.error }),
+      ...(step.latency_ms !== null && { latencyMs: step.latency_ms }),
+    })),
+  };
+}
+
+function isEmptyObject(value: Json): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === 0
+  );
 }
 
 // The database checks role and status; parsing also narrows them to the contract's types.
@@ -128,6 +188,7 @@ function toMessage(row: MessageRow): Message {
     forgottenMemories: used.filter((citation) => citation.memory_items === null).length,
     citations: citationsOf(row),
     checks: checksOf(row.checks),
+    run: runOf(row.agent_runs),
   });
 }
 
@@ -222,15 +283,20 @@ async function startTurn(
 // ── Routes ──────────────────────────────────────────────────────────────────────────────────
 const IdParams = z.object({ id: z.uuid() });
 const MessageParams = z.object({ id: z.uuid(), messageId: z.uuid() });
+const RunParams = z.object({ id: z.uuid(), runId: z.uuid() });
 
 const answerStream = {
   description:
     'The answer, as server-sent events (ARCHITECTURE §6): `meta`, then `delta`s (and ' +
-    '`fallback` when another model takes over), then `revised` (the saved text, when ' +
+    '`fallback` when another model takes over; for a task that uses tools, a `step` each ' +
+    'time one of its steps starts or changes), then `revised` (the saved text, when ' +
     'citations that matched no passage were removed), `citations` and `checks` (answers ' +
-    'from documents), `title` (first answers), `memories`, `usage`, `error` (when the ' +
-    'answer failed) and `done`. Each event’s data is one of these objects. A stream that ' +
-    'ends without `done` was cut off.',
+    'from documents, and checked numbers), `title` (first answers), `memories`, `usage`, ' +
+    '`error` (when the answer failed) and `done`. A task that waits for the user’s decision ' +
+    'on a step ends the stream with `approval_required`, and one that carries on in a new ' +
+    'request with `continue`, each followed by `done` (paused): POST ' +
+    '/conversations/{id}/runs/{runId} carries it on. Each event’s data is one of these ' +
+    'objects. A stream that ends without `done` was cut off.',
   content: { 'text/event-stream': { schema: StreamEventSchema } },
 };
 
@@ -304,6 +370,24 @@ export const stopRoute = createRoute({
     },
     ...SIGNED_IN_ERRORS,
   },
+});
+
+export const continueRunRoute = createRoute({
+  method: 'post',
+  path: '/{id}/runs/{runId}',
+  tags: ['Messages'],
+  summary: 'Carry on an answer’s task',
+  description:
+    'Carries on the task writing an answer, and streams the rest of the answer. A task that ' +
+    'waits for the user’s decision on a step (`approval_required`) needs `decision`: ' +
+    '`approve` runs that step exactly as shown, `deny` skips it. A task that paused because ' +
+    'its request had done what it could (`continue`) carries on without one.',
+  security: BEARER,
+  request: {
+    params: RunParams,
+    body: { content: { 'application/json': { schema: ContinueRunSchema } }, required: false },
+  },
+  responses: { 200: answerStream, ...SIGNED_IN_ERRORS, ...NOT_FOUND, ...RUN_REFUSALS },
 });
 
 export const rateAnswerRoute = createRoute({
@@ -390,6 +474,25 @@ export function registerMessageRoutes(app: OpenAPIHono<AuthedEnv>): void {
       assistantId: messageId,
       documents,
     });
+  });
+
+  app.openapi(continueRunRoute, async (c) => {
+    const { id, runId } = c.req.valid('param');
+    // Without a body: an empty object, not checked against the schema.
+    const { decision } = ContinueRunSchema.parse(c.req.valid('json'));
+    const { user, traceId } = c.var;
+    await checkTurnRate(c.env, user.id, traceId);
+    const response = await turnRunner(c.env, user.id, id).resume({
+      conversationId: id,
+      userId: user.id,
+      accessToken: user.accessToken,
+      traceId,
+      runId,
+      decision,
+      country: requestCountry(c.req.raw),
+    });
+    // A copy, so the API's middleware can add its headers.
+    return new Response(response.body, response);
   });
 
   app.openapi(stopRoute, async (c) => {

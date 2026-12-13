@@ -276,6 +276,24 @@ describe('buildContext with documents', () => {
     ).toThrow(PASSAGES_TOO_LONG);
   });
 
+  it("keeps a run's numbers for its passages, whichever of them fit", () => {
+    const run = [
+      ranked({ chunkId: 'a', content: 'Fees are due on the 5th.' }),
+      ranked({ chunkId: 'big', content: 'word '.repeat(900) }),
+      ranked({ chunkId: 'c', content: 'Late fees are 50 rupees.' }),
+    ];
+    const context = buildContext({
+      ...base,
+      documents: { outcome: 'found', passages: run, numbers: [1, 4, 7], nonce: NONCE },
+      limits: { contextTokens: 3_000, outputTokens: 512 },
+    });
+    expect(ids(context.passages)).toEqual(['a', 'c']);
+    const system = context.messages[0]?.content ?? '';
+    expect(system).toContain('[1] Member Handbook');
+    expect(system).toContain('[7] Member Handbook');
+    expect(system).not.toMatch(/\[2\] Member Handbook/);
+  });
+
   it('says why there are no passages when none was found', () => {
     const context = buildContext({
       ...base,

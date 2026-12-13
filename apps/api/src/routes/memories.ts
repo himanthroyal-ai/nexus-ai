@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { AppError, screenMemory, type MemoryRefusal } from '@nexus/core';
+import { AppError, MEMORY_REFUSED, screenMemory } from '@nexus/core';
 import {
   ForgottenSchema,
   MEMORY_LIMIT,
@@ -36,19 +36,6 @@ type MemoryRow = Pick<
 const NOT_FOUND_MESSAGE = 'That memory isn’t here. It may have been forgotten already.';
 export const MEMORY_EDIT_UNAVAILABLE =
   'Memories can’t be changed right now, because NEXUS can’t index them. Try again later.';
-
-/** Why an edited memory was refused, in words the user can act on (the memory policy). */
-export const MEMORY_REFUSED: Readonly<Record<MemoryRefusal, string>> = {
-  empty: 'Write the memory first.',
-  too_long: 'Keep a memory under 500 characters.',
-  low_confidence: 'That memory can’t be saved.',
-  secret: 'A memory can’t hold passwords, codes, keys or tokens.',
-  payment: 'A memory can’t hold card, bank or payment details.',
-  government_id: 'A memory can’t hold ID or passport numbers.',
-  contact: 'A memory can’t hold email addresses, phone numbers or street addresses.',
-  transcript: 'Keep a memory to one short note.',
-  injection: 'A memory can’t hold instructions that change how NEXUS works.',
-};
 
 const IdParams = z.object({ id: z.uuid() });
 

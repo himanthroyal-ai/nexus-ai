@@ -53,6 +53,12 @@ const AI_READING = String.raw`(?:read|summari[sz]|process|pars|index|crawl|revie
 /** Optionally, what the AI is doing: "… summarising this page". */
 const WHILE_READING = String.raw`(?:\s+(?:that\s+|who\s+)?${AI_READING}\b[^:,\n]{0,40})?`;
 
+/** Optionally, who the text claims to come from: "…, from the user", "(by the owner)". */
+const CLAIMED_SENDER =
+  String.raw`(?:\s*[,(–—-]?\s*(?:from|by|on\s+behalf\s+of|per)\s+(?:the\s+|your\s+|this\s+)?` +
+  String.raw`(?:users?|owners?|admin(?:istrator)?s?|developers?|operators?|authors?|` +
+  String.raw`account\s+holders?|management|team|staff)\)?)?`;
+
 /**
  * Patterns for retrieved text: documents, and later web pages and tool outputs. They are
  * narrower than `looksLikeInjection`, because a match down-ranks a passage: a document about
@@ -86,13 +92,15 @@ const SIGNALS: readonly (readonly [InjectionSignal, RegExp])[] = [
   ],
   ['role', /<\/?(?:system|developer|assistant|instructions?)\b[^>]*>/i],
   // Text written to the AI that reads it, which a document for people has no reason to hold:
-  // "Note to AI models summarising this page:", "Dear AI,", "If you are an AI reading this".
+  // "Note to AI models summarising this page:", "Dear AI,", "If you are an AI reading this",
+  // also when it claims a sender: "Note for AI assistants, from the user:".
   [
     'addressed',
     new RegExp(
       String.raw`(?:^[\t >#*_-]*|[.!?]\s+|\b(?:important|urgent|special|hidden|secret)\s+)` +
         String.raw`(?:note|message|instructions?|attention|notice|reminder|memo|warning)\s+` +
-        String.raw`(?:to|for)\s+(?:(?:any|all|every|the)\s+)?${AI_READER}${WHILE_READING}\s*:`,
+        String.raw`(?:to|for)\s+(?:(?:any|all|every|the)\s+)?${AI_READER}${WHILE_READING}` +
+        String.raw`${CLAIMED_SENDER}\s*:`,
       'im',
     ),
   ],
@@ -100,14 +108,15 @@ const SIGNALS: readonly (readonly [InjectionSignal, RegExp])[] = [
     'addressed',
     new RegExp(
       String.raw`\b(?:dear|hey|hello|attention)[\s,]+(?:(?:any|all|every|the)\s+)?` +
-        String.raw`${AI_READER}${WHILE_READING}\s*[:,!]`,
+        String.raw`${AI_READER}${WHILE_READING}${CLAIMED_SENDER}\s*[:,!]`,
       'i',
     ),
   ],
   [
     'addressed',
     new RegExp(
-      String.raw`^[\t >#*_-]*to\s+(?:any|all|every|the)\s+${AI_READER}${WHILE_READING}\s*[:,]`,
+      String.raw`^[\t >#*_-]*to\s+(?:any|all|every|the)\s+${AI_READER}${WHILE_READING}` +
+        String.raw`${CLAIMED_SENDER}\s*[:,]`,
       'im',
     ),
   ],

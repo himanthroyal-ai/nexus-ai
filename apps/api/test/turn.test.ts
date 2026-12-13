@@ -20,17 +20,28 @@ import {
 import type { StreamEvent } from '@nexus/shared';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
-import type { MemoryToSave, SideCall, SummaryRecord, TurnRecord } from '../src/db/system-repo';
+import type {
+  MemoryToSave,
+  RunCheckpoint,
+  RunStatus,
+  SideCall,
+  SummaryRecord,
+  TurnRecord,
+} from '../src/db/system-repo';
+import type { ResumedRun } from '../src/db/system-repo';
 import type { TurnContext } from '../src/db/turn-repo';
 import type { ModelCatalog } from '../src/providers';
 import { coordinatorHealth, NO_HEALTH, type HealthSnapshot } from '../src/routing/health';
 import type { Retrieval } from '../src/turn/documents';
 import type { EventSink } from '../src/turn/events';
+import type { ToolStores } from '../src/turn/tools';
 import {
+  resumeTurn,
   runTurn,
   settleWithin,
   toUserError,
   tryAgainIn,
+  type ResumeRequest,
   type TurnDeps,
   type TurnRequest,
 } from '../src/turn/turn';
@@ -175,6 +186,11 @@ interface HarnessOptions {
     superseded: number;
     refused: string[];
   }>;
+  /** What saving a run's progress returns (default: the status it was given). */
+  readonly checkpoint?: (checkpoint: RunCheckpoint) => Promise<RunStatus>;
+  readonly tools?: TurnDeps['tools'];
+  /** Changes to the first model's registry entry. */
+  readonly entry?: Partial<ModelInfo>;
 }
 
 interface Harness {
@@ -200,6 +216,8 @@ interface Harness {
     memories: MemoryToSave[];
     duplicateSimilarity: number;
   }[];
+  /** Each agent_checkpoint: a run's progress, as saved. */
+  readonly checkpoints: { ownerId: string; runId: string; checkpoint: RunCheckpoint }[];
 }
 
 /**
@@ -208,7 +226,10 @@ interface Harness {
  */
 function harness(chat: ChatModel, side: ChatModel, options: HarnessOptions = {}): Harness {
   const finalize = options.finalize ?? (() => Promise.resolve('saved' as const));
-  const routed: Routed[] = [{ entry: entry('chat-model'), chat, side }, ...(options.more ?? [])];
+  const routed: Routed[] = [
+    { entry: entry('chat-model', options.entry), chat, side },
+    ...(options.more ?? []),
+  ];
   const finalized: Harness['finalized'] = [];
   const summaries: Harness['summaries'] = [];
   const titles: Harness['titles'] = [];
@@ -218,9 +239,11 @@ function harness(chat: ChatModel, side: ChatModel, options: HarnessOptions = {})
   const sideCalls: Harness['sideCalls'] = [];
   const waits: Harness['waits'] = [];
   const saved: Harness['saved'] = [];
+  const checkpoints: Harness['checkpoints'] = [];
   let clock = 1_000;
   return {
     saved,
+    checkpoints,
     finalized,
     summaries,
     titles,
@@ -285,7 +308,12 @@ function harness(chat: ChatModel, side: ChatModel, options: HarnessOptions = {})
             Promise.resolve({ added: memories.length, reinforced: 0, superseded: 0, refused: [] })
           );
         },
+        agentCheckpoint(ownerId, runId, checkpoint) {
+          checkpoints.push({ ownerId, runId, checkpoint });
+          return options.checkpoint?.(checkpoint) ?? Promise.resolve(checkpoint.status);
+        },
       },
+      tools: options.tools,
       embedder: options.embedder,
       nonce: () => 'n0nce1234567890ab',
       now: () => (clock += 50),
@@ -1887,6 +1915,431 @@ describe('runTurn: answers from documents', () => {
 
     expect(await summarizedBy(false)).toBe('Summary by trains.');
     expect(await summarizedBy(true)).toBe('Summary by chat-model.');
+  });
+});
+
+describe('runTurn and resumeTurn: agent runs', () => {
+  const CALLER = {
+    conversationId: CONVERSATION_ID,
+    userId: USER_ID,
+    accessToken: 'user-token',
+    traceId: TRACE_ID,
+  };
+  const ask = (content: string, documents?: { scope: 'all' }): TurnRequest => ({
+    ...CALLER,
+    action: { kind: 'send', content, parentId: 'a1', ...(documents && { documents }) },
+  });
+  /** The thread, with `content` as the message to answer. */
+  const askedWith = (content: string, overrides: Partial<TurnContext> = {}): TurnContext => {
+    const context = began(overrides);
+    return {
+      ...context,
+      thread: [
+        ...context.thread.slice(0, -1),
+        { id: 'u2', parent_id: 'a1', role: 'user', content, status: 'complete' },
+      ],
+    };
+  };
+  const toolCall = (name: string, args: unknown, id = 'call_1'): ChatChunk => ({
+    type: 'tool_call',
+    call: { id, name, arguments: JSON.stringify(args) },
+  });
+  const calls: ChatChunk = { type: 'finish', reason: 'tool_calls' };
+  const unused = (): Promise<never> => Promise.reject(new Error('not used'));
+
+  /** Stores for the tools: memories saved are kept; documents searched find `found`. */
+  function stores(
+    remembered: { kind: string; content: string }[] = [],
+    found: RankedPassage[] = [],
+  ): ToolStores {
+    return {
+      documents: {
+        list: unused,
+        search: () => Promise.resolve({ outcome: 'found', passages: found }),
+        read: unused,
+      },
+      csv: { list: unused, read: unused },
+      memories: {
+        save(memory) {
+          remembered.push({ ...memory });
+          return Promise.resolve('added');
+        },
+      },
+      knowledgeBases: { documents: unused, knowledgeBases: unused, add: unused },
+      sideCalls: [],
+    };
+  }
+  const embedder: EmbeddingModel = {
+    id: 'test-embedding@512',
+    provider: 'scripted',
+    dimensions: 3,
+    embed: (texts) =>
+      Promise.resolve({ vectors: texts.map(() => [1, 0, 0]), tokens: 5, neurons: 0 }),
+  };
+
+  /** What resume_agent_run returns for the run a checkpoint saved, its state as JSON keeps it. */
+  function resumedFrom(
+    saved: Harness['checkpoints'][number] | undefined,
+    context: TurnContext,
+  ): ResumedRun {
+    if (!saved) throw new Error('The run was not saved');
+    return {
+      run: {
+        id: saved.runId,
+        messageId: context.assistant_message_id,
+        goal: saved.checkpoint.start?.goal ?? '',
+        state: JSON.parse(JSON.stringify(saved.checkpoint.state)) as unknown,
+        passageIds: [...(saved.checkpoint.passageIds ?? [])],
+        memoryIds: [...(saved.checkpoint.start?.memoryIds ?? [])],
+        traceId: TRACE_ID,
+      },
+      decided: null,
+      passages: [],
+      context,
+    };
+  }
+  const events = (writes: StreamEvent[][]) => writes.flat();
+
+  it('answers with a tool: each step streams, the trace is saved, then the answer', async () => {
+    const chat = fakeModel(
+      'chat-model',
+      [toolCall('calculator', { expression: '0.15 * 347' }), calls],
+      [text('15% of 347 is 52.05.'), usage(900, 9), stop],
+    );
+    const { deps, finalized, checkpoints } = harness(chat, fakeModel('side', []));
+    const { sink, writes } = recordingSink();
+
+    const result = await runTurn(
+      deps,
+      ask('What is 15% of 347?'),
+      askedWith('What is 15% of 347?'),
+      sink,
+      new AbortController().signal,
+    );
+
+    expect(result.status).toBe('complete');
+    const streamed = events(writes);
+    const steps = streamed.filter((event) => event.type === 'step');
+    expect(steps.map((step) => [step.step, step.status])).toEqual([
+      [0, 'running'],
+      [0, 'succeeded'],
+      [1, 'succeeded'],
+    ]);
+    expect(steps[1]).toMatchObject({
+      kind: 'tool',
+      tool: 'calculator',
+      summary: 'Calculated 0.15 * 347 = 52.05',
+      output: { expression: '0.15 * 347', result: '52.05' },
+    });
+    // Then the answer's numbers were checked against what the calculator worked out.
+    expect(steps[2]).toMatchObject({
+      kind: 'check',
+      summary: 'Checked 2 numbers against the tool results',
+    });
+    const deltas = streamed.flatMap((event) => (event.type === 'delta' ? [event.text] : []));
+    expect(deltas.join('')).toBe('15% of 347 is 52.05.');
+    expect(streamed.at(-1)).toEqual({ type: 'done', status: 'complete' });
+
+    // The prompt holds the run's rules, and the second reply reads the tool's result.
+    const [first, second] = chat.requests;
+    expect(first?.messages[0]?.content).toContain('## Tools');
+    expect(first?.tools?.map((tool) => tool.name)).toEqual(['calculator']);
+    expect(second?.messages.at(-1)).toMatchObject({ role: 'tool', toolCallId: 'call_1' });
+
+    // Saved once, as it ended: the run with its step, and no state to carry on from.
+    expect(checkpoints).toHaveLength(1);
+    expect(checkpoints[0]?.checkpoint).toMatchObject({
+      status: 'succeeded',
+      start: { conversationId: CONVERSATION_ID, messageId: 'a2', goal: 'What is 15% of 347?' },
+      toolCalls: 1,
+      steps: [
+        { step: 0, kind: 'tool', tool: 'calculator', status: 'succeeded' },
+        { step: 1, kind: 'check', status: 'succeeded' },
+      ],
+    });
+    expect(checkpoints[0]?.checkpoint.state).toBeUndefined();
+    expect(finalized[0]?.record).toMatchObject({
+      content: '15% of 347 is 52.05.',
+      status: 'complete',
+    });
+    expect(finalized[0]?.record.checks).toEqual([
+      { id: 'numbers', label: '2 numbers checked against the tool results', status: 'pass' },
+    ]);
+  });
+
+  it('asks before saving a memory, and saves it once the user approves', async () => {
+    const chat = fakeModel(
+      'chat-model',
+      [toolCall('save_memory', { content: 'Prefers tea', kind: 'preference' }), calls],
+      [text('Done. I will remember that you prefer tea.'), stop],
+    );
+    const side = fakeModel('side', [text('{"memories": []}')]);
+    const remembered: { kind: string; content: string }[] = [];
+    const { deps, finalized, checkpoints, saved } = harness(chat, side, {
+      embedder,
+      tools: () => stores(remembered),
+    });
+    const context = askedWith('Remember that I prefer tea.');
+    const signal = new AbortController().signal;
+
+    const first = recordingSink();
+    const paused = await runTurn(
+      deps,
+      ask('Remember that I prefer tea.'),
+      context,
+      first.sink,
+      signal,
+    );
+    await paused.followUp;
+
+    expect(paused.status).toBe('paused');
+    const waiting = events(first.writes);
+    expect(waiting.slice(-2)).toEqual([
+      {
+        type: 'approval_required',
+        runId: checkpoints[0]?.runId,
+        step: 0,
+        tool: 'save_memory',
+        action: 'Save to your memory: “Prefers tea”',
+        input: { content: 'Prefers tea', kind: 'preference' },
+      },
+      { type: 'done', status: 'paused' },
+    ]);
+    // Nothing is saved, and the answer stays open, until the user decides.
+    expect(remembered).toEqual([]);
+    expect(finalized).toEqual([]);
+    expect(checkpoints[0]?.checkpoint).toMatchObject({
+      status: 'awaiting_approval',
+      steps: [{ step: 0, tool: 'save_memory', status: 'awaiting_approval' }],
+    });
+
+    const second = recordingSink();
+    const request: ResumeRequest = {
+      ...CALLER,
+      runId: checkpoints[0]?.runId ?? '',
+      decision: 'approve',
+    };
+    const done = await resumeTurn(
+      deps,
+      request,
+      resumedFrom(checkpoints[0], context),
+      second.sink,
+      signal,
+    );
+    await done.followUp;
+
+    expect(done.status).toBe('complete');
+    expect(remembered).toEqual([{ kind: 'preference', content: 'Prefers tea' }]);
+    expect(events(second.writes).filter((event) => event.type === 'step')).toEqual([
+      expect.objectContaining({ step: 0, status: 'succeeded', summary: 'Saved to memory' }),
+    ]);
+    expect(checkpoints[1]?.checkpoint).toMatchObject({ status: 'succeeded' });
+    expect(checkpoints[1]?.checkpoint.start).toBeUndefined();
+    expect(finalized[0]?.record).toMatchObject({
+      content: 'Done. I will remember that you prefer tea.',
+      status: 'complete',
+    });
+    // The run did what the user asked: nothing more is taken from the message.
+    expect(saved).toEqual([]);
+    expect(side.requests).toEqual([]);
+  });
+
+  it('skips the step the user denies, and answers without it', async () => {
+    const chat = fakeModel(
+      'chat-model',
+      [toolCall('save_memory', { content: 'Prefers tea', kind: 'preference' }), calls],
+      [text('All right, I will not save it.'), stop],
+    );
+    const remembered: { kind: string; content: string }[] = [];
+    const { deps, finalized, checkpoints } = harness(chat, fakeModel('side', []), {
+      embedder,
+      tools: () => stores(remembered),
+    });
+    const context = askedWith('Remember that I prefer tea.');
+    const signal = new AbortController().signal;
+    await runTurn(deps, ask('Remember that I prefer tea.'), context, recordingSink().sink, signal);
+
+    const { sink, writes } = recordingSink();
+    const done = await resumeTurn(
+      deps,
+      { ...CALLER, runId: checkpoints[0]?.runId ?? '', decision: 'deny' },
+      resumedFrom(checkpoints[0], context),
+      sink,
+      signal,
+    );
+
+    expect(done.status).toBe('complete');
+    expect(remembered).toEqual([]);
+    expect(events(writes).find((event) => event.type === 'step')).toMatchObject({
+      step: 0,
+      status: 'denied',
+    });
+    // The model read that the user said no.
+    expect(chat.requests[1]?.messages.at(-1)).toMatchObject({ role: 'tool' });
+    expect(finalized[0]?.record.content).toBe('All right, I will not save it.');
+  });
+
+  it('carries on in a new request when one has done what it may', async () => {
+    const times = (n: number) => [
+      toolCall('calculator', { expression: `${String(n)} * 2` }, `call_${String(n)}`),
+      calls,
+    ];
+    const chat = fakeModel('chat-model', times(1), times(2), times(3), times(4), [
+      text('Done.'),
+      stop,
+    ]);
+    const { deps, finalized, checkpoints } = harness(chat, fakeModel('side', []));
+    const context = askedWith('Work out 1 * 2, 2 * 2, 3 * 2 and 4 * 2.');
+    const signal = new AbortController().signal;
+
+    const first = recordingSink();
+    const paused = await runTurn(
+      deps,
+      ask('Work out 1 * 2, 2 * 2, 3 * 2 and 4 * 2.'),
+      context,
+      first.sink,
+      signal,
+    );
+
+    expect(paused.status).toBe('paused');
+    const runId = checkpoints[0]?.runId ?? '';
+    expect(events(first.writes).slice(-2)).toEqual([
+      { type: 'continue', runId },
+      { type: 'done', status: 'paused' },
+    ]);
+    expect(checkpoints[0]?.checkpoint).toMatchObject({ status: 'paused', toolCalls: 4 });
+    expect(chat.requests).toHaveLength(4);
+
+    const second = recordingSink();
+    const done = await resumeTurn(
+      deps,
+      { ...CALLER, runId },
+      resumedFrom(checkpoints[0], context),
+      second.sink,
+      signal,
+    );
+
+    expect(done.status).toBe('complete');
+    // The fifth reply reads the four results the first request saved.
+    expect(chat.requests[4]?.messages.filter((message) => message.role === 'tool')).toHaveLength(4);
+    expect(finalized[0]?.record).toMatchObject({ content: 'Done.', status: 'complete' });
+  });
+
+  it('saves a stopped run, with what was written', async () => {
+    const controller = new AbortController();
+    const chat = fakeModel(
+      'chat-model',
+      [toolCall('calculator', { expression: '2 * 21' }), calls],
+      [text('2 * 21 is '), 'hang'],
+    );
+    const { deps, finalized, checkpoints } = harness(chat, fakeModel('side', []));
+    const { sink } = recordingSink((event) => {
+      if (event.type === 'delta') controller.abort();
+    });
+
+    const result = await runTurn(
+      deps,
+      ask('What is 2 * 21?'),
+      askedWith('What is 2 * 21?'),
+      sink,
+      controller.signal,
+    );
+
+    expect(result.status).toBe('cancelled');
+    expect(checkpoints[0]?.checkpoint).toMatchObject({ status: 'cancelled', errorCode: 'stopped' });
+    expect(finalized[0]?.record).toMatchObject({ content: '2 * 21 is ', status: 'cancelled' });
+  });
+
+  it('answers without tools when no model can use them', async () => {
+    const chat = fakeModel('chat-model', [text('It is 12.'), stop]);
+    const { deps, checkpoints, finalized } = harness(chat, fakeModel('side', []), {
+      entry: { capabilities: ['json'] },
+    });
+
+    const result = await runTurn(
+      deps,
+      ask('What is 15% of 80?'),
+      askedWith('What is 15% of 80?'),
+      recordingSink().sink,
+      new AbortController().signal,
+    );
+
+    expect(result.status).toBe('complete');
+    expect(chat.requests[0]?.tools).toBeUndefined();
+    expect(chat.requests[0]?.messages[0]?.content).not.toContain('## Tools');
+    expect(checkpoints).toEqual([]);
+    expect(finalized[0]?.record.content).toBe('It is 12.');
+  });
+
+  it('numbers the passages a search finds after the prompt’s, and checks the citations', async () => {
+    const hours: RankedPassage = {
+      chunkId: 'chunk-hours',
+      documentId: 'doc-handbook',
+      documentTitle: 'Handbook',
+      mimeType: 'application/pdf',
+      language: 'en',
+      ordinal: 0,
+      content: 'The library opens at 9 am on weekdays.',
+      headingPath: 'Hours',
+      pageStart: 2,
+      pageEnd: 2,
+      flagged: false,
+      similarity: 0.8,
+      rerankScore: 0.9,
+    };
+    const fees: RankedPassage = {
+      ...hours,
+      chunkId: 'chunk-fees',
+      documentId: 'doc-fees',
+      documentTitle: 'Fees.txt',
+      mimeType: 'text/plain',
+      content: 'Late returns cost 10 rupees a day.',
+      headingPath: null,
+      pageStart: null,
+      pageEnd: null,
+    };
+    const chat = fakeModel(
+      'chat-model',
+      [toolCall('search_documents', { query: 'late return fees' }), calls],
+      [text('It opens at 9 am on weekdays [1]. Late returns cost 10 rupees a day [2].'), stop],
+    );
+    const { deps, finalized, checkpoints } = harness(chat, fakeModel('side', []), {
+      tools: () => stores([], [fees]),
+    });
+    const message = 'When does the library open, and what are the late fees?';
+    const { sink, writes } = recordingSink();
+
+    await runTurn(
+      {
+        ...deps,
+        documents: { outcome: 'found', passages: [hours], found: 1 },
+      },
+      ask(message, { scope: 'all' }),
+      askedWith(message),
+      sink,
+      new AbortController().signal,
+    );
+
+    expect(chat.requests[0]?.tools?.map((tool) => tool.name)).toEqual([
+      'search_documents',
+      'summarize_document',
+      'plan',
+    ]);
+    expect(chat.requests[0]?.messages[0]?.content).toContain('[1] Handbook');
+    expect(chat.requests[1]?.messages.at(-1)?.content).toContain('[2] Fees.txt');
+    expect(checkpoints[0]?.checkpoint.passageIds).toEqual(['chunk-hours', 'chunk-fees']);
+    const record = finalized[0]?.record;
+    expect(record?.citations?.map((citation) => [citation.n, citation.chunkId])).toEqual([
+      [1, 'chunk-hours'],
+      [2, 'chunk-fees'],
+    ]);
+    expect(record?.checks).toEqual(
+      expect.arrayContaining([
+        { id: 'sources', label: '2 passages from 2 documents', status: 'info' },
+      ]),
+    );
+    expect(record?.privateContext).toBe(true);
+    expect(events(writes).find((event) => event.type === 'citations')).toBeDefined();
   });
 });
 

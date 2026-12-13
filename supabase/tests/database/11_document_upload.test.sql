@@ -139,6 +139,9 @@ alter table public.documents disable trigger set_updated_at;
 update public.documents set updated_at = now() - interval '25 hours'
 where title in ('Stale upload', 'Old but ready');
 alter table public.documents enable trigger set_updated_at;
+-- Files the database held before the test (a local one keeps what end-to-end runs left) are
+-- not the test's: new for now, so the cleanup leaves them out.
+update storage.objects set created_at = now() where bucket_id = 'documents';
 insert into storage.objects (bucket_id, name, created_at) values
   ('documents', tests.path('Stale upload'), now() - interval '25 hours'),
   ('documents', tests.path('Fresh upload'), now() - interval '10 minutes'),

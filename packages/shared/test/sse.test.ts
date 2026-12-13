@@ -28,17 +28,23 @@ const sampleEvents: StreamEvent[] = [
   {
     type: 'step',
     runId: 'r1',
-    index: 0,
+    step: 0,
     kind: 'tool',
-    label: 'Searching the web',
-    status: 'running',
+    tool: 'search_documents',
+    status: 'succeeded',
+    summary: 'Found 3 passages in 2 documents',
+    input: { query: 'notice period' },
+    output: { passages: [1, 2, 3] },
+    latencyMs: 412,
   },
+  { type: 'step', runId: 'r1', step: 1, kind: 'check', status: 'running' },
   {
     type: 'approval_required',
     runId: 'r1',
-    executionId: 'e1',
-    tool: 'send_email',
-    arguments: { to: 'someone@example.com' },
+    step: 2,
+    tool: 'save_memory',
+    action: 'Save to your memory: “Prefers metric units”',
+    input: { content: 'Prefers metric units', kind: 'preference' },
   },
   { type: 'continue', runId: 'r1' },
   { type: 'revised', content: 'The library opens at 9 am [1].' },
@@ -75,6 +81,7 @@ const sampleEvents: StreamEvent[] = [
     error: { code: 'provider_unavailable', message: 'Try again', traceId: 't', retryable: true },
   },
   { type: 'done', status: 'complete' },
+  { type: 'done', status: 'paused' },
 ];
 
 function collect(chunks: string[]): SseMessage[] {

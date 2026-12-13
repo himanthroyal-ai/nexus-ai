@@ -89,6 +89,30 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(page.getByText('Checked against the passage')).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
   });
+
+  test(`a task's steps and an approval card have no serious accessibility violations (${theme})`, async ({
+    memberPage: page,
+  }) => {
+    await useTheme(page, theme);
+    await page.goto('/chat');
+    await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
+    const composer = page.getByRole('textbox', { name: 'Message NEXUS' });
+    // The offline model calls the tool its marker names (e2e/tasks.spec.ts).
+    await composer.fill('What is 12*34? [[tool:calculator {"expression":"12*34"}]]');
+    await composer.press('Enter');
+    await expect(page.getByRole('button', { name: 'Write a new answer' })).toHaveCount(1);
+    await page.locator('summary').getByText('Calculated · checked the answer').click();
+    await page.getByText('Calculator', { exact: true }).click();
+    await expect(page.getByLabel('Result').first()).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
+
+    await composer.fill(
+      'Remember that I like green tea. [[tool:save_memory {"content":"Likes green tea"}]]',
+    );
+    await composer.press('Enter');
+    await expect(page.getByRole('region', { name: 'Approve this?' })).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
+  });
 }
 
 for (const path of ['/terms', '/privacy']) {

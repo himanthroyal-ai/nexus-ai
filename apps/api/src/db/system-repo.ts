@@ -1,11 +1,16 @@
-import { AppError } from '@nexus/core';
+import { AppError, isAppError, type AgentStep, type FoundPassage } from '@nexus/core';
 import { DOCUMENT_LIMITS, type Check, type FallbackNotice, type MemoryKind } from '@nexus/shared';
 import type { PostgrestError } from '@supabase/postgrest-js';
 import { z } from 'zod';
-import type { Database, Tables } from './database.types';
+import type { Database, Json, Tables } from './database.types';
 import { dbFailure } from './errors';
 import { systemDb, systemStorage } from './system-db';
-import { vectorLiteral } from './turn-repo';
+import {
+  NumberedPassageSchema,
+  TurnContextSchema,
+  vectorLiteral,
+  type TurnContext,
+} from './turn-repo';
 
 export type ProfileRow = Tables<'profiles'>;
 
@@ -200,6 +205,177 @@ const CleanupSchema = z.object({
 });
 export type DocumentCleanup = z.infer<typeof CleanupSchema>;
 
+/** What the hourly cleanup of agent runs did: runs left behind it ended, and old ones deleted. */
+const AgentCleanupSchema = z.object({
+  ended: z.number().int().nonnegative(),
+  deleted: z.number().int().nonnegative(),
+});
+export type AgentCleanup = z.infer<typeof AgentCleanupSchema>;
+
+// ── Agent runs ──────────────────────────────────────────────────────────────────────────────
+
+const RunStatusSchema = z.enum([
+  'running',
+  'awaiting_approval',
+  'paused',
+  'succeeded',
+  'failed',
+  'cancelled',
+]);
+/** Where a run stands: working, waiting for the user or the next request, or ended. */
+export type RunStatus = z.infer<typeof RunStatusSchema>;
+
+/** A run that ended stays as it ended. */
+export function runEnded(status: RunStatus): boolean {
+  return status === 'succeeded' || status === 'failed' || status === 'cancelled';
+}
+
+/** What the first checkpoint gives: the run it starts, for an answer still being written. */
+export interface RunStart {
+  readonly conversationId: string;
+  /** The answer the run writes. */
+  readonly messageId: string;
+  /** The task, as the user put it: their message. */
+  readonly goal: string;
+  readonly traceId: string;
+  readonly maxIterations: number;
+  /** The memories its prompt holds, best first: its later requests hold the same ones. */
+  readonly memoryIds: readonly string[];
+}
+
+/** A run's progress, saved in one round trip (agent_checkpoint). */
+export interface RunCheckpoint {
+  readonly status: RunStatus;
+  /** For the first checkpoint only. */
+  readonly start?: RunStart | undefined;
+  readonly plan?: readonly string[] | null | undefined;
+  readonly iterations?: number | undefined;
+  readonly toolCalls?: number | undefined;
+  /** The chunk ids of the passages it numbered, in order: passage n's is the nth. */
+  readonly passageIds?: readonly string[] | undefined;
+  /** What the run carries on from, while it is unfinished. */
+  readonly state?: unknown;
+  /** Why it ended as it did: a ceiling reached, its answer stopped, a failure. */
+  readonly errorCode?: string | undefined;
+  /** The steps to add, or to change while unfinished. */
+  readonly steps: readonly AgentStep[];
+  /** The answer so far, kept with its message while the run waits. */
+  readonly answer?: string | undefined;
+}
+
+/** A run carried on, with what its next request needs (resume_agent_run). */
+export interface ResumedRun {
+  readonly run: {
+    readonly id: string;
+    /** The answer it writes. */
+    readonly messageId: string;
+    readonly goal: string;
+    /** What it carries on from, as last saved: checked by the turn. */
+    readonly state: unknown;
+    readonly passageIds: readonly string[];
+    readonly memoryIds: readonly string[];
+    readonly traceId: string | null;
+  };
+  /** The step the user decided on, when the run waited for a decision. */
+  readonly decided: { readonly step: number; readonly status: string } | null;
+  /** The passages its answer may cite that still exist, by their numbers. */
+  readonly passages: readonly { readonly n: number; readonly passage: FoundPassage }[];
+  /** What begin_turn returned for its answer, with the memories its prompt held. */
+  readonly context: TurnContext;
+}
+
+const ResumedRunSchema = z
+  .object({
+    run: z.object({
+      id: z.string(),
+      message_id: z.string(),
+      goal: z.string(),
+      state: z.unknown(),
+      passage_ids: z.array(z.string()),
+      memory_ids: z.array(z.string()),
+      trace_id: z.string().nullable(),
+    }),
+    decided: z.object({ step: z.number().int(), status: z.string() }).nullable(),
+    passages: z.array(NumberedPassageSchema),
+    context: TurnContextSchema,
+  })
+  .transform((row): ResumedRun => ({
+    run: {
+      id: row.run.id,
+      messageId: row.run.message_id,
+      goal: row.run.goal,
+      state: row.run.state,
+      passageIds: row.run.passage_ids,
+      memoryIds: row.run.memory_ids,
+      traceId: row.run.trace_id,
+    },
+    decided: row.decided,
+    passages: row.passages,
+    context: row.context,
+  }));
+
+export const RUN_NOT_FOUND = 'That task isn’t here any more. It may have ended.';
+
+/** resume_agent_run raises named exceptions; each becomes a message the user can act on. */
+const RUN_ERRORS: Readonly<Record<string, () => AppError>> = {
+  run_not_found: () => new AppError('not_found', RUN_NOT_FOUND),
+  decision_required: () =>
+    new AppError('bad_request', 'This task is waiting for your decision: approve or deny it.'),
+  nothing_to_decide: () => new AppError('conflict', 'This task isn’t waiting for a decision.'),
+  run_not_resumable: () =>
+    new AppError('conflict', 'This task has moved on already: it has ended, or it is carrying on.'),
+};
+
+/** The most steps one call to agent_checkpoint takes. */
+const STEPS_PER_CHECKPOINT = 50;
+/** The most a run's goal keeps of the message, in characters. */
+const MAX_GOAL_CHARS = 4_000;
+
+/**
+ * A value as JSON the database takes: Postgres refuses a string with half of a surrogate pair,
+ * which cutting text by UTF-16 units can leave, so each becomes U+FFFD.
+ */
+function wellFormed(value: unknown): Json {
+  if (typeof value === 'string') return value.replace(/\p{Cs}/gu, '\uFFFD');
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'boolean' || value === null) return value;
+  if (Array.isArray(value))
+    return value.map((item) => (item === undefined ? null : wellFormed(item)));
+  if (typeof value === 'object') {
+    const object: Record<string, Json> = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (item !== undefined && typeof item !== 'function') object[key] = wellFormed(item);
+    }
+    return object;
+  }
+  return null;
+}
+
+/** A step as agent_checkpoint takes it. */
+function stepRow(step: AgentStep): Json {
+  return wellFormed({
+    step: step.step,
+    kind: step.kind,
+    tool: step.tool,
+    call_id: step.callId,
+    input: step.input ?? {},
+    output: step.output,
+    summary: step.summary,
+    action: step.action,
+    status: step.status,
+    error_code: step.errorCode,
+    error: step.error,
+    latency_ms: step.latencyMs === undefined ? undefined : Math.round(step.latencyMs),
+  });
+}
+
+/** Only an unreachable database is anyone's doing but ours: anything else is a bug to log. */
+function checkpointFailure(error: PostgrestError, status: number): Error {
+  const failure = dbFailure(error, status);
+  if (isAppError(failure) && failure.code === 'provider_unavailable') return failure;
+  return new Error(`agent_checkpoint failed: ${error.code} (${String(status)}): ${error.message}`);
+}
+
 export const DOCUMENT_NOT_FOUND = 'That document isn’t here. It may have been deleted.';
 export const DOCUMENT_NOT_OPEN = 'This document isn’t being added any more. Add the file again.';
 
@@ -277,7 +453,8 @@ export interface SystemRepo {
   recordUsage(ownerId: string, traceId: string, calls: readonly SideCall[]): Promise<void>;
   /**
    * Saves what a turn found worth remembering (at most 3), from the turn's question, with
-   * `model`'s embeddings. Nothing is saved while the owner's memory is off.
+   * `model`'s embeddings. Nothing is saved while the owner's memory is off, nor while automatic
+   * remembering is, unless `asked`: the user asked for these and approved their words.
    */
   saveMemories(
     ownerId: string,
@@ -285,6 +462,7 @@ export interface SystemRepo {
     model: string,
     memories: readonly MemoryToSave[],
     duplicateSimilarity: number,
+    asked?: boolean,
   ): Promise<SavedMemories>;
   /**
    * Forgets one of the owner's memories, or all of them without `memoryId`, and records it in
@@ -330,6 +508,29 @@ export interface SystemRepo {
   deleteDocument(ownerId: string, documentId: string): Promise<string | null>;
   /** Deletes abandoned uploads; returns them and the files no document owns (hourly). */
   cleanupDocuments(limit?: number): Promise<DocumentCleanup>;
+  /**
+   * Ends agent runs left behind (by a request that died, or a user who never came back),
+   * closing their answers, and deletes runs that ended over 30 days ago (hourly).
+   */
+  cleanupAgentRuns(limit?: number): Promise<AgentCleanup>;
+  /**
+   * Saves a run's progress: its steps (in batches of 50), its counters, its state while it is
+   * unfinished, and the answer so far. The first checkpoint starts the run. Returns the run's
+   * status: a run that had ended (its answer was stopped, or closed by a newer turn) stays as it
+   * was, which tells the turn to stop; a run whose answer closed before it started is
+   * `cancelled`.
+   */
+  agentCheckpoint(ownerId: string, runId: string, checkpoint: RunCheckpoint): Promise<RunStatus>;
+  /**
+   * Carries on the owner's run in its conversation, with their decision on the call it waits
+   * on: `approve` or `deny`, or none for a run that paused. Returns what the next request needs.
+   */
+  resumeAgentRun(
+    ownerId: string,
+    conversationId: string,
+    runId: string,
+    decision?: 'approve' | 'deny',
+  ): Promise<ResumedRun>;
 }
 
 export function systemRepo(env: Cloudflare.Env): SystemRepo {
@@ -403,7 +604,7 @@ export function systemRepo(env: Cloudflare.Env): SystemRepo {
       return 'saved';
     },
 
-    async saveMemories(ownerId, source, model, memories, duplicateSimilarity) {
+    async saveMemories(ownerId, source, model, memories, duplicateSimilarity, asked) {
       const { data, error, status } = await db.rpc('save_memories', {
         p_owner_id: ownerId,
         p_conversation_id: source.conversationId,
@@ -419,6 +620,7 @@ export function systemRepo(env: Cloudflare.Env): SystemRepo {
           embedding: vectorLiteral(memory.vector),
         })),
         p_duplicate_similarity: duplicateSimilarity,
+        ...(asked === true && { p_asked: true }),
       });
       if (error) throw dbFailure(error, status);
       return SavedMemoriesSchema.parse(data);
@@ -570,6 +772,76 @@ export function systemRepo(env: Cloudflare.Env): SystemRepo {
       );
       if (error) throw dbFailure(error, status);
       return CleanupSchema.parse(data);
+    },
+
+    async cleanupAgentRuns(limit) {
+      const { data, error, status } = await db.rpc(
+        'agent_cleanup',
+        limit === undefined ? {} : { p_limit: limit },
+      );
+      if (error) throw dbFailure(error, status);
+      return AgentCleanupSchema.parse(data);
+    },
+
+    async agentCheckpoint(ownerId, runId, checkpoint) {
+      const { start, steps } = checkpoint;
+      const batches: (readonly AgentStep[])[] = [];
+      for (let index = 0; index < steps.length; index += STEPS_PER_CHECKPOINT) {
+        batches.push(steps.slice(index, index + STEPS_PER_CHECKPOINT));
+      }
+      if (batches.length === 0) batches.push([]);
+      let saved: RunStatus = 'running';
+      for (const [index, batch] of batches.entries()) {
+        // Earlier batches only add steps; the last one says where the run stands.
+        const last = index === batches.length - 1;
+        const run = {
+          status: last ? checkpoint.status : 'running',
+          ...(index === 0 &&
+            start && {
+              conversation_id: start.conversationId,
+              message_id: start.messageId,
+              goal: Array.from(start.goal).slice(0, MAX_GOAL_CHARS).join(''),
+              trace_id: start.traceId,
+              max_iterations: start.maxIterations,
+              memory_ids: start.memoryIds,
+            }),
+          ...(last && {
+            plan: checkpoint.plan,
+            iterations: checkpoint.iterations,
+            tool_calls: checkpoint.toolCalls,
+            passage_ids: checkpoint.passageIds,
+            state: checkpoint.state,
+            error_code: checkpoint.errorCode,
+          }),
+        };
+        const { data, error, status } = await db.rpc('agent_checkpoint', {
+          p_owner_id: ownerId,
+          p_run_id: runId,
+          p_run: wellFormed(run),
+          p_steps: batch.map(stepRow),
+          ...(last && checkpoint.answer !== undefined && { p_answer: checkpoint.answer }),
+        });
+        if (error?.message === 'answer_not_open') return 'cancelled';
+        if (error) throw checkpointFailure(error, status);
+        saved = RunStatusSchema.parse(data);
+        if (runEnded(saved)) return saved;
+      }
+      return saved;
+    },
+
+    async resumeAgentRun(ownerId, conversationId, runId, decision) {
+      const { data, error, status } = await db.rpc('resume_agent_run', {
+        p_owner_id: ownerId,
+        p_conversation_id: conversationId,
+        p_run_id: runId,
+        ...(decision !== undefined && { p_decision: decision }),
+      });
+      if (error) {
+        throw (
+          RUN_ERRORS[error.message]?.() ?? dbFailure(error, status, { notFound: RUN_NOT_FOUND })
+        );
+      }
+      return ResumedRunSchema.parse(data);
     },
   };
 }

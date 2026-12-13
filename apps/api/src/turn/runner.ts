@@ -6,8 +6,8 @@ import {
   toErrorEnvelope,
 } from '@nexus/core';
 import { DurableObject } from 'cloudflare:workers';
-import { systemRepo } from '../db/system-repo';
-import { turnRepo } from '../db/turn-repo';
+import { documentFiles, systemRepo } from '../db/system-repo';
+import { turnRepo, type TurnContext } from '../db/turn-repo';
 import { userDb } from '../db/user-db';
 import { log, serializeError } from '../log';
 import { largestLimits, modelCatalog } from '../providers';
@@ -21,7 +21,16 @@ import {
   embedQuery,
   QUERY_EMBEDDING_TIMEOUT_MS,
 } from './memory';
-import { runTurn, settleWithin, type TurnDeps, type TurnRequest } from './turn';
+import { toolStores, type ToolStoreOptions } from './tools';
+import {
+  resumeTurn,
+  runTurn,
+  settleWithin,
+  type ResumeRequest,
+  type TurnCaller,
+  type TurnDeps,
+  type TurnRequest,
+} from './turn';
 
 export const BUSY_MESSAGE =
   'An answer is still being written in this conversation. Wait for it to finish, or stop it.';
@@ -69,18 +78,22 @@ export class TurnRunner extends DurableObject {
       const models = modelCatalog(this.env);
       const health = modelHealth(this.env);
       const { action } = request;
-      // Refuse a message that no model can hold before anything is saved. The prompt here
-      // lacks the user's time zone and style, which change its length by a few tokens at most.
-      const system = chatSystemPrompt({ now: new Date() });
+      // Refuse a message that no model can hold before anything is saved. The prompt here is
+      // the longest a turn sends (with memory off), less the user's time zone and style, which
+      // change its length by a few tokens at most.
+      const prompt = chatSystemPrompt({ now: new Date(), memoryOff: true });
       const largest = largestLimits(models);
       if (!largest) {
         throw new AppError('provider_unavailable', 'No AI model is set up on this server yet.');
       }
-      if (action.kind === 'send' && !messageFits(largest, system, action.content)) {
+      if (action.kind === 'send' && !messageFits(largest, prompt, action.content)) {
         throw new AppError('payload_too_large', MESSAGE_TOO_LONG);
       }
-      const turns = turnRepo(userDb(this.env, request.accessToken));
+      const db = userDb(this.env, request.accessToken);
+      const turns = turnRepo(db);
+      const system = systemRepo(this.env);
       const embedder = embedderFor(this.env);
+      const reranker = rerankerFor(this.env);
       // With Docs on, the documents are searched by the message's words and meaning.
       const scope = action.documents;
       const embeds = embedder !== undefined && (!this.memoryOff || scope !== undefined);
@@ -145,7 +158,7 @@ export class TurnRunner extends DurableObject {
             { text: message, query: recall, scope, count: SEARCH_COUNT },
             request.traceId,
           ));
-        documents = await judgePassages(rerankerFor(this.env), message, found, {
+        documents = await judgePassages(reranker, message, found, {
           traceId: request.traceId,
           embedded: recall !== undefined,
           now: () => Date.now(),
@@ -161,29 +174,113 @@ export class TurnRunner extends DurableObject {
         reserveCall: (reservation) => health.reserve(reservation, request.traceId),
         reportCalls: (report) => health.report(report, request.traceId),
         turns,
-        system: systemRepo(this.env),
+        system,
+        tools: this.toolsFor(request, began, { db, turns, system, embedder, reranker }),
         now: () => Date.now(),
         embedder,
         queryEmbedding: recall,
         documents,
       };
-      const finished = runTurn(deps, request, began, sink, turn.controller.signal).then(
-        (result) => {
-          this.finish(turn);
-          // The health report and the rolling summary come after the answer, off its path.
-          this.ctx.waitUntil(result.followUp);
-        },
-        (error: unknown) => {
-          this.finish(turn);
-          log('error', 'turn_crashed', { traceId: request.traceId, error: serializeError(error) });
-          sink.close();
-        },
-      );
-      this.ctx.waitUntil(finished);
+      const settled = runTurn(deps, request, began, sink, turn.controller.signal);
+      this.ctx.waitUntil(this.settle(turn, settled, request.traceId, sink));
       return new Response(body, { headers: SSE_HEADERS });
     } catch (error) {
       this.finish(turn);
       return refusal(error, request.traceId);
+    }
+  }
+
+  /**
+   * Carries on an answer's agent run (ARCHITECTURE §5.3): with the user's decision on the call
+   * it waits on, or at once after a request that did what it could. Returns the answer's event
+   * stream, or a JSON error envelope if the run can't carry on.
+   */
+  async resume(request: ResumeRequest): Promise<Response> {
+    if (this.current) return refusal(new AppError('conflict', BUSY_MESSAGE), request.traceId);
+    // Claimed before the first await, so a request that arrives meanwhile is refused.
+    const turn = runningTurn();
+    this.current = turn;
+    try {
+      const models = modelCatalog(this.env);
+      const health = modelHealth(this.env);
+      const system = systemRepo(this.env);
+      // The run is the caller's, in this conversation, and waits for this: else nothing starts.
+      const [snapshot, resumed] = await Promise.all([
+        health.snapshot(request.traceId, models.available),
+        system.resumeAgentRun(
+          request.userId,
+          request.conversationId,
+          request.runId,
+          request.decision,
+        ),
+      ]);
+      const db = userDb(this.env, request.accessToken);
+      const turns = turnRepo(db);
+      const embedder = embedderFor(this.env);
+      const { body, sink } = eventStream(() => {
+        turn.controller.abort();
+      });
+      const deps: TurnDeps = {
+        models,
+        health: snapshot,
+        reserveCall: (reservation) => health.reserve(reservation, request.traceId),
+        reportCalls: (report) => health.report(report, request.traceId),
+        turns,
+        system,
+        tools: this.toolsFor(request, resumed.context, {
+          db,
+          turns,
+          system,
+          embedder,
+          reranker: rerankerFor(this.env),
+        }),
+        now: () => Date.now(),
+        embedder,
+      };
+      const settled = resumeTurn(deps, request, resumed, sink, turn.controller.signal);
+      this.ctx.waitUntil(this.settle(turn, settled, request.traceId, sink));
+      return new Response(body, { headers: SSE_HEADERS });
+    } catch (error) {
+      this.finish(turn);
+      return refusal(error, request.traceId);
+    }
+  }
+
+  /** Where a turn's tools read and write: the user's own data, as the user (SECURITY §6). */
+  private toolsFor(
+    request: TurnCaller,
+    began: TurnContext,
+    stores: Pick<ToolStoreOptions, 'db' | 'turns' | 'system' | 'embedder' | 'reranker'>,
+  ): TurnDeps['tools'] {
+    const source = { conversationId: request.conversationId, messageId: began.user_message_id };
+    return (scope) =>
+      toolStores({
+        ...stores,
+        files: documentFiles(this.env),
+        scope,
+        userId: request.userId,
+        source,
+        traceId: request.traceId,
+        now: () => Date.now(),
+      });
+  }
+
+  /** Ends the turn once its answer is saved; the work after it runs off the answer's path. */
+  private async settle(
+    turn: RunningTurn,
+    settled: Promise<{ readonly followUp: Promise<void> }>,
+    traceId: string,
+    sink: { close(): void },
+  ): Promise<void> {
+    try {
+      const result = await settled;
+      this.finish(turn);
+      // The health report and the rolling summary come after the answer, off its path.
+      this.ctx.waitUntil(result.followUp);
+    } catch (error) {
+      this.finish(turn);
+      log('error', 'turn_crashed', { traceId, error: serializeError(error) });
+      sink.close();
     }
   }
 

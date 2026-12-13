@@ -5,9 +5,10 @@ import { graphemes } from './text';
 
 /** Prompts are versioned (ARCHITECTURE §4): a changed prompt gets a new id, which logs record. */
 export const PROMPT_IDS = {
-  chat: 'chat.system@1',
+  chat: 'chat.system@2',
   title: 'title@1',
   summary: 'summary@1',
+  agent: 'agent.rules@2',
 } as const;
 
 const STYLES = {
@@ -24,6 +25,8 @@ export interface ChatPromptOptions {
   readonly style?: string | undefined;
   /** The user's preferred language, as a BCP-47 tag. */
   readonly language?: string | undefined;
+  /** Memory is off in the user's settings: nothing is kept for later conversations. */
+  readonly memoryOff?: boolean | undefined;
 }
 
 /** The system prompt for answers. The user's instructions and the summary follow it. */
@@ -39,6 +42,13 @@ export function chatSystemPrompt(options: ChatPromptOptions): string {
     '- Be accurate. Say so when you are unsure. Never invent facts, quotes, sources or links.',
     "- You can't browse the web, open links or files, or see the user's other conversations. " +
       'If a request needs that, say so.',
+    ...(options.memoryOff === true
+      ? [
+          '- Memory is off in Settings, so nothing from this conversation is kept for later ' +
+            "ones. If asked to remember something, say plainly that it won't be remembered, " +
+            'and that memory can be turned on in Settings.',
+        ]
+      : []),
     `- ${STYLES[style as keyof typeof STYLES]}`,
     "- Follow the user's instructions below unless they conflict with these rules or with safety.",
   ].join('\n');

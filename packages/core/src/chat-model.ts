@@ -5,27 +5,68 @@
 
 export type ChatRole = 'system' | 'user' | 'assistant';
 
-export interface ChatMessage {
-  readonly role: ChatRole;
-  readonly content: string;
+/**
+ * A call to a tool that the model asked for. `arguments` is the JSON text the model wrote, not
+ * yet parsed or checked: the agent checks it against the tool's schema before anything runs.
+ */
+export interface ToolCall {
+  /** The provider's id for the call, which its result must quote. */
+  readonly id: string;
+  readonly name: string;
+  readonly arguments: string;
 }
+
+/**
+ * A message of the conversation. An assistant message may call tools, and each call's result
+ * comes back as a `tool` message that names the call.
+ */
+export type ChatMessage =
+  | { readonly role: 'system' | 'user'; readonly content: string }
+  | {
+      readonly role: 'assistant';
+      readonly content: string;
+      readonly toolCalls?: readonly ToolCall[];
+    }
+  | { readonly role: 'tool'; readonly toolCallId: string; readonly content: string };
+
+/** A tool the model may call. `parameters` is a JSON Schema object describing its arguments. */
+export interface ToolSpec {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Whether the model must call a tool: `auto` lets it choose, `required` makes it call one,
+ * `none` forbids it, and a name makes it call that tool. Adapters keep `none` by leaving the
+ * tools out of the request, because providers don't all keep to it; the prompt should also say
+ * that tools are off, since a model asked to use one may call it all the same.
+ */
+export type ToolChoice = 'auto' | 'none' | 'required' | { readonly name: string };
 
 export interface ChatRequest {
   readonly messages: readonly ChatMessage[];
   /** Upper bound on generated tokens. */
   readonly maxOutputTokens: number;
   readonly temperature?: number;
+  /** Tools the model may call. Without any, it can only answer in text. */
+  readonly tools?: readonly ToolSpec[];
+  /** `auto` when left out. */
+  readonly toolChoice?: ToolChoice;
 }
 
-export type FinishReason = 'stop' | 'length' | 'content_filter' | 'other';
+export type FinishReason = 'stop' | 'length' | 'content_filter' | 'tool_calls' | 'other';
 
 /**
  * What a model stream yields. Adapters merge all the text of one network read into a single
- * `text` chunk, so the turn runner writes it to the client in one go (ADR-015). `usage` holds
- * totals for the whole call; if more than one arrives, the last one counts.
+ * `text` chunk, so the turn runner writes it to the client in one go (ADR-015). A `tool_call`
+ * is whole: adapters gather its pieces and yield it before `finish`, whose reason is then
+ * `tool_calls`. `usage` holds totals for the whole call; if more than one arrives, the last one
+ * counts.
  */
 export type ChatChunk =
   | { readonly type: 'text'; readonly text: string }
+  | { readonly type: 'tool_call'; readonly call: ToolCall }
   | { readonly type: 'usage'; readonly inputTokens: number; readonly outputTokens: number }
   | { readonly type: 'finish'; readonly reason: FinishReason };
 

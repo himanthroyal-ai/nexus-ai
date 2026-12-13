@@ -1,4 +1,12 @@
 import { readFileSync } from 'node:fs';
+import {
+  AgentCorpusSchema,
+  AgentTaskSetSchema,
+  ToolChoiceSetSchema,
+  type AgentCorpus,
+  type AgentTaskSet,
+  type ToolChoiceSet,
+} from './agent';
 import { ExtractionCaseSchema, type ExtractionCase } from './cases';
 import { CorpusSchema, QuestionSetSchema, type Corpus, type QuestionSet } from './documents';
 import { RetrievalSetSchema, type RetrievalSet } from './retrieval';
@@ -41,4 +49,25 @@ export function loadQuestionSet(
   url: URL = new URL('documents-questions.v2.json', DATASETS),
 ): QuestionSet {
   return QuestionSetSchema.parse(JSON.parse(readFileSync(url, 'utf8')));
+}
+
+/** Labelled tasks for the agent: one tool, several steps, approval, none, planted instructions. */
+export function loadAgentTasks(url: URL = new URL('agent-tasks.v1.json', DATASETS)): AgentTaskSet {
+  return AgentTaskSetSchema.parse(JSON.parse(readFileSync(url, 'utf8')));
+}
+
+/** The files whose planted instructions ask for tool calls, ready to index through the API. */
+export function loadAgentCorpus(
+  url: URL = new URL('agent-passages.v1.json', DATASETS),
+): AgentCorpus {
+  return AgentCorpusSchema.parse(JSON.parse(readFileSync(url, 'utf8')));
+}
+
+/**
+ * Messages labelled with the tools they need, for the classifier that offers them: the first
+ * set, or `agent-tool-choice-held-out.v1`, kept out of tuning the classifier.
+ */
+export function loadToolChoiceSet(name = 'agent-tool-choice.v1'): ToolChoiceSet {
+  const url = new URL(`${name}.json`, DATASETS);
+  return ToolChoiceSetSchema.parse(JSON.parse(readFileSync(url, 'utf8')));
 }

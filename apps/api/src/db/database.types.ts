@@ -7,16 +7,21 @@ export type Database = {
         Row: {
           conversation_id: string;
           created_at: string;
+          error_code: string | null;
           finished_at: string | null;
           goal: string;
           id: string;
           iterations: number;
           max_iterations: number;
+          memory_ids: string[];
           message_id: string | null;
           owner_id: string;
+          passage_ids: string[];
           plan: Json | null;
           started_at: string;
+          state: Json | null;
           status: string;
+          tool_calls: number;
           trace_id: string | null;
           updated_at: string;
         };
@@ -24,32 +29,42 @@ export type Database = {
         Insert: {
           conversation_id: string;
           created_at?: string;
+          error_code?: string | null;
           finished_at?: string | null;
           goal: string;
           id?: string;
           iterations?: number;
           max_iterations?: number;
+          memory_ids?: string[];
           message_id?: string | null;
           owner_id: string;
+          passage_ids?: string[];
           plan?: Json | null;
           started_at?: string;
+          state?: Json | null;
           status?: string;
+          tool_calls?: number;
           trace_id?: string | null;
           updated_at?: string;
         };
         Update: {
           conversation_id?: string;
           created_at?: string;
+          error_code?: string | null;
           finished_at?: string | null;
           goal?: string;
           id?: string;
           iterations?: number;
           max_iterations?: number;
+          memory_ids?: string[];
           message_id?: string | null;
           owner_id?: string;
+          passage_ids?: string[];
           plan?: Json | null;
           started_at?: string;
+          state?: Json | null;
           status?: string;
+          tool_calls?: number;
           trace_id?: string | null;
           updated_at?: string;
         };
@@ -955,49 +970,67 @@ export type Database = {
       };
       tool_executions: {
         Row: {
+          action: string | null;
           approved_at: string | null;
+          call_id: string | null;
           created_at: string;
           error: string | null;
+          error_code: string | null;
           id: string;
           input: NonNullable<Json>;
+          kind: string;
           latency_ms: number | null;
           output: Json | null;
           owner_id: string;
           run_id: string;
           status: string;
           step: number;
-          tool_id: string;
+          summary: string | null;
+          tool_id: string | null;
+          tool_name: string | null;
           updated_at: string;
         };
         ComputedFields: never;
         Insert: {
+          action?: string | null;
           approved_at?: string | null;
+          call_id?: string | null;
           created_at?: string;
           error?: string | null;
+          error_code?: string | null;
           id?: string;
           input?: NonNullable<Json>;
+          kind?: string;
           latency_ms?: number | null;
           output?: Json | null;
           owner_id: string;
           run_id: string;
           status?: string;
           step: number;
-          tool_id: string;
+          summary?: string | null;
+          tool_id?: string | null;
+          tool_name?: string | null;
           updated_at?: string;
         };
         Update: {
+          action?: string | null;
           approved_at?: string | null;
+          call_id?: string | null;
           created_at?: string;
           error?: string | null;
+          error_code?: string | null;
           id?: string;
           input?: NonNullable<Json>;
+          kind?: string;
           latency_ms?: number | null;
           output?: Json | null;
           owner_id?: string;
           run_id?: string;
           status?: string;
           step?: number;
-          tool_id?: string;
+          summary?: string | null;
+          tool_id?: string | null;
+          tool_name?: string | null;
           updated_at?: string;
         };
         Relationships: [
@@ -1099,6 +1132,17 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      agent_checkpoint: {
+        Args: {
+          p_answer?: string;
+          p_owner_id: string;
+          p_run: Json;
+          p_run_id: string;
+          p_steps?: Json;
+        };
+        Returns: string;
+      };
+      agent_cleanup: { Args: { p_limit?: number }; Returns: Json };
       begin_regenerate: {
         Args: { p_assistant_id: string; p_capacity_left?: number; p_conversation_id: string };
         Returns: Json;
@@ -1247,9 +1291,19 @@ export type Database = {
         Args: { p_document_id: string; p_owner_id: string };
         Returns: undefined;
       };
+      resume_agent_run: {
+        Args: {
+          p_conversation_id: string;
+          p_decision?: string;
+          p_owner_id: string;
+          p_run_id: string;
+        };
+        Returns: Json;
+      };
       rollup_usage: { Args: Record<PropertyKey, never>; Returns: Json };
       save_memories: {
         Args: {
+          p_asked?: boolean;
           p_conversation_id: string;
           p_duplicate_similarity?: number;
           p_memories: Json;

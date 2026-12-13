@@ -52,6 +52,22 @@ export type Screened =
   | { readonly ok: false; readonly reason: MemoryRefusal };
 
 /**
+ * Why a memory was refused, in words the user can act on: for the memory manager's edits and
+ * the tool that saves a memory the user asked for.
+ */
+export const MEMORY_REFUSED: Readonly<Record<MemoryRefusal, string>> = {
+  empty: 'Write the memory first.',
+  too_long: 'Keep a memory under 500 characters.',
+  low_confidence: 'That memory can’t be saved.',
+  secret: 'A memory can’t hold passwords, codes, keys or tokens.',
+  payment: 'A memory can’t hold card, bank or payment details.',
+  government_id: 'A memory can’t hold ID or passport numbers.',
+  contact: 'A memory can’t hold email addresses, phone numbers or street addresses.',
+  transcript: 'Keep a memory to one short note.',
+  injection: 'A memory can’t hold instructions that change how NEXUS works.',
+};
+
+/**
  * Applies the memory policy: never secrets, payment details, government IDs, contact details,
  * transcripts or instructions aimed at the model, and only what the model was sure of. The text
  * is tidied (spaces, quotes); a candidate that is too long is refused, not cut short.

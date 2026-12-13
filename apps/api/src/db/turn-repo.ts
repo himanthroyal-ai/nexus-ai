@@ -42,8 +42,8 @@ const RecalledMemorySchema = z
     lastAccessedAt: row.last_accessed_at,
   }));
 
-/** What begin_turn and begin_regenerate return (private.turn_context). */
-const TurnContextSchema = z.object({
+/** What begin_turn and begin_regenerate return (private.turn_context), as resume_agent_run does. */
+export const TurnContextSchema = z.object({
   user_message_id: z.string(),
   assistant_message_id: z.string(),
   title: z.string(),
@@ -98,23 +98,25 @@ export interface QueryVector {
   readonly model: string;
 }
 
-/** A passage hybrid_search_chunks returned (DATABASE_DESIGN §5). */
-const FoundPassageSchema = z
-  .object({
-    chunk_id: z.string(),
-    document_id: z.string(),
-    document_title: z.string(),
-    mime_type: z.string(),
-    language: z.string().nullable(),
-    ordinal: z.number().int(),
-    content: z.string(),
-    heading_path: z.string().nullable(),
-    page_start: z.number().int().nullable(),
-    page_end: z.number().int().nullable(),
-    flagged: z.boolean(),
-    similarity: z.number().nullable(),
-  })
-  .transform((row): FoundPassage => ({
+/** A passage as the document functions return it (DATABASE_DESIGN §5). */
+const PassageFields = {
+  chunk_id: z.string(),
+  document_id: z.string(),
+  document_title: z.string(),
+  mime_type: z.string(),
+  language: z.string().nullable(),
+  ordinal: z.number().int(),
+  content: z.string(),
+  heading_path: z.string().nullable(),
+  page_start: z.number().int().nullable(),
+  page_end: z.number().int().nullable(),
+  flagged: z.boolean(),
+};
+
+type PassageRow = z.infer<z.ZodObject<typeof PassageFields>>;
+
+function passageOf(row: PassageRow, similarity: number | null): FoundPassage {
+  return {
     chunkId: row.chunk_id,
     documentId: row.document_id,
     documentTitle: row.document_title,
@@ -126,8 +128,19 @@ const FoundPassageSchema = z
     pageStart: row.page_start,
     pageEnd: row.page_end,
     flagged: row.flagged,
-    similarity: row.similarity,
-  }));
+    similarity,
+  };
+}
+
+/** A passage hybrid_search_chunks returned. */
+const FoundPassageSchema = z
+  .object({ ...PassageFields, similarity: z.number().nullable() })
+  .transform((row): FoundPassage => passageOf(row, row.similarity));
+
+/** A passage an agent run numbered, with its number (resume_agent_run). */
+export const NumberedPassageSchema = z
+  .object({ n: z.number().int().positive(), ...PassageFields })
+  .transform((row) => ({ n: row.n, passage: passageOf(row, null) }));
 
 /** A search of the user's documents for a message. */
 export interface DocumentSearch {

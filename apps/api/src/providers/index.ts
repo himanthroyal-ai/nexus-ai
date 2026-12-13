@@ -4,6 +4,7 @@ import {
   MODELS,
   promptRoom,
   requestTokenLimit,
+  withJsonToolCalls,
   type ChatModel,
   type ContextLimits,
   type ModelInfo,
@@ -54,11 +55,24 @@ export function configuredProviders(env: Cloudflare.Env): ReadonlySet<ProviderId
   return providers;
 }
 
-/** The adapter for one registry model, or undefined when its provider isn't set up here. */
+/**
+ * The adapter for one registry model, or undefined when its provider isn't set up here. A model
+ * without tool calls of its own gets them through JSON (ARCHITECTURE §5.3).
+ */
 export function chatModelFor(
   entry: ModelInfo,
   env: Cloudflare.Env,
   purpose: Purpose = 'chat',
+): ChatModel | undefined {
+  const model = providerModel(entry, env, purpose);
+  if (model === undefined || entry.capabilities.includes('tools')) return model;
+  return withJsonToolCalls(model);
+}
+
+function providerModel(
+  entry: ModelInfo,
+  env: Cloudflare.Env,
+  purpose: Purpose,
 ): ChatModel | undefined {
   const outputTokens = answerReserve(entry, purpose);
   switch (entry.provider) {

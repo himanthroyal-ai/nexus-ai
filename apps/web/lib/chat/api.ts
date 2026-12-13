@@ -8,6 +8,7 @@ import {
   StopResponseSchema,
   type Conversation,
   type ConversationPage,
+  type ContinueRun,
   type ConversationSearch,
   type Feedback,
   type FeedbackRequest,
@@ -127,6 +128,22 @@ export function regenerateAnswer(
   return apiEventStream(`${messagePath(conversationId, messageId)}/regenerate`, {
     // Without Docs there is nothing to say.
     body: request.documents ? request : undefined,
+    signal,
+  });
+}
+
+/**
+ * Carries an answer's task on, in a new request whose response streams the rest of the answer:
+ * with the user's decision on the call it waits on, or with none after a `continue` event.
+ */
+export function continueRun(
+  conversationId: string,
+  runId: string,
+  signal: AbortSignal,
+  decision?: ContinueRun['decision'],
+): Promise<Response> {
+  return apiEventStream(`${conversationPath(conversationId)}/runs/${encodeURIComponent(runId)}`, {
+    body: decision === undefined ? undefined : { decision },
     signal,
   });
 }

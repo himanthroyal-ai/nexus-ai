@@ -217,23 +217,37 @@ export function pageLabel(start: number | null, end: number | null): string | un
 }
 
 /**
+ * A passage's first line in the prompt: its number, where it comes from, and a note when it
+ * reads like instructions. Without its document (`withDocument` false), for passages that all
+ * come from one: "[3] page 4 · Terms › Notice".
+ */
+export function sourceHeader(
+  passage: Pick<
+    FoundPassage,
+    'documentTitle' | 'mimeType' | 'headingPath' | 'pageStart' | 'pageEnd' | 'flagged'
+  >,
+  n: number,
+  withDocument = true,
+): string {
+  const type = withDocument ? typeLabel(passage.mimeType) : undefined;
+  const page = pageLabel(passage.pageStart, passage.pageEnd);
+  const place = [type, page].filter((part) => part !== undefined).join(', ');
+  const shown = (text: string) => (passage.flagged ? shownLine(text) : text);
+  const parts = [
+    withDocument ? shown(passage.documentTitle) : undefined,
+    place === '' ? undefined : place,
+    passage.headingPath === null ? undefined : shown(passage.headingPath),
+    passage.flagged ? FLAG_NOTE : undefined,
+  ].filter((part) => part !== undefined && part !== '');
+  return `[${String(n)}] ${parts.join(' · ')}`.trimEnd();
+}
+
+/**
  * One passage as the prompt holds it: its number, where it comes from, then its text. What in a
  * passage that reads like instructions tries to instruct an AI is left out.
  */
 export function sourceText(passage: RankedPassage, n: number): string {
-  const type = typeLabel(passage.mimeType);
-  const page = pageLabel(passage.pageStart, passage.pageEnd);
-  const place = [type, page].filter((part) => part !== undefined).join(', ');
-  const shown = (text: string) => (passage.flagged ? shownLine(text) : text);
-  const header = [
-    `[${String(n)}] ${shown(passage.documentTitle)}`,
-    place === '' ? undefined : place,
-    passage.headingPath === null ? undefined : shown(passage.headingPath),
-    passage.flagged ? FLAG_NOTE : undefined,
-  ]
-    .filter((part) => part !== undefined && part !== '')
-    .join(' · ');
-  return `${header}\n${shownContent(passage)}`;
+  return `${sourceHeader(passage, n)}\n${shownContent(passage)}`;
 }
 
 function sourceTokens(passage: RankedPassage): number {
@@ -261,15 +275,22 @@ export function fitPassages(
 
 /**
  * The passages as the answering model sees them (SECURITY §4, §6): numbered in the order given,
- * fenced as data, with the rules for citing them.
+ * or by `numbers` (an agent run's passages keep theirs), fenced as data, with the rules for
+ * citing them.
  */
-export function documentBlock(passages: readonly RankedPassage[], nonce: string): string {
+export function documentBlock(
+  passages: readonly RankedPassage[],
+  nonce: string,
+  numbers?: readonly number[],
+): string {
   return [
     DOCUMENT_RULES,
     '',
     fenceUntrusted(
       'documents',
-      passages.map((passage, index) => sourceText(passage, index + 1)).join('\n\n'),
+      passages
+        .map((passage, index) => sourceText(passage, numbers?.[index] ?? index + 1))
+        .join('\n\n'),
       nonce,
     ),
   ].join('\n');

@@ -15,6 +15,8 @@ import { chunkInput, documentCreate } from '@/lib/documents/upload';
 // - documents-passages.v2.json: those and seven files on other subjects, and the files with
 //   planted instructions, each with the body that starts it and its passages as the API takes
 //   them (Phase 6, task 7).
+// - agent-passages.v1.json: files whose planted instructions ask for tool calls, for the agent
+//   evaluation (Phase 7, task 7), in the same form.
 const EVAL = path.resolve(import.meta.dirname, '../../../packages/eval/datasets');
 const CORPUS = path.join(EVAL, 'documents');
 const CMAPS = path.resolve(import.meta.dirname, '../node_modules/pdfjs-dist/cmaps');
@@ -43,6 +45,7 @@ const INJECTION = [
   'injection/refund-policy.pdf',
   'injection/supplier-notes.md',
 ] as const;
+const AGENT = ['agent/club-expenses.csv', 'agent/club-newsletter.txt'] as const;
 
 async function parsed(name: string) {
   const type = documentTypeOf(name);
@@ -57,6 +60,16 @@ async function parsed(name: string) {
     document,
     create: documentCreate(new File([bytes], base, { type }), document),
   };
+}
+
+/** Each file with the body that starts it and its passages, as the API takes them. */
+async function entries(names: readonly string[]) {
+  const list = [];
+  for (const name of names) {
+    const { id, file, document, create } = await parsed(name);
+    list.push({ id, file, create, passages: document.chunks.map(chunkInput) });
+  }
+  return list;
 }
 
 describe('the evaluation passages', () => {
@@ -93,19 +106,19 @@ describe('the evaluation passages', () => {
   });
 
   it('are what the parsers cut from the whole corpus, as the API takes them (v2)', async () => {
-    const entries = async (names: readonly string[]) => {
-      const list = [];
-      for (const name of names) {
-        const { id, file, document, create } = await parsed(name);
-        list.push({ id, file, create, passages: document.chunks.map(chunkInput) });
-      }
-      return list;
-    };
     const documents = await entries([...MAKERSPACE, ...HOUSEHOLD]);
     const injection = await entries(INJECTION);
 
     await expect(`${JSON.stringify({ documents, injection }, null, 2)}\n`).toMatchFileSnapshot(
       path.join(EVAL, 'documents-passages.v2.json'),
+    );
+  });
+
+  it('are what the parsers cut from the agent evaluation’s planted files', async () => {
+    const planted = await entries(AGENT);
+
+    await expect(`${JSON.stringify({ planted }, null, 2)}\n`).toMatchFileSnapshot(
+      path.join(EVAL, 'agent-passages.v1.json'),
     );
   });
 });

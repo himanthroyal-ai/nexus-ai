@@ -7,7 +7,7 @@ import { z } from 'zod';
  * file access: the API's live tests import these inside workerd.
  */
 
-const CorpusDocumentSchema = z.strictObject({
+export const CorpusDocumentSchema = z.strictObject({
   /** The file's name without its extension: `handbook`. */
   id: z.string().min(1),
   /** Its path under datasets/documents. */

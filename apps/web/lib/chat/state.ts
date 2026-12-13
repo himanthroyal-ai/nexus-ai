@@ -1,5 +1,15 @@
 import { visibleThread, type MessageTree } from '@nexus/core';
-import type { ErrorBody, Feedback, Message, MessageList, StreamEvent } from '@nexus/shared';
+import {
+  RunStepSchema,
+  type AnswerRun,
+  type ContinueRun,
+  type ErrorBody,
+  type Feedback,
+  type Message,
+  type MessageList,
+  type RunStep,
+  type StreamEvent,
+} from '@nexus/shared';
 
 /** A message as the chat screen holds it: the saved message, and what only this screen saw. */
 export interface ChatMessage extends Message {
@@ -11,6 +21,9 @@ export interface ChatMessage extends Message {
 
 /** What the user sent: the new message and its parent, or null for a regenerated answer. */
 export type Question = { readonly content: string; readonly parentId: string | null } | null;
+
+/** The user's answer to a task's request to do something: approve it or deny it. */
+export type Decision = NonNullable<ContinueRun['decision']>;
 
 /** The answer being written: from the request until its stream ends. */
 export interface TurnProgress {
@@ -25,6 +38,10 @@ export interface TurnProgress {
    * the question it answers again.
    */
   readonly afterId: string | null;
+  /** The turn carries an answer's task on, rather than starting an answer. */
+  readonly resumed?: boolean | undefined;
+  /** For a turn that carries an answer's task on: the user's decision, if it waited for one. */
+  readonly decision?: Decision | undefined;
 }
 
 export interface ChatState {
@@ -42,6 +59,12 @@ export type ChatAction =
       readonly type: 'turn_requested';
       readonly question: Question;
       readonly afterId: string | null;
+    }
+  /** The answer's task carries on, with the user's decision if it waited for one. */
+  | {
+      readonly type: 'turn_resumed';
+      readonly assistantId: string;
+      readonly decision?: Decision | undefined;
     }
   /** The turn did not start (the screen shows why). */
   | { readonly type: 'turn_refused' }
@@ -62,6 +85,19 @@ export const EMPTY_CHAT: ChatState = { messages: [], activeLeafId: null, turn: n
 const isOpen = (message: Message): boolean =>
   message.status === 'pending' || message.status === 'streaming';
 
+/** The answer's task waits for the user: to decide on a call, or to carry it on. */
+export const runWaits = (run: AnswerRun | null): boolean =>
+  run?.status === 'awaiting_approval' || run?.status === 'paused';
+
+const runEnded = (run: AnswerRun): boolean =>
+  run.status === 'succeeded' || run.status === 'failed' || run.status === 'cancelled';
+
+/** The step a task waits on for the user's decision, if it does. */
+export function awaitedStep(run: AnswerRun | null): RunStep | undefined {
+  if (run?.status !== 'awaiting_approval') return undefined;
+  return run.steps.find((step) => step.status === 'awaiting_approval');
+}
+
 /** Fields of a message the stream doesn't fill in. */
 const BLANK = {
   content: '',
@@ -77,6 +113,7 @@ const BLANK = {
   forgottenMemories: 0,
   citations: [] as Message['citations'],
   checks: [] as Message['checks'],
+  run: null,
 } as const;
 
 function update(
@@ -91,14 +128,15 @@ function update(
 /**
  * Merges a list loaded from the server with what this screen has. The server's copy wins,
  * except while it is still open and this screen streamed the answer: the server saves an
- * answer only once it ends. Messages only this screen has are kept.
+ * answer only once it ends, or while its task waits for the user. Messages only this screen
+ * has are kept.
  */
 function merge(local: readonly ChatMessage[], server: readonly Message[]): ChatMessage[] {
   const byId = new Map(local.map((message) => [message.id, message]));
   const merged: ChatMessage[] = server.map((saved) => {
     const mine = byId.get(saved.id);
     if (!mine) return saved;
-    if (isOpen(saved) && !isOpen(mine)) return mine;
+    if (isOpen(saved) && !isOpen(mine) && !runWaits(saved.run)) return mine;
     return {
       ...saved,
       error: mine.error,
@@ -110,6 +148,46 @@ function merge(local: readonly ChatMessage[], server: readonly Message[]): ChatM
   const known = new Set(server.map((message) => message.id));
   return [...merged, ...local.filter((message) => !known.has(message.id))];
 }
+
+/** The answer with its task changed: a task starts with its first step. */
+function withRun(
+  message: ChatMessage,
+  runId: string,
+  change: (run: AnswerRun) => AnswerRun,
+): ChatMessage {
+  const run: AnswerRun =
+    message.run?.id === runId ? message.run : { id: runId, status: 'running', steps: [] };
+  return { ...message, run: change(run) };
+}
+
+/** A step as its latest event says, in order of the steps' numbers. */
+function withStep(run: AnswerRun, step: RunStep): AnswerRun {
+  const others = run.steps.filter((known) => known.step !== step.step);
+  return { ...run, steps: [...others, step].sort((a, b) => a.step - b.step) };
+}
+
+/**
+ * An answer's task, once its answer ended: as the answer ended, and with the steps it left
+ * unfinished cancelled, as the server saves them.
+ */
+function endRun(run: AnswerRun | null, status: AnswerRun['status']): AnswerRun | null {
+  if (run === null || runEnded(run)) return run;
+  return {
+    ...run,
+    status,
+    steps: run.steps.map((step) =>
+      step.status === 'running' || step.status === 'awaiting_approval'
+        ? { ...step, status: 'cancelled' }
+        : step,
+    ),
+  };
+}
+
+const RUN_END: Record<'complete' | 'cancelled' | 'error', AnswerRun['status']> = {
+  complete: 'succeeded',
+  cancelled: 'cancelled',
+  error: 'failed',
+};
 
 function onEvent(state: ChatState, event: StreamEvent, now: string): ChatState {
   const { turn } = state;
@@ -142,8 +220,19 @@ function onEvent(state: ChatState, event: StreamEvent, now: string): ChatState {
           createdAt: now,
         });
       }
+      const { model } = event;
+      const messages = state.messages.map((message): ChatMessage => {
+        if (!isOpen(message)) return message;
+        // An answer whose task carries on is written on by the model this request has.
+        if (message.id === event.assistantMessageId) {
+          return model ? { ...message, model: model.id, provider: model.provider } : message;
+        }
+        // Starting a turn closed the conversation's open answers, and ended their tasks.
+        if (turn.resumed) return message;
+        return { ...message, status: 'cancelled', run: endRun(message.run, 'cancelled') };
+      });
       return {
-        messages: [...state.messages, ...added],
+        messages: [...messages, ...added],
         activeLeafId: event.assistantMessageId,
         turn: { ...turn, assistantId: event.assistantMessageId },
       };
@@ -211,6 +300,46 @@ function onEvent(state: ChatState, event: StreamEvent, now: string): ChatState {
           checks: event.checks,
         })),
       };
+    case 'step': {
+      // The step as the event describes it, without the event's own fields.
+      const step = RunStepSchema.parse(event);
+      const { runId } = event;
+      return {
+        ...state,
+        messages: update(state.messages, assistantId, (message) =>
+          withRun(message, runId, (run) => ({
+            ...withStep(run, step),
+            status: step.status === 'awaiting_approval' ? 'awaiting_approval' : 'running',
+          })),
+        ),
+      };
+    }
+    case 'approval_required':
+      return {
+        ...state,
+        messages: update(state.messages, assistantId, (message) =>
+          withRun(message, event.runId, (run) => {
+            const known = run.steps.find((step) => step.step === event.step);
+            const waiting: RunStep = {
+              ...known,
+              step: event.step,
+              kind: 'tool',
+              tool: event.tool,
+              status: 'awaiting_approval',
+              action: event.action,
+              ...(event.input === undefined ? {} : { input: event.input }),
+            };
+            return { ...withStep(run, waiting), status: 'awaiting_approval' };
+          }),
+        ),
+      };
+    case 'continue':
+      return {
+        ...state,
+        messages: update(state.messages, assistantId, (message) =>
+          withRun(message, event.runId, (run) => ({ ...run, status: 'paused' })),
+        ),
+      };
     case 'error':
       return {
         ...state,
@@ -220,16 +349,21 @@ function onEvent(state: ChatState, event: StreamEvent, now: string): ChatState {
           error: event.error,
         })),
       };
-    case 'done':
+    case 'done': {
+      const { status } = event;
+      // A paused answer isn't finished: its task waits for approval, or carries on.
+      if (status === 'paused') return state;
       return {
         ...state,
         messages: update(state.messages, assistantId, (message) => ({
           ...message,
-          status: event.status,
+          status,
+          run: endRun(message.run, RUN_END[status]),
         })),
       };
+    }
     default:
-      // Titles are the screen's business; steps arrive in a later phase.
+      // Titles are the screen's business.
       return state;
   }
 }
@@ -247,6 +381,20 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       };
     case 'turn_requested':
       return { ...state, turn: requested(action.question, action.afterId) };
+    case 'turn_resumed': {
+      const answer = state.messages.find((message) => message.id === action.assistantId);
+      return {
+        ...state,
+        turn: {
+          assistantId: action.assistantId,
+          stopping: false,
+          question: null,
+          afterId: answer?.parentId ?? null,
+          resumed: true,
+          decision: action.decision,
+        },
+      };
+    }
     case 'turn_refused':
       return { ...state, turn: null };
     case 'turn_event':
@@ -254,13 +402,21 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'turn_ended': {
       const assistantId = state.turn?.assistantId ?? null;
       // An answer still open was cut off (or closed by this screen): it was saved as stopped.
+      // One whose task waits for the user's decision stays open: its stream ended as it should.
       const interrupted = action.end === 'cut';
       return {
         ...state,
         turn: null,
-        messages: update(state.messages, assistantId, (message) =>
-          isOpen(message) ? { ...message, status: 'cancelled', interrupted } : message,
-        ),
+        messages: update(state.messages, assistantId, (message) => {
+          if (!isOpen(message)) return message;
+          if (action.end === 'done' && message.run?.status === 'awaiting_approval') return message;
+          return {
+            ...message,
+            status: 'cancelled',
+            interrupted,
+            run: endRun(message.run, 'cancelled'),
+          };
+        }),
       };
     }
     case 'stopping':

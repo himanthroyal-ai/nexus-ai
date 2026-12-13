@@ -28,6 +28,7 @@ const ANSWER: ChatMessage = {
   forgottenMemories: 0,
   citations: [],
   checks: [],
+  run: null,
 };
 
 function show(message: ChatMessage, streaming = false) {

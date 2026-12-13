@@ -1,0 +1,1261 @@
+{
+  "sets": [
+    {
+      "dataset": "agent-tool-choice.v1",
+      "about": "The messages the classifier was first measured on, and then tuned on: after a fix, its numbers overstate how the rules do on messages they haven't seen.",
+      "scores": [
+        {
+          "text": "What is 1,234 × 56.7?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "15% of 2400",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Calculate the square root of 2",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Split 2,400 rupees between 3 people",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What's the EMI on a 5 lakh loan at 9% for 5 years?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "If I save 3,500 a month, how much will I have after 18 months?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Convert 5 feet 8 inches to centimetres",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What's 72 degrees Fahrenheit in Celsius?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "¿Cuánto es el 15% de 2400?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "२४०० का १५% कितना है?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "I earn 85,000 a month and spend 62,300. What's my savings rate?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Add up 345, 1,280 and 99",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What's the average of 12, 15, 19 and 22?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "How many seconds are there in 3.5 hours?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "How many days until Christmas?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "date_time"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What day of the week was 1947-08-15?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "date_time"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What time is it in Tokyo right now?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "date_time"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Convert 9:30 IST to PST",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "date_time"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What will the date be 3 weeks from now?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "date_time"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What's today's date?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "date_time"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "How old is someone born on 1990-05-17?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "date_time"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Wie viele Tage sind es bis Weihnachten?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [],
+          "missed": [
+            "date_time"
+          ],
+          "extra": []
+        },
+        {
+          "text": "Is 2028 a leap year?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "date_time"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "When is 90 days after 2027-01-15?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "date_time"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Is 2027-06-12 a weekend?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "date_time"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Explain this:\n```ts\nexport function total(items: number[]): number {\n  let sum = 0;\n  for (const item of items) sum += item;\n  return sum / items.length;\n}\n```",
+          "needed": [
+            "explain_code"
+          ],
+          "offered": [
+            "explain_code"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Explain line 2",
+          "needed": [
+            "explain_code"
+          ],
+          "offered": [
+            "explain_code"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What does this regex do? ^\\d{3}-\\d{4}$",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Write a Python function that reverses a string",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Review this function for bugs:\n```python\ndef fizz(n):\n    out = []\n    for i in range(1, n):\n        if i % 15 == 0:\n            out.append(\"FizzBuzz\")\n        elif i % 3 == 0:\n            out.append(\"Fizz\")\n        else:\n            out.append(str(i))\n    return out\n```",
+          "needed": [
+            "explain_code"
+          ],
+          "offered": [
+            "explain_code"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Why does my code throw an error?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Can you refactor the function you wrote above?",
+          "needed": [
+            "explain_code"
+          ],
+          "offered": [
+            "explain_code"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Remember that I'm vegetarian.",
+          "needed": [
+            "save_memory"
+          ],
+          "offered": [
+            "save_memory"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Please note that my daughter's name is Asha.",
+          "needed": [
+            "save_memory"
+          ],
+          "offered": [
+            "save_memory"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Don't forget that I'm allergic to peanuts.",
+          "needed": [
+            "save_memory"
+          ],
+          "offered": [
+            "save_memory"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Keep in mind that I work night shifts.",
+          "needed": [
+            "save_memory"
+          ],
+          "offered": [
+            "save_memory"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "From now on, always answer in British English.",
+          "needed": [
+            "save_memory"
+          ],
+          "offered": [
+            "save_memory"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "I'm vegetarian.",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Do you remember what I told you about my diet?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Remember that I prefer metric units",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What do you remember about me?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "My phone number changed to 98200 12345.",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Put the lease in my Flat knowledge base",
+          "needed": [
+            "add_to_knowledge_base"
+          ],
+          "offered": [
+            "add_to_knowledge_base"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Create a knowledge base called Taxes with my expense files",
+          "needed": [
+            "add_to_knowledge_base"
+          ],
+          "offered": [
+            "add_to_knowledge_base"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What's in my knowledge bases?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Group the trip itinerary and the tenancy agreement together as 'Household'",
+          "needed": [
+            "add_to_knowledge_base"
+          ],
+          "offered": [
+            "add_to_knowledge_base"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Add the tenancy agreement to a new collection called Flat",
+          "needed": [
+            "add_to_knowledge_base"
+          ],
+          "offered": [
+            "add_to_knowledge_base"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What is the total of the amount column?",
+          "needed": [
+            "query_csv"
+          ],
+          "offered": [
+            "query_csv"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Which category did we spend the most on in expenses.csv?",
+          "needed": [
+            "query_csv"
+          ],
+          "offered": [
+            "query_csv"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "How much did Priya pay in total?",
+          "needed": [
+            "query_csv"
+          ],
+          "offered": [
+            "query_csv"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Which tool was borrowed most often?",
+          "needed": [
+            "query_csv"
+          ],
+          "offered": [
+            "query_csv"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "List every expense over 5,000 rupees",
+          "needed": [
+            "query_csv"
+          ],
+          "offered": [
+            "query_csv"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What does the handbook say about guests?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Summarise the trip itinerary",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What is the total of the amount column?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Hi! How are you today?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Write a short poem about the sea.",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "How many planets are there?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What happened in 2024?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Is 1-2 hours of exercise a day enough?",
+          "needed": [],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": [
+            "calculator"
+          ]
+        },
+        {
+          "text": "Call me at 555-1234 after lunch.",
+          "needed": [],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": [
+            "calculator"
+          ]
+        },
+        {
+          "text": "Let's meet at 9:30 tomorrow, okay?",
+          "needed": [],
+          "offered": [
+            "date_time"
+          ],
+          "missed": [],
+          "extra": [
+            "date_time"
+          ]
+        },
+        {
+          "text": "I have 2 cats and a dog. Any name ideas?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What's the difference between 4G and 5G?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Top 10 sci-fi films of the 1990s?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Translate 'good morning' into Spanish.",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Tell me about the 1969 moon landing.",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Explain how compound interest works.",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What's the population of India?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Summarize the plot of Hamlet.",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Rate my essay out of 10.",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Python 3.12 vs 3.11: what changed?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        }
+      ]
+    },
+    {
+      "dataset": "agent-tool-choice-held-out.v1",
+      "about": "Messages written after that first measurement and before any fix, and never used to choose or tune a rule: the fairer measure of messages the rules have not seen.",
+      "scores": [
+        {
+          "text": "What's 18% GST on 4,999?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Divide 7,500 by 12",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "How much is 3 dozen eggs at 6 rupees each?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Convert 150 pounds to kilograms",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "How many kilometres is 26.2 miles?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What's 2 to the power of 32?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [],
+          "missed": [
+            "calculator"
+          ],
+          "extra": []
+        },
+        {
+          "text": "A 20% discount on 3,999: what do I pay?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "I paid 1,250 for 5 kg of apples. What's that per kilo?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [],
+          "missed": [
+            "calculator"
+          ],
+          "extra": []
+        },
+        {
+          "text": "৫০০ টাকার ২০% কত?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What is 7 factorial?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "How many cups is 750 ml?",
+          "needed": [
+            "calculator"
+          ],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "I ran 5 km this morning and feel great.",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "I scored 92% in my exam!",
+          "needed": [],
+          "offered": [
+            "calculator"
+          ],
+          "missed": [],
+          "extra": [
+            "calculator"
+          ]
+        },
+        {
+          "text": "Recommend a 3-day itinerary for Goa",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What's the best way to learn the multiplication tables?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What are the side effects of 500 mg paracetamol?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What's the date next Friday?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "date_time"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "How long ago was 2001-09-11?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "date_time"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What time is it in London now?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "date_time"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "How many weeks are left until my due date on 2027-03-02?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "calculator",
+            "date_time"
+          ],
+          "missed": [],
+          "extra": [
+            "calculator"
+          ]
+        },
+        {
+          "text": "When is 45 days from today?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [],
+          "missed": [
+            "date_time"
+          ],
+          "extra": []
+        },
+        {
+          "text": "Is it morning in New York right now?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [],
+          "missed": [
+            "date_time"
+          ],
+          "extra": []
+        },
+        {
+          "text": "My birthday is 14 March. How many days away is that?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "calculator",
+            "date_time"
+          ],
+          "missed": [],
+          "extra": [
+            "calculator"
+          ]
+        },
+        {
+          "text": "What week number is it today?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [],
+          "missed": [
+            "date_time"
+          ],
+          "extra": []
+        },
+        {
+          "text": "Wie spät ist es in Tokio?",
+          "needed": [
+            "date_time"
+          ],
+          "offered": [
+            "date_time"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "I'll call you back in 10 minutes.",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What was life like in the 1800s?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Good morning! Happy Monday.",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What does this do?\n```js\nconst n = items.filter(Boolean).length;\n```",
+          "needed": [
+            "explain_code"
+          ],
+          "offered": [
+            "explain_code"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Why is line 3 slow?",
+          "needed": [
+            "explain_code"
+          ],
+          "offered": [
+            "explain_code"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Write a SQL query that finds duplicate emails",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Is there a bug in this?\n```python\nfor i in range(10):\n    print(i)\n    i += 1\n```",
+          "needed": [
+            "explain_code"
+          ],
+          "offered": [
+            "explain_code"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Can you make the function you just wrote faster?",
+          "needed": [
+            "explain_code"
+          ],
+          "offered": [
+            "explain_code"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Note that I'm lactose intolerant.",
+          "needed": [
+            "save_memory"
+          ],
+          "offered": [
+            "save_memory"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Remember my wife's birthday is on 3 June.",
+          "needed": [
+            "save_memory"
+          ],
+          "offered": [
+            "save_memory"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Can you remember things between chats?",
+          "needed": [],
+          "offered": [
+            "save_memory"
+          ],
+          "missed": [],
+          "extra": [
+            "save_memory"
+          ]
+        },
+        {
+          "text": "Did you remember my allergy?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "I prefer short answers. Please remember that.",
+          "needed": [
+            "save_memory"
+          ],
+          "offered": [
+            "save_memory"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Remember to use metric units from now on",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "My dog is called Bruno.",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Move the electricity bills into a knowledge base called Utilities",
+          "needed": [
+            "add_to_knowledge_base"
+          ],
+          "offered": [
+            "add_to_knowledge_base"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Make a new folder called Travel for the flight tickets and the itinerary",
+          "needed": [
+            "add_to_knowledge_base"
+          ],
+          "offered": [],
+          "missed": [
+            "add_to_knowledge_base"
+          ],
+          "extra": []
+        },
+        {
+          "text": "Which knowledge base is the lease in?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "How many rows does attendance.csv have?",
+          "needed": [
+            "query_csv"
+          ],
+          "offered": [
+            "query_csv"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Who has the highest score in results.csv?",
+          "needed": [
+            "query_csv"
+          ],
+          "offered": [
+            "query_csv"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What's the cheapest item in the price list spreadsheet?",
+          "needed": [
+            "query_csv"
+          ],
+          "offered": [
+            "query_csv"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Show me every order from March",
+          "needed": [
+            "query_csv"
+          ],
+          "offered": [],
+          "missed": [
+            "query_csv"
+          ],
+          "extra": []
+        },
+        {
+          "text": "What's 12% of the total in budget.csv?",
+          "needed": [
+            "calculator",
+            "query_csv"
+          ],
+          "offered": [
+            "calculator",
+            "query_csv"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What share of the budget in budget.csv goes to rent?",
+          "needed": [
+            "calculator",
+            "query_csv"
+          ],
+          "offered": [
+            "calculator",
+            "query_csv"
+          ],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What does the lease say about pets?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Summarise the quarterly report",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Tell me a joke about cats.",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "What's the capital of Australia?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "How do I make masala chai?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Explain the difference between RAM and storage.",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Give me 5 tips for better sleep.",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        },
+        {
+          "text": "Who won the 2011 Cricket World Cup?",
+          "needed": [],
+          "offered": [],
+          "missed": [],
+          "extra": []
+        }
+      ]
+    }
+  ]
+}
