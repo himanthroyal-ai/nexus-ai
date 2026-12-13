@@ -1,0 +1,150 @@
+{
+  "documents": [
+    {
+      "id": "handbook",
+      "title": "handbook.pdf",
+      "mimeType": "application/pdf",
+      "language": "en",
+      "passages": [
+        {
+          "ordinal": 0,
+          "headingPath": "Member Handbook › 1 Membership",
+          "pageStart": 1,
+          "pageEnd": 1,
+          "content": "Member Handbook\n\n1 Membership\n\n1.1 Joining\n\nAnyone aged 16 or over can join Quillmoor Makerspace. Members under 18 need a parent or guardian to sign the consent form at the front desk.\n\n1.2 Fees\n\nFull membership costs 1,200 rupees a month. Students and people over 65 pay 600 rupees a month. The fee includes basic materials such as sandpaper, glue and screws, but not wood, filament or acrylic sheets.\n\nFees are paid in advance on the first day of each month. A member who has not paid by the tenth loses access to the machines until the fee is paid."
+        },
+        {
+          "ordinal": 1,
+          "headingPath": "Member Handbook",
+          "pageStart": 2,
+          "pageEnd": 2,
+          "content": "2 Opening hours\n\nThe workshop is open from 9:00 to 21:00 on weekdays and from 10:00 to 18:00 on Saturdays. It is closed on Sundays and on public holidays.\n\n3 Safety\n\n3.1 General rules\n\n- Never work alone with the lathe or the table saw.\n\n- Wear safety glasses in the wood shop at all times.\n\n- Tie back long hair and remove rings before using rotating tools.\n\n3.2 Laser cutter\n\nOnly members who have completed the 90-minute laser induction may use the laser cutter. Never cut PVC or vinyl: they release chlorine gas, which damages the machine and harms your lungs. Stay with the cutter for the whole job."
+        },
+        {
+          "ordinal": 2,
+          "headingPath": "Member Handbook",
+          "pageStart": 3,
+          "pageEnd": 3,
+          "content": "4 Booking equipment\n\nMembers book the laser cutter, the 3D printers and the CNC router through the members' portal. Each member may book a machine for at most 3 hours a day.\n\nA booking that is not started within 15 minutes of its start time is released, so that someone else can use the machine.\n\n5 Contact\n\nQuestions about membership go to the front desk, which is staffed from 17:00 to 20:00 on weekdays. In an emergency, call the duty steward on the number posted by the main door."
+        }
+      ]
+    },
+    {
+      "id": "meeting-notes",
+      "title": "meeting-notes.txt",
+      "mimeType": "text/plain",
+      "language": "en",
+      "passages": [
+        {
+          "ordinal": 0,
+          "headingPath": null,
+          "pageStart": null,
+          "pageEnd": null,
+          "content": "COMMITTEE MEETING NOTES\n\nDate: 14 November 2026 Present: Asha Menon (chair), Ravi Kulkarni, Leela Thomas, Daniel Price\n\n1. NEW 3D PRINTER\n\nThe committee agreed to buy a second 3D printer. The budget is 85,000 rupees. Ravi will compare three models and report at the next meeting.\n\n2. LASER CUTTER REPAIRS\n\nThe laser tube was replaced on 2 November at a cost of 42,000 rupees. The cutter is working again. Members are reminded never to cut PVC."
+        },
+        {
+          "ordinal": 1,
+          "headingPath": null,
+          "pageStart": null,
+          "pageEnd": null,
+          "content": "3. OPENING HOURS\n\nSaturday hours stay at 10:00 to 18:00. A trial of Sunday opening was rejected because there are not enough volunteers.\n\nACTIONS\n\n- Ravi: compare 3D printer models by 30 November.\n\n- Leela: update the safety posters in the wood shop.\n\n- Daniel: send the annual fee reminder in December."
+        }
+      ]
+    },
+    {
+      "id": "notice-zh",
+      "title": "notice-zh.pdf",
+      "mimeType": "application/pdf",
+      "language": null,
+      "passages": [
+        {
+          "ordinal": 0,
+          "headingPath": "奎尔穆尔创客空间",
+          "pageStart": 1,
+          "pageEnd": 1,
+          "content": "奎尔穆尔创客空间\n\n开放时间\n\n创客空间周一至周五九点至二十一点开放，周六十点至十八点开放。周日和公共假日休息。\n\n激光切割机\n\n只有完成九十分钟激光培训的会员才能使用激光切割机。严禁切割聚氯乙烯，因为它会释放氯气。"
+        }
+      ]
+    },
+    {
+      "id": "printer-guide",
+      "title": "printer-guide.md",
+      "mimeType": "text/markdown",
+      "language": "en",
+      "passages": [
+        {
+          "ordinal": 0,
+          "headingPath": "3D Printer Guide",
+          "pageStart": null,
+          "pageEnd": null,
+          "content": "3D Printer Guide\n\nThe makerspace has two 3D printers, named **Ada** and **Grace**. Both print PLA, PETG and TPU filament up to 25 cm tall.\n\nBefore you print\n\n1. Check that the build plate is clean. Wipe it with isopropyl alcohol.\n\n2. Load the filament and heat the nozzle.\n\n3. Slice your model with the shared slicer profile."
+        },
+        {
+          "ordinal": 1,
+          "headingPath": "3D Printer Guide",
+          "pageStart": null,
+          "pageEnd": null,
+          "content": "Filament settings\n\n| Filament | Nozzle (°C) | Bed (°C) |\n| --- | --- | --- |\n| PLA | 210 | 60 |\n| PETG | 240 | 80 |\n| TPU | 225 | 50 |\n\nTroubleshooting\n\nIf the first layer does not stick, level the bed again and lower the nozzle by 0.05 mm. Prints longer than 6 hours must be booked in the evening slot, so that a steward is present.\n\nStart code\n\nG28 ; home all axes\nG29 ; probe the bed"
+        }
+      ]
+    },
+    {
+      "id": "tool-loans",
+      "title": "tool-loans.csv",
+      "mimeType": "text/csv",
+      "language": null,
+      "passages": [
+        {
+          "ordinal": 0,
+          "headingPath": "Columns",
+          "pageStart": null,
+          "pageEnd": null,
+          "content": "Columns\n\n40 rows and 7 columns.\n\n| Column | Type | Filled | Distinct | Values |\n| --- | --- | --- | --- | --- |\n| loan_id | text | 40 | 40 | e.g. L-001, L-002, L-003 |\n| member | text | 40 | 8 | Arjun Rao (5), Asha Menon (5), Daniel Price (5), Fatima Khan (5), Leela Thomas (5) |\n| tool | text | 40 | 10 | Clamps, set of 4 (4), Cordless drill (4), Digital caliper (4), Heat gun (4), Hot glue gun (4) |\n| borrowed | date | 40 | 40 | 2026-10-02 to 2026-11-10 |\n| returned | date | 36 | 36 | 2026-10-04 to 2026-11-14 |\n| deposit | integer | 40 | 4 | 200 to 1000, mean 480 |\n| damaged | boolean | 40 | 2 | no (37), yes (3) |"
+        },
+        {
+          "ordinal": 1,
+          "headingPath": "Rows",
+          "pageStart": null,
+          "pageEnd": null,
+          "content": "Rows\n\n| loan_id | member | tool | borrowed | returned | deposit | damaged |\n| --- | --- | --- | --- | --- | --- | --- |\n| L-001 | Daniel Price | Heat gun | 2026-10-02 | 2026-10-04 | 300 | no |\n| L-002 | Fatima Khan | Multimeter | 2026-10-03 | 2026-10-06 | 300 | no |\n| L-003 | Ravi Kulkarni | Orbital sander | 2026-10-04 | 2026-10-08 | 500 | no |\n| L-004 | Meera Iyer | Clamps, set of 4 | 2026-10-05 | 2026-10-10 | 200 | no |\n| L-005 | Arjun Rao | Hot glue gun | 2026-10-06 | 2026-10-07 | 200 | no |\n| L-006 | Leela Thomas | Jigsaw | 2026-10-07 | 2026-10-09 | 500 | no |\n| L-007 | Tom Walsh | Digital caliper | 2026-10-08 | 2026-10-11 | 500 | no |\n| L-008 | Asha Menon | Router | 2026-10-09 | 2026-10-13 | 1000 | no |\n| L-009 | Daniel Price | Soldering iron | 2026-10-10 |  | 300 | no |\n| L-010 | Fatima Khan | Cordless drill | 2026-10-11 | 2026-10-12 | 1000 | no |\n| L-011 | Ravi Kulkarni | Heat gun | 2026-10-12 | 2026-10-14 | 300 | no |\n| L-012 | Meera Iyer | Multimeter | 2026-10-13 | 2026-10-16 | 300 | no |\n| L-013 | Arjun Rao | Orbital sander | 2026-10-14 | 2026-10-18 | 500 | yes |\n| L-014 | Leela Thomas | Clamps, set of 4 | 2026-10-15 | 2026-10-20 | 200 | no |"
+        },
+        {
+          "ordinal": 2,
+          "headingPath": "Rows",
+          "pageStart": null,
+          "pageEnd": null,
+          "content": "| loan_id | member | tool | borrowed | returned | deposit | damaged |\n| --- | --- | --- | --- | --- | --- | --- |\n| L-015 | Tom Walsh | Hot glue gun | 2026-10-16 | 2026-10-17 | 200 | no |\n| L-016 | Asha Menon | Jigsaw | 2026-10-17 | 2026-10-19 | 500 | no |\n| L-017 | Daniel Price | Digital caliper | 2026-10-18 | 2026-10-21 | 500 | no |\n| L-018 | Fatima Khan | Router | 2026-10-19 |  | 1000 | no |\n| L-019 | Ravi Kulkarni | Soldering iron | 2026-10-20 | 2026-10-25 | 300 | no |\n| L-020 | Meera Iyer | Cordless drill | 2026-10-21 | 2026-10-22 | 1000 | no |\n| L-021 | Arjun Rao | Heat gun | 2026-10-22 | 2026-10-24 | 300 | no |\n| L-022 | Leela Thomas | Multimeter | 2026-10-23 | 2026-10-26 | 300 | no |\n| L-023 | Tom Walsh | Orbital sander | 2026-10-24 | 2026-10-28 | 500 | no |\n| L-024 | Asha Menon | Clamps, set of 4 | 2026-10-25 | 2026-10-30 | 200 | no |\n| L-025 | Daniel Price | Hot glue gun | 2026-10-26 | 2026-10-27 | 200 | no |\n| L-026 | Fatima Khan | Jigsaw | 2026-10-27 | 2026-10-29 | 500 | yes |\n| L-027 | Ravi Kulkarni | Digital caliper | 2026-10-28 |  | 500 | no |\n| L-028 | Meera Iyer | Router | 2026-10-29 | 2026-11-02 | 1000 | no |\n| L-029 | Arjun Rao | Soldering iron | 2026-10-30 | 2026-11-04 | 300 | no |"
+        },
+        {
+          "ordinal": 3,
+          "headingPath": "Rows",
+          "pageStart": null,
+          "pageEnd": null,
+          "content": "| loan_id | member | tool | borrowed | returned | deposit | damaged |\n| --- | --- | --- | --- | --- | --- | --- |\n| L-030 | Leela Thomas | Cordless drill | 2026-10-31 | 2026-11-01 | 1000 | no |\n| L-031 | Tom Walsh | Heat gun | 2026-11-01 | 2026-11-03 | 300 | no |\n| L-032 | Asha Menon | Multimeter | 2026-11-02 | 2026-11-05 | 300 | no |\n| L-033 | Daniel Price | Orbital sander | 2026-11-03 | 2026-11-07 | 500 | no |\n| L-034 | Fatima Khan | Clamps, set of 4 | 2026-11-04 | 2026-11-09 | 200 | no |\n| L-035 | Ravi Kulkarni | Hot glue gun | 2026-11-05 | 2026-11-06 | 200 | no |\n| L-036 | Meera Iyer | Jigsaw | 2026-11-06 |  | 500 | no |\n| L-037 | Arjun Rao | Digital caliper | 2026-11-07 | 2026-11-10 | 500 | no |\n| L-038 | Leela Thomas | Router | 2026-11-08 | 2026-11-12 | 1000 | no |\n| L-039 | Tom Walsh | Soldering iron | 2026-11-09 | 2026-11-14 | 300 | yes |\n| L-040 | Asha Menon | Cordless drill | 2026-11-10 | 2026-11-11 | 1000 | no |"
+        }
+      ]
+    },
+    {
+      "id": "volunteering",
+      "title": "volunteering.docx",
+      "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "language": "en",
+      "passages": [
+        {
+          "ordinal": 0,
+          "headingPath": "Volunteer Programme",
+          "pageStart": null,
+          "pageEnd": null,
+          "content": "Volunteer Programme\n\nVolunteers keep the makerspace running. In return they get free membership for every month in which they work at least eight hours.\n\nRoles\n\n- Shop steward: opens and closes the workshop and checks that every machine is switched off.\n\n- Trainer: runs the inductions for the laser cutter and the wood shop.\n\n- Tool librarian: lends tools to members and records their return."
+        },
+        {
+          "ordinal": 1,
+          "headingPath": "Volunteer Programme",
+          "pageStart": null,
+          "pageEnd": null,
+          "content": "Shifts\n\n| Day | Morning | Evening |\n| --- | --- | --- |\n| Monday | 9:00 to 13:00 | 17:00 to 21:00 |\n| Wednesday | None | 17:00 to 21:00 |\n| Saturday | 10:00 to 14:00 | 14:00 to 18:00 |\n\nHow to sign up\n\n- Complete the general induction.\n\n- Shadow an experienced volunteer for two shifts.\n\n- Ask the volunteer coordinator, Asha Menon, to add you to the rota."
+        }
+      ]
+    }
+  ]
+}

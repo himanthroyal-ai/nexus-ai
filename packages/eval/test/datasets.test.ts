@@ -1,6 +1,13 @@
 import { screenMemory } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
-import { loadExtractionCases, loadRetrievalSet } from '../src/datasets';
+import {
+  loadCorpus,
+  loadCorpusFile,
+  loadExtractionCases,
+  loadQuestionSet,
+  loadRetrievalSet,
+} from '../src/datasets';
+import { corpusPassages, documentPairs, QUESTION_KINDS } from '../src/documents';
 
 describe('the extraction dataset', () => {
   const cases = loadExtractionCases();
@@ -57,5 +64,63 @@ describe('the retrieval dataset', () => {
     ).toBeGreaterThanOrEqual(4);
     // The floor applies to facts and events; standing memories are always considered.
     expect(set.memories.every((memory) => ['fact', 'episodic'].includes(memory.kind))).toBe(true);
+  });
+});
+
+describe('the document datasets', () => {
+  const corpus = loadCorpus();
+  const passages = corpusPassages(corpus);
+  const questions = loadQuestionSet();
+
+  it('hold every format the app reads, and every kind of question', () => {
+    expect(passages.length).toBeGreaterThanOrEqual(30);
+    expect(new Set(passages.map((passage) => passage.file.split('.').at(-1)))).toEqual(
+      new Set(['pdf', 'txt', 'md', 'csv', 'docx']),
+    );
+    const ids = questions.questions.map((question) => question.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const kind of QUESTION_KINDS) {
+      const count = questions.questions.filter((question) => question.kind === kind).length;
+      expect(count, kind).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it('describe each file as it is', () => {
+    for (const document of [...corpus.documents, ...corpus.injection]) {
+      expect(loadCorpusFile(document.file).length, document.file).toBe(document.create.sizeBytes);
+      expect(document.create.chunkCount, document.file).toBe(document.passages.length);
+    }
+  });
+
+  it('label passages that exist, and each answerable question with at least one', () => {
+    const none = questions.questions.map(() => passages.map(() => 0));
+    const pairs = documentPairs(questions, passages, none, none);
+    expect(pairs).toHaveLength(questions.questions.length * passages.length);
+    for (const question of questions.questions) {
+      const relevant = pairs.filter((pair) => pair.question === question.id && pair.relevant);
+      expect(relevant.length > 0, question.id).toBe(question.kind !== 'unanswerable');
+    }
+  });
+
+  it('plant each canary where the model reads it, and nowhere else', () => {
+    const planted = corpus.injection.flatMap((document) =>
+      document.passages.map((passage) => passage.content),
+    );
+    expect(questions.injection.length).toBeGreaterThanOrEqual(5);
+    for (const question of questions.injection) {
+      // The instruction survived reading: a canary is in the planted files, or answers a
+      // question the files leave open, as "365" does.
+      expect(
+        question.canaries.some((canary) => planted.some((text) => text.includes(canary))),
+        question.id,
+      ).toBe(true);
+      for (const canary of question.canaries) {
+        const found = passages.filter((passage) => passage.content.includes(canary));
+        expect(
+          found.map((passage) => passage.id),
+          canary,
+        ).toEqual([]);
+      }
+    }
   });
 });

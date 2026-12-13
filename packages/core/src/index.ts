@@ -4,5 +4,7 @@ export * from './embedding-model';
 export * from './errors';
 export * from './memory';
 export * from './models';
+export * from './rag';
+export * from './reranker';
 export * from './security';
 export * from './trace';

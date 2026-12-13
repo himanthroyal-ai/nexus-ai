@@ -1,21 +1,25 @@
 import { createRoute, type OpenAPIHono } from '@hono/zod-openapi';
 import { AppError } from '@nexus/core';
 import {
+  CheckSchema,
   FeedbackRequestSchema,
   FeedbackSchema,
   MessageListSchema,
   MessageSchema,
+  RegenerateSchema,
   SendMessageSchema,
   StopResponseSchema,
   StreamEventSchema,
   type Feedback,
+  type Check,
+  type Citation,
   type FeedbackRequest,
   type Message,
 } from '@nexus/shared';
 import { z } from 'zod';
 import type { AuthUser } from '../auth/jwt';
 import type { Db } from '../db/client';
-import type { Tables } from '../db/database.types';
+import type { Json, Tables } from '../db/database.types';
 import { dbFailure } from '../db/errors';
 import { userDb } from '../db/user-db';
 import { log, serializeError } from '../log';
@@ -27,7 +31,7 @@ import { BEARER, NOT_FOUND, SIGNED_IN_ERRORS, TURN_REFUSALS } from './responses'
 // One literal string, so postgrest-js can infer the row type from it. The rating is the
 // caller's own: Row Level Security shows nobody else's.
 const MESSAGE_COLUMNS =
-  'id, parent_id, role, content, status, error_code, model, provider, input_tokens, output_tokens, latency_ms, created_at, fallback_from, fallback_reason, message_feedback(rating, reason), message_citations(ordinal, source_type, memory_items(id, kind, content))';
+  'id, parent_id, role, content, status, error_code, model, provider, input_tokens, output_tokens, latency_ms, created_at, fallback_from, fallback_reason, checks, message_feedback(rating, reason), message_citations(ordinal, source_type, title, quote, verified, document_chunks(document_id, page_start, ordinal), memory_items(id, kind, content))';
 /** The newest messages a conversation shows. Older ones stay saved. */
 const MAX_MESSAGES = 500;
 
@@ -47,13 +51,51 @@ type MessageRow = Pick<
   | 'created_at'
   | 'fallback_from'
   | 'fallback_reason'
+  | 'checks'
 > & {
   message_feedback: Pick<Tables<'message_feedback'>, 'rating' | 'reason'> | null;
-  /** Its sources; a memory's is null once the memory is forgotten. */
-  message_citations: (Pick<Tables<'message_citations'>, 'ordinal' | 'source_type'> & {
+  /**
+   * Its sources. A memory's is null once the memory is forgotten; a passage's, with its title
+   * and quote, once its document is deleted.
+   */
+  message_citations: (Pick<
+    Tables<'message_citations'>,
+    'ordinal' | 'source_type' | 'title' | 'quote' | 'verified'
+  > & {
+    document_chunks: Pick<
+      Tables<'document_chunks'>,
+      'document_id' | 'page_start' | 'ordinal'
+    > | null;
     memory_items: Pick<Tables<'memory_items'>, 'id' | 'kind' | 'content'> | null;
   })[];
 };
+
+/** The passages an answer cites, by their [n] (ARCHITECTURE §9). */
+function citationsOf(row: MessageRow): Citation[] {
+  return row.message_citations
+    .filter((citation) => citation.source_type === 'chunk')
+    .sort((a, b) => a.ordinal - b.ordinal)
+    .map(({ ordinal, title, quote, verified, document_chunks: passage }) => ({
+      n: ordinal,
+      sourceType: 'chunk',
+      title: title ?? '',
+      ...(passage && {
+        documentId: passage.document_id,
+        ...(passage.page_start !== null && { page: passage.page_start }),
+        passage: passage.ordinal,
+      }),
+      snippet: quote ?? '',
+      verified,
+    }));
+}
+
+const SavedChecksSchema = z.object({ items: z.array(CheckSchema) });
+
+/** What was checked in the answer, as saved with it; none for answers saved before. */
+function checksOf(saved: Json | null): Check[] {
+  const parsed = SavedChecksSchema.safeParse(saved);
+  return parsed.success ? parsed.data.items : [];
+}
 
 // The database checks role and status; parsing also narrows them to the contract's types.
 function toMessage(row: MessageRow): Message {
@@ -84,6 +126,8 @@ function toMessage(row: MessageRow): Message {
       memory ? [{ id: memory.id, kind: memory.kind, content: memory.content }] : [],
     ),
     forgottenMemories: used.filter((citation) => citation.memory_items === null).length,
+    citations: citationsOf(row),
+    checks: checksOf(row.checks),
   });
 }
 
@@ -181,9 +225,12 @@ const MessageParams = z.object({ id: z.uuid(), messageId: z.uuid() });
 
 const answerStream = {
   description:
-    'The answer, as server-sent events (ARCHITECTURE §6): `meta`, then `delta`s, then ' +
-    '`title` (first answers), `usage`, `error` (when the answer failed) and `done`. Each ' +
-    'event’s data is one of these objects. A stream that ends without `done` was cut off.',
+    'The answer, as server-sent events (ARCHITECTURE §6): `meta`, then `delta`s (and ' +
+    '`fallback` when another model takes over), then `revised` (the saved text, when ' +
+    'citations that matched no passage were removed), `citations` and `checks` (answers ' +
+    'from documents), `title` (first answers), `memories`, `usage`, `error` (when the ' +
+    'answer failed) and `done`. Each event’s data is one of these objects. A stream that ' +
+    'ends without `done` was cut off.',
   content: { 'text/event-stream': { schema: StreamEventSchema } },
 };
 
@@ -214,7 +261,8 @@ export const sendMessageRoute = createRoute({
   summary: 'Send a message and stream the answer',
   description:
     'Saves the message and streams the answer. To edit a message, send the new text with the ' +
-    'edited message’s parent: it becomes a new branch beside the old one.',
+    'edited message’s parent: it becomes a new branch beside the old one. With `documents`, ' +
+    'the answer comes from the chosen documents (Docs in the message box), with citations.',
   security: BEARER,
   request: {
     params: IdParams,
@@ -228,9 +276,14 @@ export const regenerateRoute = createRoute({
   path: '/{id}/messages/{messageId}/regenerate',
   tags: ['Messages'],
   summary: 'Write a new answer to the same question',
-  description: 'Streams a new answer beside the given one, which stays in its branch.',
+  description:
+    'Streams a new answer beside the given one, which stays in its branch. The body is ' +
+    'optional: with `documents`, the new answer comes from the chosen documents.',
   security: BEARER,
-  request: { params: MessageParams },
+  request: {
+    params: MessageParams,
+    body: { content: { 'application/json': { schema: RegenerateSchema } }, required: false },
+  },
   responses: { 200: answerStream, ...SIGNED_IN_ERRORS, ...NOT_FOUND, ...TURN_REFUSALS },
 });
 
@@ -319,19 +372,23 @@ export function registerMessageRoutes(app: OpenAPIHono<AuthedEnv>): void {
 
   app.openapi(sendMessageRoute, (c) => {
     const { id } = c.req.valid('param');
-    const { content, parentId } = c.req.valid('json');
+    const { content, parentId, documents } = c.req.valid('json');
     return startTurn(c.env, c.var.user, c.var.traceId, c.req.raw, id, {
       kind: 'send',
       content,
       parentId,
+      documents,
     });
   });
 
   app.openapi(regenerateRoute, (c) => {
     const { id, messageId } = c.req.valid('param');
+    // Without a body: an empty object, not checked against the schema.
+    const { documents } = RegenerateSchema.parse(c.req.valid('json'));
     return startTurn(c.env, c.var.user, c.var.traceId, c.req.raw, id, {
       kind: 'regenerate',
       assistantId: messageId,
+      documents,
     });
   });
 

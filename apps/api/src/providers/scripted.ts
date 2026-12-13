@@ -21,6 +21,10 @@ import {
  * - `[[markdown]]` writes headings, a list, a table and code.
  * - `[[remember]]` makes the memory extraction propose the message as a memory, and
  *   `[[update]]` as a replacement for the first memory it was shown.
+ *
+ * With passages from documents in its prompt, the answer is the first passage's first sentence,
+ * citing it as [1]; `[[passages]]` instead repeats every passage's text as the prompt holds it,
+ * so a test can see what reached the model.
  */
 export interface ScriptedModelOptions {
   /** `side` answers with the first words of the last message, as a title or summary. */
@@ -72,9 +76,11 @@ export const SCRIPTED_MODELS: readonly ModelInfo[] = [
 const SLOW_DELAY_MS = 400;
 /** Up to three words with the whitespace after them: pieces that join back into the answer. */
 const PIECE = /(?:\S+\s*){1,3}/g;
-const MARKER = /\[\[(slow|fail|fallback|cut|busy|long|markdown|remember|update)\]\]/g;
+const MARKER = /\[\[(slow|fail|fallback|cut|busy|long|markdown|remember|update|passages)\]\]/g;
 /** How the memory extraction prompt starts (packages/core/src/memory/extraction.ts). */
 const EXTRACTION_PROMPT = "You keep a user's long-term memory";
+/** The fenced passages in an answer's prompt (packages/core/src/rag/retrieval.ts). */
+const DOCUMENTS = /<<documents:[A-Za-z0-9]+>>\n([\s\S]*?)\n<<\/documents:[A-Za-z0-9]+>>/;
 
 const MARKDOWN_ANSWER = [
   '## A scripted answer',
@@ -126,6 +132,7 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
       }
 
       const system = request.messages.find((m) => m.role === 'system')?.content ?? '';
+      const passages = promptPassages(system);
       const answer =
         role === 'side' && system.startsWith(EXTRACTION_PROMPT)
           ? scriptedMemories(last)
@@ -135,8 +142,13 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
               ? MARKDOWN_ANSWER
               : markers.has('long')
                 ? longAnswer()
-                : `You said: “${text.slice(0, 120)}”. This is the offline test model, so no AI ` +
-                  `provider was called. It received ${String(request.messages.length)} messages.`;
+                : markers.has('passages')
+                  ? passages.join('\n\n') || 'No passages were in the prompt.'
+                  : passages[0] !== undefined
+                    ? fromDocuments(passages[0])
+                    : `You said: “${text.slice(0, 120)}”. This is the offline test model, so no ` +
+                      `AI provider was called. It received ${String(request.messages.length)} ` +
+                      'messages.';
 
       const cutAfter = markers.has('cut') ? 2 : Infinity;
       for (const [index, piece] of (answer.match(PIECE) ?? []).entries()) {
@@ -169,6 +181,25 @@ function scriptedMemories(prompt: string): string {
     return JSON.stringify({ memories: [{ action: 'add', ...memory }] });
   }
   return '{"memories":[]}';
+}
+
+/** Each passage in the prompt: its text as the prompt holds it, without its numbered header. */
+function promptPassages(system: string): string[] {
+  const block = DOCUMENTS.exec(system)?.[1];
+  if (block === undefined) return [];
+  return block
+    .split(/\n\n(?=\[\d+\] )/)
+    .map((passage) => passage.slice(passage.indexOf('\n') + 1).trim());
+}
+
+/** An answer from a passage: its first sentence of a few words, citing it as [1]. */
+function fromDocuments(passage: string): string {
+  const sentences = passage
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence !== '');
+  const sentence = sentences.find((one) => one.split(/\s+/).length >= 4) ?? sentences[0] ?? '';
+  return `From your documents: ${sentence.replace(/[.!?]+$/, '')} [1].`;
 }
 
 function firstWords(text: string, count: number): string {

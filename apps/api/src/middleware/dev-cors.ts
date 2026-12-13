@@ -16,7 +16,7 @@ export function devCors(): MiddlewareHandler<AppEnv> {
     }
     return cors({
       origin,
-      allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowHeaders: ['authorization', 'content-type', 'traceparent'],
       exposeHeaders: ['x-trace-id'],
       maxAge: 600,

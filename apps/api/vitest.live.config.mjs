@@ -1,9 +1,11 @@
 // Live checks of the model providers (`pnpm test:live`): real calls, by hand only, never in CI.
 // Each provider runs when it is set up here: Groq and Gemini by their keys and Ollama by its
 // address, all in .dev.vars (`pnpm dev:env`), and Workers AI by a Cloudflare API token
-// (scripts/cloudflare-token.mjs). The values are read here and never printed.
+// (scripts/cloudflare-token.mjs). The document retrieval check also needs the local Supabase
+// stack (`pnpm db:start`), whose address and keys are in .dev.vars too. The values are read here
+// and never printed.
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
 import { cloudflareToken } from './scripts/cloudflare-token.mjs';
 
@@ -18,6 +20,23 @@ function devVars() {
       .filter((match) => match !== null)
       .map((match) => [match[1], match[2]]),
   );
+}
+
+/**
+ * The fixture corpus's files (packages/eval/datasets/documents and its injection/ folder), in
+ * base64 by path: the retrieval check sends them to Storage as the browser would.
+ */
+function corpusFiles() {
+  const root = new URL('../../packages/eval/datasets/documents/', import.meta.url);
+  /** @type {Record<string, string>} */
+  const files = {};
+  for (const folder of ['', 'injection/']) {
+    for (const name of readdirSync(new URL(folder, root))) {
+      const url = new URL(folder + name, root);
+      if (statSync(url).isFile()) files[folder + name] = readFileSync(url).toString('base64');
+    }
+  }
+  return JSON.stringify(files);
 }
 
 const vars = devVars();
@@ -38,6 +57,10 @@ export default defineConfig({
           GEMINI_API_KEY: vars.GEMINI_API_KEY ?? '',
           OLLAMA_BASE_URL: vars.OLLAMA_BASE_URL ?? '',
           CHAT_MODEL: '',
+          SUPABASE_URL: vars.SUPABASE_URL ?? '',
+          SUPABASE_PUBLISHABLE_KEY: vars.SUPABASE_PUBLISHABLE_KEY ?? '',
+          SUPABASE_SECRET_KEY: vars.SUPABASE_SECRET_KEY ?? '',
+          EVAL_DOCUMENT_FILES: corpusFiles(),
         },
       },
     }),
@@ -50,5 +73,7 @@ export default defineConfig({
     // One provider call at a time, gently.
     fileParallelism: false,
     testTimeout: 120_000,
+    // Indexing the corpus and searching it question by question takes a few minutes.
+    hookTimeout: 300_000,
   },
 });

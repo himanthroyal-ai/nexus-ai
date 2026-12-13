@@ -6,18 +6,6 @@ begin;
 
 select plan(36);
 
--- A unit vector along `a`, leaning `w` towards `b`: unit(1) and unit(1, 3, 0.1) are 0.995 alike,
--- unit(2) and unit(2, 7, 0.3) 0.958.
-create function tests.unit(a integer, b integer default null, w real default 0)
-returns extensions.halfvec(512)
-language sql immutable as $$
-  select ('[' || string_agg(
-            case when i = a then (1 / sqrt(1 + w * w))::text
-                 when i = b then (w / sqrt(1 + w * w))::text
-                 else '0' end, ',' order by i) || ']')::extensions.halfvec(512)
-  from generate_series(1, 512) as i;
-$$;
-
 -- One item for save_memories.
 create function tests.memory(
   p_action text, p_kind text, p_content text, p_vector extensions.halfvec,
@@ -43,7 +31,7 @@ language sql stable as $$
   select id from public.memory_items where content = p_content;
 $$;
 
-grant execute on function tests.unit(integer, integer, real), tests.memory_id(text),
+grant execute on function tests.memory_id(text),
   tests.memory(text, text, text, extensions.halfvec, real, uuid), tests.save_for_m(jsonb)
   to authenticated, service_role;
 

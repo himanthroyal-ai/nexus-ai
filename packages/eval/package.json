@@ -6,15 +6,20 @@
   "description": "Evaluation datasets, runners and reports (ARCHITECTURE \u00a710). The runs call real models: by hand only, never in CI.",
   "sideEffects": false,
   "exports": {
+    "./answers": "./src/answers.ts",
+    "./documents": "./src/documents.ts",
+    "./indexing": "./src/indexing.ts",
     "./retrieval": "./src/retrieval.ts",
     "./report": "./src/report.ts",
+    "./users": "./src/users.ts",
     "./datasets/*": "./datasets/*"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "eval:memory": "vitest run -c vitest.eval.config.ts"
+    "eval:memory": "vitest run -c vitest.eval.config.ts eval/memory.eval.ts",
+    "eval:documents": "vitest run -c vitest.eval.config.ts eval/documents.eval.ts"
   },
   "dependencies": {
     "@nexus/core": "workspace:*",

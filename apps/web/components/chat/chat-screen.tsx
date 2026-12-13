@@ -1,7 +1,7 @@
 'use client';
 
 import { messageTree } from '@nexus/core';
-import { AUTO_MODEL, type FeedbackRequest, type StreamEvent } from '@nexus/shared';
+import { AUTO_MODEL, type Citation, type FeedbackRequest, type StreamEvent } from '@nexus/shared';
 import { MessageSquareOffIcon, XIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -17,6 +17,11 @@ import {
 } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
 import { useConversations } from '@/components/conversations/conversations-provider';
+import {
+  citationTarget,
+  DocumentViewer,
+  type ViewerTarget,
+} from '@/components/documents/document-viewer';
 import { BrandMark } from '@/components/shell/brand';
 import { Button } from '@/components/ui/button';
 import { useUsage } from '@/components/usage/usage-context';
@@ -34,6 +39,7 @@ import {
   updateConversation,
 } from '@/lib/chat/api';
 import { readTurnEvents } from '@/lib/chat/events';
+import { requestScope, type DocsChoice } from '@/lib/documents/scope';
 import {
   chatReducer,
   EMPTY_CHAT,
@@ -43,6 +49,7 @@ import {
 } from '@/lib/chat/state';
 import { AssistantMessage } from './assistant-message';
 import { Composer } from './composer';
+import { DocsChips, DocsControls, useDocsChoice } from './docs-controls';
 import { ModelPicker } from './model-picker';
 import { UserMessage } from './user-message';
 import { Welcome } from './welcome';
@@ -52,6 +59,8 @@ interface FirstMessage {
   readonly content: string;
   /** The model chosen for it (null: the user's default). */
   readonly model: string | null;
+  /** What Docs answers it from; null: Docs off. */
+  readonly documents: DocsChoice | null;
 }
 
 /** New conversations, handed from the new-chat screen to the conversation's own screen. */
@@ -121,6 +130,13 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
   const [announcement, setAnnouncement] = useState('');
   // The conversation's model (null: the user's default), shown at once when changed.
   const [model, setModel] = useState<string | null>(first?.model ?? null);
+  // Docs stays as chosen for the next messages, and on to the conversation a new chat creates.
+  const docs = useDocsChoice(first?.documents ?? null);
+  // The cited document being looked at.
+  const [viewing, setViewing] = useState<ViewerTarget | null>(null);
+  const openSource = useCallback((citation: Citation) => {
+    setViewing(citationTarget(citation));
+  }, []);
 
   const turnAbort = useRef<AbortController | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -236,12 +252,12 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     firstMessages.delete(conversationId);
     const id = conversationId;
     const { content } = first;
-    void runTurn(id, (signal) => sendMessage(id, { content, parentId: null }, signal)).then(
-      (sent) => {
-        // A refused first message goes back into the composer, to try again.
-        if (!sent && mounted.current) setDraft((current) => (current === '' ? content : current));
-      },
-    );
+    const documents = requestScope(first.documents);
+    const message = { content, parentId: null, ...(documents ? { documents } : {}) };
+    void runTurn(id, (signal) => sendMessage(id, message, signal)).then((sent) => {
+      // A refused first message goes back into the composer, to try again.
+      if (!sent && mounted.current) setDraft((current) => (current === '' ? content : current));
+    });
   }, [conversationId, first, runTurn]);
 
   // Leaving the screen stops the answer being written (and the server saves it as stopped).
@@ -275,7 +291,11 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
         model === null ? {} : { modelPreference: model },
       );
       upsert(conversation);
-      firstMessages.set(conversation.id, { content, model: conversation.modelPreference });
+      firstMessages.set(conversation.id, {
+        content,
+        model: conversation.modelPreference,
+        documents: docs.choice,
+      });
       router.replace(`/chat?id=${conversation.id}`);
     } catch (error) {
       setCreating(false);
@@ -294,10 +314,11 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     }
     const id = conversationId;
     if (fromComposer) setDraft('');
+    const documents = requestScope(docs.choice);
     dispatch({ type: 'turn_requested', question: { content, parentId }, afterId: parentId });
     void runTurn(id, async (signal) => {
       await modelSaves.current.queue;
-      return sendMessage(id, { content, parentId }, signal);
+      return sendMessage(id, { content, parentId, ...(documents ? { documents } : {}) }, signal);
     }).then((sent) => {
       // A refused message goes back into the composer, unless something new was typed.
       if (!sent && fromComposer) setDraft((current) => (current === '' ? content : current));
@@ -307,12 +328,13 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
   const regenerate = (answer: ChatMessage) => {
     if (busy || conversationId === null || answer.parentId === null) return;
     const id = conversationId;
+    const documents = requestScope(docs.choice);
     setNotice(null);
     followAnswer.current = true;
     dispatch({ type: 'turn_requested', question: null, afterId: answer.parentId });
     void runTurn(id, async (signal) => {
       await modelSaves.current.queue;
-      return regenerateAnswer(id, answer.id, signal);
+      return regenerateAnswer(id, answer.id, signal, documents ? { documents } : {});
     });
   };
 
@@ -460,6 +482,7 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
                 onRate={(request) => {
                   rate(message, request);
                 }}
+                onOpenSource={openSource}
               />
             )}
           </li>
@@ -521,7 +544,7 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
             onStop={stop}
             busy={busy}
             stopping={state.turn?.stopping ?? false}
-            waiting={creating || load.status !== 'ready'}
+            waiting={creating || load.status !== 'ready' || docs.adding}
             onEditLast={
               lastQuestion
                 ? () => {
@@ -530,12 +553,16 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
                 : undefined
             }
             textareaRef={composerRef}
+            above={<DocsChips docs={docs} />}
             controls={
-              <ModelPicker
-                value={modelChoice}
-                onChange={chooseModel}
-                disabled={creating || load.status !== 'ready'}
-              />
+              <>
+                <DocsControls docs={docs} disabled={creating || load.status !== 'ready'} />
+                <ModelPicker
+                  value={modelChoice}
+                  onChange={chooseModel}
+                  disabled={creating || load.status !== 'ready'}
+                />
+              </>
             }
           />
         </div>
@@ -543,6 +570,12 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
+      <DocumentViewer
+        target={viewing}
+        onClose={() => {
+          setViewing(null);
+        }}
+      />
     </div>
   );
 }

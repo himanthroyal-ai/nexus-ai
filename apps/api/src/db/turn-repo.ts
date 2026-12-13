@@ -1,5 +1,5 @@
-import { AppError, type RecalledMemory } from '@nexus/core';
-import { MemoryKindSchema } from '@nexus/shared';
+import { AppError, type FoundPassage, type RecalledMemory } from '@nexus/core';
+import { MemoryKindSchema, type DocumentScope } from '@nexus/shared';
 import type { PostgrestError } from '@supabase/postgrest-js';
 import { z } from 'zod';
 import type { Db } from './client';
@@ -51,6 +51,11 @@ const TurnContextSchema = z.object({
   summary_through_id: z.string().nullable(),
   /** The model the user chose for this conversation: a registry id, `auto`, or null. */
   model_preference: z.string().nullish(),
+  /**
+   * An answer in the conversation used the user's memories or documents, so its history is
+   * private context (ADR-016).
+   */
+  private_context: z.boolean().default(false),
   timezone: z.string().nullish(),
   /** The latest messages of the thread, oldest first, ending with the question to answer. */
   thread: z.array(ThreadMessageSchema),
@@ -93,6 +98,51 @@ export interface QueryVector {
   readonly model: string;
 }
 
+/** A passage hybrid_search_chunks returned (DATABASE_DESIGN §5). */
+const FoundPassageSchema = z
+  .object({
+    chunk_id: z.string(),
+    document_id: z.string(),
+    document_title: z.string(),
+    mime_type: z.string(),
+    language: z.string().nullable(),
+    ordinal: z.number().int(),
+    content: z.string(),
+    heading_path: z.string().nullable(),
+    page_start: z.number().int().nullable(),
+    page_end: z.number().int().nullable(),
+    flagged: z.boolean(),
+    similarity: z.number().nullable(),
+  })
+  .transform((row): FoundPassage => ({
+    chunkId: row.chunk_id,
+    documentId: row.document_id,
+    documentTitle: row.document_title,
+    mimeType: row.mime_type,
+    language: row.language,
+    ordinal: row.ordinal,
+    content: row.content,
+    headingPath: row.heading_path,
+    pageStart: row.page_start,
+    pageEnd: row.page_end,
+    flagged: row.flagged,
+    similarity: row.similarity,
+  }));
+
+/** A search of the user's documents for a message. */
+export interface DocumentSearch {
+  /** The message: its words are searched for. Only the first 4,000 characters are used. */
+  readonly text: string;
+  /** Its embedding, to search by meaning too. */
+  readonly query?: QueryVector | undefined;
+  readonly scope: DocumentScope;
+  /** Passages to return, at most. */
+  readonly count: number;
+}
+
+/** The most of a message hybrid_search_chunks takes. */
+export const SEARCH_TEXT_MAX_CHARS = 4_000;
+
 /** Turn steps that run as the user, with their own token, so Row Level Security applies. */
 export interface TurnRepo {
   /** Saves the user's message and an empty answer to fill. */
@@ -114,6 +164,11 @@ export interface TurnRepo {
   dailyUsage(options?: BeginOptions): Promise<DailyCount>;
   /** The user's memories to consider for a query: for a regenerated answer. */
   matchMemories(query: QueryVector, count?: number): Promise<RecalledMemory[]>;
+  /**
+   * Passages for a message from the user's ready documents, best first (hybrid_search_chunks):
+   * by words and, with an embedding, by meaning.
+   */
+  searchDocuments(search: DocumentSearch, signal?: AbortSignal): Promise<FoundPassage[]>;
 }
 
 /** What daily_usage returns: today's answers, the cap that applies now and the full cap. */
@@ -179,6 +234,25 @@ export function turnRepo(db: Db): TurnRepo {
       if (error) throw dbFailure(error, status);
       return z.array(RecalledMemorySchema).parse(data);
     },
+
+    async searchDocuments(search, signal) {
+      const { scope } = search;
+      const request = db.rpc('hybrid_search_chunks', {
+        p_query_text: searchText(search.text),
+        p_match_count: search.count,
+        ...(search.query && {
+          p_query_embedding: vectorLiteral(search.query.vector),
+          p_embedding_model: search.query.model,
+        }),
+        ...(scope.scope === 'chosen' && {
+          p_document_ids: scope.documentIds,
+          p_kb_ids: scope.knowledgeBaseIds,
+        }),
+      });
+      const { data, error, status } = await (signal ? request.abortSignal(signal) : request);
+      if (error) throw dbFailure(error, status);
+      return z.array(FoundPassageSchema).parse(data);
+    },
   };
 }
 
@@ -188,6 +262,13 @@ export function turnRepo(db: Db): TurnRepo {
  */
 export function vectorLiteral(vector: readonly number[]): string {
   return `[${vector.map((value) => String(Math.round(value * 100_000) / 100_000)).join(',')}]`;
+}
+
+/** The start of a message, as much as the search takes, never splitting a character. */
+function searchText(text: string): string {
+  return text.length <= SEARCH_TEXT_MAX_CHARS
+    ? text
+    : Array.from(text).slice(0, SEARCH_TEXT_MAX_CHARS).join('');
 }
 
 /** The share of the allowance left, to three places; undefined (left out) when unknown. */

@@ -58,14 +58,14 @@ export function workersAiEmbedder(
     id: EMBEDDING_STANDARD.id,
     provider: 'workers-ai',
     dimensions: EMBEDDING_STANDARD.dimensions,
-    async embed(texts, purpose, signal) {
+    async embed(texts, purpose, signal, titles) {
       const vectors: (readonly number[])[] = [];
       let tokens = 0;
       let neurons = 0;
       for (let start = 0; start < texts.length; start += BATCH_SIZE) {
         const inputs = texts
           .slice(start, start + BATCH_SIZE)
-          .map((text) => embeddingInput(text, purpose));
+          .map((text, index) => embeddingInput(text, purpose, titles?.[start + index]));
         const batch = await runBatch(ai, inputs, { signal, timeoutMs, now });
         vectors.push(...batch.vectors);
         tokens += batch.tokens;
@@ -142,14 +142,17 @@ export function offlineEmbedder(): EmbeddingModel {
 /**
  * The embedder this Worker uses: the offline stand-in alongside the offline chat models
  * (development and tests only), Workers AI when its binding is on, otherwise none, and memory
- * then waits (ARCHITECTURE §12).
+ * then waits (ARCHITECTURE §12). `options` apply to Workers AI.
  */
-export function embedderFor(env: Cloudflare.Env): EmbeddingModel | undefined {
+export function embedderFor(
+  env: Cloudflare.Env,
+  options: EmbedderOptions = {},
+): EmbeddingModel | undefined {
   if (env.CHAT_MODEL === 'scripted') {
     if (env.ENVIRONMENT !== 'development' && env.ENVIRONMENT !== 'test') {
       throw new Error('The offline embedder is refused outside development and tests');
     }
     return offlineEmbedder();
   }
-  return env.WORKERS_AI === 'off' ? undefined : workersAiEmbedder(env.AI);
+  return env.WORKERS_AI === 'off' ? undefined : workersAiEmbedder(env.AI, options);
 }

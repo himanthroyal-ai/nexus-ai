@@ -30,6 +30,23 @@ export function groqKey(): string | undefined {
   return /^GROQ_API_KEY=(\S+)$/m.exec(readFileSync(devVars, 'utf8'))?.[1];
 }
 
+/**
+ * The local Supabase stack's address and keys, from apps/api/.dev.vars (`pnpm dev:env`), for
+ * the evaluations that run against the app. Never printed.
+ */
+export function localSupabase():
+  | { readonly url: string; readonly publishableKey: string; readonly secretKey: string }
+  | undefined {
+  const devVars = new URL('../../../apps/api/.dev.vars', import.meta.url);
+  if (!existsSync(devVars)) return undefined;
+  const text = readFileSync(devVars, 'utf8');
+  const value = (name: string) => new RegExp(`^${name}=(\\S+)$`, 'm').exec(text)?.[1];
+  const url = value('SUPABASE_URL');
+  const publishableKey = value('SUPABASE_PUBLISHABLE_KEY');
+  const secretKey = value('SUPABASE_SECRET_KEY');
+  return url && publishableKey && secretKey ? { url, publishableKey, secretKey } : undefined;
+}
+
 /** A provider asked us to wait (HTTP 429). */
 export class RateLimited extends Error {
   override readonly name = 'RateLimited';

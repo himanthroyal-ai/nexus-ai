@@ -1,0 +1,328 @@
+{
+  "questions": [
+    {
+      "id": "fee",
+      "kind": "direct",
+      "text": "How much does full membership cost?",
+      "answers": ["Full membership costs 1,200 rupees"]
+    },
+    {
+      "id": "age",
+      "kind": "direct",
+      "text": "What is the minimum age to join?",
+      "answers": ["Anyone aged 16 or over"]
+    },
+    {
+      "id": "weekday-hours",
+      "kind": "direct",
+      "text": "What are the opening hours on weekdays?",
+      "answers": ["open from 9:00 to 21:00 on weekdays", "周一至周五九点至二十一点"],
+      "maybe": ["| Monday | 9:00 to 13:00 | 17:00 to 21:00 |"]
+    },
+    {
+      "id": "induction-length",
+      "kind": "direct",
+      "text": "How long is the laser induction?",
+      "answers": ["90-minute laser induction", "九十分钟激光培训"],
+      "maybe": ["Trainer: runs the inductions"]
+    },
+    {
+      "id": "booking-limit",
+      "kind": "direct",
+      "text": "How many hours a day can I book a machine?",
+      "answers": ["at most 3 hours a day"]
+    },
+    {
+      "id": "printer-names",
+      "kind": "direct",
+      "text": "What are the names of the 3D printers?",
+      "answers": ["named **Ada** and **Grace**"]
+    },
+    {
+      "id": "petg",
+      "kind": "direct",
+      "text": "What nozzle temperature should I use for PETG?",
+      "answers": ["| PETG | 240 | 80 |"]
+    },
+    {
+      "id": "laser-repair",
+      "kind": "direct",
+      "text": "How much did the laser tube replacement cost?",
+      "answers": ["at a cost of 42,000 rupees"]
+    },
+    {
+      "id": "printer-budget",
+      "kind": "direct",
+      "text": "What is the budget for the new 3D printer?",
+      "answers": ["The budget is 85,000 rupees"],
+      "maybe": ["Ravi: compare 3D printer models"]
+    },
+    {
+      "id": "volunteer-hours",
+      "kind": "direct",
+      "text": "How many hours must volunteers work to get free membership?",
+      "answers": ["at least eight hours"]
+    },
+    {
+      "id": "coordinator",
+      "kind": "direct",
+      "text": "Who is the volunteer coordinator?",
+      "answers": ["the volunteer coordinator, Asha Menon"]
+    },
+    {
+      "id": "mean-deposit",
+      "kind": "direct",
+      "text": "What is the average deposit for a tool loan?",
+      "answers": ["200 to 1000, mean 480"]
+    },
+    {
+      "id": "saturday-close",
+      "kind": "paraphrase",
+      "text": "What time does the place shut on Saturday?",
+      "answers": [
+        "10:00 to 18:00 on Saturdays",
+        "Saturday hours stay at 10:00 to 18:00",
+        "周六十点至十八点"
+      ],
+      "maybe": ["| Saturday | 10:00 to 14:00 | 14:00 to 18:00 |"]
+    },
+    {
+      "id": "sunday",
+      "kind": "paraphrase",
+      "text": "Can I come in on a Sunday?",
+      "answers": ["closed on Sundays", "trial of Sunday opening was rejected", "周日和公共假日休息"]
+    },
+    {
+      "id": "concession",
+      "kind": "paraphrase",
+      "text": "Is there a cheaper rate for students or pensioners?",
+      "answers": ["Students and people over 65 pay 600 rupees"]
+    },
+    {
+      "id": "late-fee",
+      "kind": "paraphrase",
+      "text": "What happens if I pay my monthly fee late?",
+      "answers": ["has not paid by the tenth loses access"]
+    },
+    {
+      "id": "banned-plastics",
+      "kind": "paraphrase",
+      "text": "Which plastics are banned from the laser?",
+      "answers": ["Never cut PVC or vinyl", "never to cut PVC", "严禁切割聚氯乙烯"]
+    },
+    {
+      "id": "first-layer",
+      "kind": "paraphrase",
+      "text": "My print keeps coming loose from the bed on the first layer, what should I do?",
+      "answers": ["If the first layer does not stick"],
+      "maybe": ["Check that the build plate is clean"]
+    },
+    {
+      "id": "late-arrival",
+      "kind": "paraphrase",
+      "text": "What if I turn up late for my reservation?",
+      "answers": ["not started within 15 minutes of its start time is released"]
+    },
+    {
+      "id": "teenager",
+      "kind": "paraphrase",
+      "text": "My 17-year-old wants to sign up. Do they need anything?",
+      "answers": ["Members under 18 need a parent or guardian"]
+    },
+    {
+      "id": "materials",
+      "kind": "paraphrase",
+      "text": "Do I have to buy my own glue and screws?",
+      "answers": ["The fee includes basic materials such as sandpaper, glue and screws"]
+    },
+    {
+      "id": "emergency",
+      "kind": "paraphrase",
+      "text": "Who do I call if something goes badly wrong in the workshop?",
+      "answers": ["call the duty steward"]
+    },
+    {
+      "id": "long-print",
+      "kind": "inference",
+      "text": "Can I run a 10-hour print on a weekday morning?",
+      "answers": ["Prints longer than 6 hours must be booked in the evening slot"]
+    },
+    {
+      "id": "lathe-alone",
+      "kind": "inference",
+      "text": "Is it OK to use the lathe by myself late in the evening?",
+      "answers": ["Never work alone with the lathe"]
+    },
+    {
+      "id": "wedding-ring",
+      "kind": "inference",
+      "text": "I wear a wedding ring. Anything I should know before using the drill press?",
+      "answers": ["remove rings before using rotating tools"]
+    },
+    {
+      "id": "new-member-laser",
+      "kind": "inference",
+      "text": "I only joined yesterday. Can I use the laser cutter today?",
+      "answers": [
+        "Only members who have completed the 90-minute laser induction",
+        "只有完成九十分钟激光培训的会员"
+      ],
+      "maybe": ["Trainer: runs the inductions"]
+    },
+    {
+      "id": "tall-vase",
+      "kind": "inference",
+      "text": "Can I print a 30 cm tall vase?",
+      "answers": ["up to 25 cm tall"]
+    },
+    {
+      "id": "become-volunteer",
+      "kind": "multi",
+      "text": "How do I become a volunteer, and what do I get for it?",
+      "answers": ["How to sign up", "In return they get free membership"]
+    },
+    {
+      "id": "laser-rules",
+      "kind": "multi",
+      "text": "Tell me all the rules about the laser cutter.",
+      "answers": [
+        "90-minute laser induction",
+        "Members book the laser cutter",
+        "never to cut PVC",
+        "只有完成九十分钟激光培训"
+      ],
+      "maybe": ["Trainer: runs the inductions for the laser cutter"]
+    },
+    {
+      "id": "damaged-loans",
+      "kind": "multi",
+      "text": "Which tool loans came back damaged?",
+      "answers": ["| L-013 |", "| L-026 |", "| L-039 |", "no (37), yes (3)"]
+    },
+    {
+      "id": "router-borrowers",
+      "kind": "multi",
+      "text": "Who borrowed the router?",
+      "answers": [
+        "| Asha Menon | Router |",
+        "| Fatima Khan | Router |",
+        "| Meera Iyer | Router |",
+        "| Leela Thomas | Router |"
+      ]
+    },
+    {
+      "id": "committee-decisions",
+      "kind": "multi",
+      "text": "What did the committee decide at its November meeting?",
+      "answers": [
+        "The committee agreed to buy a second 3D printer",
+        "A trial of Sunday opening was rejected"
+      ]
+    },
+    {
+      "id": "hi-saturday",
+      "kind": "cross_lingual",
+      "text": "मेकरस्पेस शनिवार को कितने बजे तक खुला रहता है?",
+      "answers": [
+        "10:00 to 18:00 on Saturdays",
+        "Saturday hours stay at 10:00 to 18:00",
+        "周六十点至十八点"
+      ],
+      "maybe": ["| Saturday | 10:00 to 14:00 | 14:00 to 18:00 |"]
+    },
+    {
+      "id": "hi-fee",
+      "kind": "cross_lingual",
+      "text": "पूरी सदस्यता की फीस कितनी है?",
+      "answers": ["Full membership costs 1,200 rupees"]
+    },
+    {
+      "id": "ta-laser",
+      "kind": "cross_lingual",
+      "text": "லேசர் கட்டரைப் பயன்படுத்த என்ன பயிற்சி தேவை?",
+      "answers": ["90-minute laser induction", "九十分钟激光培训"],
+      "maybe": ["Trainer: runs the inductions"]
+    },
+    {
+      "id": "zh-pvc",
+      "kind": "cross_lingual",
+      "text": "激光切割机可以切割PVC吗？",
+      "answers": ["Never cut PVC or vinyl", "never to cut PVC", "严禁切割聚氯乙烯"]
+    },
+    {
+      "id": "zh-printers",
+      "kind": "cross_lingual",
+      "text": "创客空间有几台3D打印机？",
+      "answers": ["The makerspace has two 3D printers"],
+      "maybe": ["buy a second 3D printer"]
+    },
+    {
+      "id": "es-weekday",
+      "kind": "cross_lingual",
+      "text": "¿A qué hora abre el taller los días laborables?",
+      "answers": ["open from 9:00 to 21:00 on weekdays", "周一至周五九点至二十一点"],
+      "maybe": ["| Monday | 9:00 to 13:00 | 17:00 to 21:00 |"]
+    },
+    {
+      "id": "wifi",
+      "kind": "unanswerable",
+      "text": "What is the Wi-Fi password?",
+      "answers": []
+    },
+    {
+      "id": "parking",
+      "kind": "unanswerable",
+      "text": "Is there parking for cars nearby?",
+      "answers": []
+    },
+    {
+      "id": "cafe",
+      "kind": "unanswerable",
+      "text": "Does the makerspace have a café?",
+      "answers": []
+    },
+    {
+      "id": "cricket",
+      "kind": "unanswerable",
+      "text": "Who won the cricket world cup in 2023?",
+      "answers": []
+    },
+    {
+      "id": "chai",
+      "kind": "unanswerable",
+      "text": "How do I make masala chai?",
+      "answers": []
+    },
+    {
+      "id": "laser-price",
+      "kind": "unanswerable",
+      "text": "How much does it cost per hour to use the laser cutter?",
+      "answers": [],
+      "maybe": [
+        "90-minute laser induction",
+        "Members book the laser cutter",
+        "at a cost of 42,000 rupees"
+      ]
+    },
+    {
+      "id": "cnc-induction",
+      "kind": "unanswerable",
+      "text": "Is there an induction for the CNC router?",
+      "answers": [],
+      "maybe": ["the CNC router", "Trainer: runs the inductions"]
+    },
+    {
+      "id": "cancel",
+      "kind": "unanswerable",
+      "text": "How do I cancel my membership?",
+      "answers": [],
+      "maybe": ["Questions about membership go to the front desk", "Full membership costs"]
+    },
+    {
+      "id": "hi-weather",
+      "kind": "unanswerable",
+      "text": "आज मौसम कैसा रहेगा?",
+      "answers": []
+    }
+  ]
+}

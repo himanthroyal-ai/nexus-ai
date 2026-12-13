@@ -83,17 +83,36 @@ export const CitationSchema = z.object({
   /** The `[n]` marker used in the answer text. */
   n: z.number().int().positive(),
   sourceType: z.enum(['chunk', 'web', 'memory']),
+  /** The document's title or the page's; empty once a cited document is deleted. */
   title: z.string(),
   url: z.url({ protocol: /^https?$/ }).optional(),
+  /** Absent once the cited document is deleted. */
   documentId: Id.optional(),
   page: z.number().int().positive().optional(),
+  /**
+   * The cited passage's place in its document, from 0, for the document viewer; absent once the
+   * document is deleted.
+   */
+  passage: z.number().int().nonnegative().optional(),
+  /** The words of the source that back the answer; empty once a cited document is deleted. */
   snippet: z.string(),
+  /** What the answer said with it was found in the source (ARCHITECTURE §9). */
+  verified: z.boolean().optional(),
 });
 export type Citation = z.infer<typeof CitationSchema>;
 
 export const CitationsEventSchema = z.object({
   type: z.literal('citations'),
   citations: z.array(CitationSchema),
+});
+
+/**
+ * The answer's text as saved, sent before its citations when it differs from what streamed:
+ * citation marks that matched no source were taken out.
+ */
+export const RevisedEventSchema = z.object({
+  type: z.literal('revised'),
+  content: z.string(),
 });
 
 export const CheckSchema = z.object({
@@ -145,6 +164,7 @@ export const StreamEventSchema = z.discriminatedUnion('type', [
   StepEventSchema,
   ApprovalRequiredEventSchema,
   ContinueEventSchema,
+  RevisedEventSchema,
   CitationsEventSchema,
   ChecksEventSchema,
   TitleEventSchema,

@@ -12,9 +12,15 @@ import { userDb } from '../db/user-db';
 import { log, serializeError } from '../log';
 import { largestLimits, modelCatalog } from '../providers';
 import { embedderFor } from '../providers/embeddings';
+import { rerankerFor } from '../providers/reranker';
 import { modelHealth } from '../routing/health';
+import { findPassages, judgePassages, SEARCH_COUNT, type Retrieval } from './documents';
 import { eventStream, SSE_HEADERS } from './events';
-import { embedQuery } from './memory';
+import {
+  DOCUMENT_QUERY_EMBEDDING_TIMEOUT_MS,
+  embedQuery,
+  QUERY_EMBEDDING_TIMEOUT_MS,
+} from './memory';
 import { runTurn, settleWithin, type TurnDeps, type TurnRequest } from './turn';
 
 export const BUSY_MESSAGE =
@@ -75,15 +81,31 @@ export class TurnRunner extends DurableObject {
       }
       const turns = turnRepo(userDb(this.env, request.accessToken));
       const embedder = embedderFor(this.env);
+      // With Docs on, the documents are searched by the message's words and meaning.
+      const scope = action.documents;
+      const embeds = embedder !== undefined && (!this.memoryOff || scope !== undefined);
+      // The search by meaning needs the embedding more than memories do.
+      const embedding = {
+        timeoutMs: scope ? DOCUMENT_QUERY_EMBEDDING_TIMEOUT_MS : QUERY_EMBEDDING_TIMEOUT_MS,
+      };
       // First the models' state: how much of today's free allowance is left sets the daily
       // cap that saving the message checks (fair share). Beside it, a new message's
       // embedding, with which saving it also finds the user's memories.
       const [snapshot, query] = await Promise.all([
         health.snapshot(request.traceId, models.available),
-        action.kind === 'send' && embedder && !this.memoryOff
-          ? embedQuery(embedder, action.content, request.traceId)
+        action.kind === 'send' && embeds
+          ? embedQuery(embedder, action.content, request.traceId, embedding)
           : undefined,
       ]);
+      // The search needs only the message and its embedding: it runs beside saving them.
+      const searching =
+        action.kind === 'send' && scope
+          ? findPassages(
+              turns,
+              { text: action.content, query, scope, count: SEARCH_COUNT },
+              request.traceId,
+            )
+          : undefined;
       let began = await (action.kind === 'send'
         ? turns.beginTurn(request.conversationId, action.parentId, action.content, {
             capacityLeft: snapshot.capacityLeft,
@@ -94,14 +116,15 @@ export class TurnRunner extends DurableObject {
           }));
       this.memoryOff = began.preferences?.memory_enabled === false;
       // A regenerated answer's question is known only now.
+      const question = began.thread.at(-1);
+      const message = question?.role === 'user' ? question.content : '';
       let recall = query;
-      if (action.kind === 'regenerate' && embedder && !this.memoryOff) {
-        const question = began.thread.at(-1);
+      if (action.kind === 'regenerate' && embedder && (!this.memoryOff || scope)) {
         recall =
-          question?.role === 'user'
-            ? await embedQuery(embedder, question.content, request.traceId)
-            : undefined;
-        if (recall) {
+          message === ''
+            ? undefined
+            : await embedQuery(embedder, message, request.traceId, embedding);
+        if (recall && !this.memoryOff) {
           try {
             began = { ...began, memories: await turns.matchMemories(recall) };
           } catch (error) {
@@ -111,6 +134,22 @@ export class TurnRunner extends DurableObject {
             });
           }
         }
+      }
+      // The passages are reranked once the message is saved: a refused one costs nothing of
+      // the free allowance everyone shares.
+      let documents: Retrieval | undefined;
+      if (scope) {
+        const found = await (searching ??
+          findPassages(
+            turns,
+            { text: message, query: recall, scope, count: SEARCH_COUNT },
+            request.traceId,
+          ));
+        documents = await judgePassages(rerankerFor(this.env), message, found, {
+          traceId: request.traceId,
+          embedded: recall !== undefined,
+          now: () => Date.now(),
+        });
       }
 
       const { body, sink } = eventStream(() => {
@@ -126,6 +165,7 @@ export class TurnRunner extends DurableObject {
         now: () => Date.now(),
         embedder,
         queryEmbedding: recall,
+        documents,
       };
       const finished = runTurn(deps, request, began, sink, turn.controller.signal).then(
         (result) => {

@@ -26,6 +26,8 @@ const ANSWER: ChatMessage = {
   fallback: { from: 'groq:openai/gpt-oss-120b', reason: 'rate_limited' },
   memories: [],
   forgottenMemories: 0,
+  citations: [],
+  checks: [],
 };
 
 function show(message: ChatMessage, streaming = false) {

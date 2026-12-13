@@ -46,8 +46,11 @@
   --surface-2: #f1f1ef;
   --surface-3: #e8e8e5;
   --subtle-foreground: #6b6b73;
-  /* Yellow text fails contrast on light backgrounds, so accent-coloured text uses amber. */
-  --accent-text: #a16207;
+  /*
+   * Yellow text fails contrast on light backgrounds, so accent-coloured text uses amber, dark
+   * enough for 4.5:1 on every light surface and on the yellow tints behind chips and toggles.
+   */
+  --accent-text: #935a06;
   --success: #15803d;
   --warning: #c2410c;
   --info: #1d4ed8;

@@ -12,6 +12,7 @@ import { CopyButton } from './copy-button';
 import { FeedbackButtons } from './feedback-buttons';
 import { Markdown } from './markdown';
 import { MemoryChip } from './memory-chip';
+import { SourceList, type OpenSource } from './sources';
 
 interface AssistantMessageProps {
   readonly message: ChatMessage;
@@ -24,6 +25,8 @@ interface AssistantMessageProps {
   readonly onRegenerate: () => void;
   readonly onSelectVersion: (version: ChatMessage) => void;
   readonly onRate: (request: FeedbackRequest | null) => void;
+  /** Opens a cited document at its passage; the same function between renders. */
+  readonly onOpenSource?: OpenSource | undefined;
 }
 
 /** An answer: unboxed Markdown, what became of it, and its trust strip. */
@@ -35,6 +38,7 @@ export function AssistantMessage({
   onRegenerate,
   onSelectVersion,
   onRate,
+  onOpenSource,
 }: AssistantMessageProps) {
   const empty = message.content === '';
   const failed = message.status === 'error';
@@ -52,10 +56,22 @@ export function AssistantMessage({
           </p>
         ) : null}
         {streaming && empty ? <Thinking /> : null}
-        {empty ? null : <Markdown text={message.content} streaming={streaming} />}
+        {empty ? null : (
+          <Markdown
+            text={message.content}
+            streaming={streaming}
+            citations={message.citations}
+            onOpenSource={onOpenSource}
+          />
+        )}
 
         {streaming ? null : (
           <>
+            <SourceList
+              citations={message.citations}
+              checks={message.checks}
+              onOpen={onOpenSource}
+            />
             <Outcome message={message} busy={busy} onRetry={onRegenerate} />
             <div className="mt-1.5 flex flex-wrap items-center gap-0.5 text-xs text-subtle-foreground">
               {empty ? null : <CopyButton text={message.content} label="Copy answer" />}

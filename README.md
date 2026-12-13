@@ -5,7 +5,7 @@ built to run entirely on free tiers. The UI is a static Next.js export served by
 Cloudflare Worker, which also serves the API under `/api/*`. Accounts, sign-in and data live
 in Supabase (Postgres with Row Level Security).
 
-**Status:** Phase 5 (memory) is complete; Phase 6 (documents) is next. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)
+**Status:** Phase 5 (memory) is complete; Phase 6 (documents) is in progress. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)
 for progress and [docs/](docs/) for the architecture, stack, free-tier limits, database
 design, security model, UI design and roadmap.
 
@@ -70,6 +70,9 @@ model, `[[slow]]`, `[[fail]]`, `[[fallback]]`, `[[cut]]`, `[[busy]]`, `[[long]]`
 offline models, so `[[fallback]]`, which fails only the first, shows another model taking over.
 For memory, `[[remember]]` makes the message a memory, and `[[update]]` replaces the first one
 the model was shown; an offline embedder finds memories that share words with a question.
+With Docs on, the offline embedder and reranker find the passages that share words with the
+question, and the model answers with the first passage's opening sentence, citing it as [1];
+`[[passages]]` makes it repeat the passages as its prompt held them, to show what reached it.
 
 ### Real answers locally (Groq)
 
@@ -111,7 +114,8 @@ payment method:
   run `pnpm dev:env`. A deployed Worker refuses it.
 
 `pnpm --filter @nexus/api test:live` checks each provider that is set up against the real
-service, and skips the rest.
+service, and skips the rest. Its checks of answers from documents also need the local stack
+(`pnpm db:start`): they index the fixture corpus as a test user, then delete it.
 
 ### Signing in locally
 
@@ -138,16 +142,17 @@ always passes and says it is for testing only.
 | `pnpm check` | Type-check, lint, formatting check and unit tests |
 | `pnpm test:coverage` | Unit tests with coverage (API tests run inside workerd) |
 | `pnpm build` | Static export (with per-page CSP) + Worker dry-run bundle |
-| `pnpm e2e` | Playwright against the production build on desktop and mobile, with axe accessibility checks (needs the local stack) |
+| `pnpm e2e` | Playwright against the production build on desktop and mobile, with axe accessibility checks (needs the local stack). Documents are added from the evaluation's fixture files, through the Knowledge page |
 | `pnpm e2e:live` | The live check against the real providers: Groq, and the model picker with the models set up here (needs your `GROQ_API_KEY`; by hand only, about five free requests a run) |
-| `pnpm --filter @nexus/api test:live` | Each provider that is set up, against the real service, and the memory relevance floor with the app's own embedder (by hand only). The floor's report is printed, for `packages/eval/reports` |
+| `pnpm --filter @nexus/api test:live` | Each provider that is set up, against the real service; the memory and document relevance floors with the app's own embedder and reranker; and retrieval from documents over the indexed fixture corpus (by hand only; about 1,000 free Workers AI neurons). The reports are printed, for `packages/eval/reports` |
 | `pnpm --filter @nexus/eval eval:memory` | The memory extraction evaluation: precision and recall with the app's prompt, parser and memory policy. By hand only: about 40 free Groq requests. The report lands in `packages/eval/reports` |
+| `pnpm --filter @nexus/eval eval:documents` | Real answers from documents, from the running app (`pnpm dev`): the facts found, the citations, questions the documents can't answer, and instructions planted in documents. By hand only: about 40 free Groq answers, paced over half an hour. The report lands in `packages/eval/reports`. `EVAL_ONLY=injection` asks only about the planted files (7 answers, a few minutes); `EVAL_RESCORE=reports/<name>.json` scores a saved run again after the labels change, asking nothing |
 | `pnpm db:test` | pgTAP tests of the schema, Row Level Security and database functions |
 | `pnpm db:lint` | Schema lint plus Supabase's security and performance advisors; fails on any warning |
 | `pnpm db:types` | Regenerates `apps/api/src/db/database.types.ts` from the local database |
 | `pnpm format` | Apply Prettier |
 
-CI (`.github/workflows/ci.yml`) runs all of the above except the two live checks and the memory evaluation on Linux, plus a gitleaks secret scan,
+CI (`.github/workflows/ci.yml`) runs all of the above except the two live checks and the two evaluations on Linux, plus a gitleaks secret scan,
 and fails if the generated database types differ from the committed ones.
 
 ## Repository layout

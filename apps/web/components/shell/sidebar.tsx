@@ -1,6 +1,12 @@
 'use client';
 
-import { BrainIcon, LayoutDashboardIcon, PanelLeftCloseIcon, SquarePenIcon } from 'lucide-react';
+import {
+  BrainIcon,
+  LayoutDashboardIcon,
+  LibraryBigIcon,
+  PanelLeftCloseIcon,
+  SquarePenIcon,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Suspense, type Ref } from 'react';
@@ -17,6 +23,7 @@ import { SIDEBAR_ID } from './constants';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Overview', icon: LayoutDashboardIcon },
+  { href: '/knowledge', label: 'Knowledge', icon: LibraryBigIcon },
   { href: '/memory', label: 'Memory', icon: BrainIcon },
 ] as const;
 

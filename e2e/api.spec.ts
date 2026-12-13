@@ -38,9 +38,14 @@ test.describe('API through the Worker', () => {
     expect(html).toMatch(/<meta http-equiv="Content-Security-Policy" content="[^"]*'sha256-/);
     expect(html).not.toContain('unsafe-eval');
 
-    // The build read the same Supabase settings as the pages: only its Auth API is reachable.
+    // The build read the same Supabase settings as the pages: only its Auth API, and Storage
+    // through the two kinds of link our API signs for one file (sending it, reading it back).
     const policy = /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(html)?.[1] ?? '';
     const connect = policy.split('; ').find((directive) => directive.startsWith('connect-src'));
-    expect(connect).toBe(`connect-src 'self' ${localSupabase().url}/auth/v1/`);
+    const { url } = localSupabase();
+    expect(connect).toBe(
+      `connect-src 'self' ${url}/auth/v1/ ${url}/storage/v1/object/upload/sign/ ` +
+        `${url}/storage/v1/object/sign/`,
+    );
   });
 });

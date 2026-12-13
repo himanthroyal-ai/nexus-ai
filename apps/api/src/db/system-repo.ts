@@ -1,8 +1,10 @@
-import type { FallbackNotice, MemoryKind } from '@nexus/shared';
+import { AppError } from '@nexus/core';
+import { DOCUMENT_LIMITS, type Check, type FallbackNotice, type MemoryKind } from '@nexus/shared';
+import type { PostgrestError } from '@supabase/postgrest-js';
 import { z } from 'zod';
-import type { Tables } from './database.types';
+import type { Database, Tables } from './database.types';
 import { dbFailure } from './errors';
-import { systemDb } from './system-db';
+import { systemDb, systemStorage } from './system-db';
 import { vectorLiteral } from './turn-repo';
 
 export type ProfileRow = Tables<'profiles'>;
@@ -46,6 +48,27 @@ export interface TurnRecord {
   readonly errorCode?: string | undefined;
   /** The memories the answer used, best first. */
   readonly memoryIds?: readonly string[] | undefined;
+  /** The passages the answer cites, by their [n]: checked by the server. */
+  readonly citations?: readonly CitationToSave[] | undefined;
+  /** What the server checked about the answer, for the trust strip. */
+  readonly checks?: readonly Check[] | undefined;
+  /**
+   * The prompt that wrote the answer held the user's memories or document passages: the
+   * conversation is private context from now on (ADR-016).
+   */
+  readonly privateContext?: boolean | undefined;
+}
+
+/** A passage an answer cites (message_citations). */
+export interface CitationToSave {
+  /** Its [n] in the answer. */
+  readonly n: number;
+  readonly chunkId: string;
+  /** Its document's title. */
+  readonly title: string;
+  /** The words of the passage that back the answer. */
+  readonly quote: string;
+  readonly verified: boolean;
 }
 
 /** Memory citations are numbered from here, after any [n] source marks (DATABASE_DESIGN §3.2). */
@@ -74,7 +97,7 @@ export type SavedMemories = z.infer<typeof SavedMemoriesSchema>;
 
 /** A model call made around an answer, for a title or a summary (record_usage). */
 export interface SideCall {
-  readonly purpose: 'title' | 'summary' | 'memory_extract' | 'embed';
+  readonly purpose: 'title' | 'summary' | 'memory_extract' | 'embed' | 'rerank';
   readonly provider: string;
   /** `provider:model`. */
   readonly model: string;
@@ -93,6 +116,142 @@ export interface SummaryRecord {
   /** The last message the summary covers. */
   readonly throughId: string;
   readonly tokens: number;
+}
+
+/** A document as the document functions return it (`to_jsonb` of its row). */
+const DocumentRecordSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  filename: z.string(),
+  mime_type: z.string(),
+  size_bytes: z.number(),
+  storage_path: z.string().nullable(),
+  status: z.string(),
+  error: z.string().nullable(),
+  page_count: z.number().nullable(),
+  chunk_count: z.number(),
+  token_count: z.number(),
+  language: z.string().nullable(),
+  flagged_chunks: z.number(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type DocumentRecord = z.infer<typeof DocumentRecordSchema>;
+
+/**
+ * create_document's arguments. The generated types make every argument of a function required
+ * and not null; the page count and the language may be null.
+ */
+type CreateDocumentArgs = Database['public']['Functions']['create_document']['Args'];
+type CreateDocumentCall = Omit<CreateDocumentArgs, 'p_page_count' | 'p_language'> & {
+  p_page_count: number | null;
+  p_language: string | null;
+};
+
+/** A file the browser read (create_document). */
+export interface DocumentToStart {
+  readonly title: string;
+  readonly filename: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly sha256: string;
+  readonly parser: string;
+  readonly pageCount: number | null;
+  readonly language: string | null;
+  readonly ftsConfig: string;
+  readonly chunkCount: number;
+  readonly tokenCount: number;
+}
+
+const DocumentStartedSchema = z.object({
+  document: DocumentRecordSchema,
+  outcome: z.enum(['created', 'resumed', 'exists']),
+  stored: z.array(z.number().int().nonnegative()),
+});
+export type DocumentStarted = z.infer<typeof DocumentStartedSchema>;
+
+/** A batch the server may embed: the passages its document still lacks (claim_document_chunks). */
+const ClaimSchema = z.object({
+  title: z.string(),
+  stored: z.number().int().nonnegative(),
+  missing: z.array(z.number().int().nonnegative()),
+});
+export type DocumentClaim = z.infer<typeof ClaimSchema>;
+
+/** A passage to save: cleaned and checked by the server, with its embedding. */
+export interface ChunkToSave {
+  readonly ordinal: number;
+  readonly content: string;
+  readonly tokenCount: number;
+  readonly pageStart: number | null;
+  readonly pageEnd: number | null;
+  readonly headingPath: string | null;
+  readonly charStart: number;
+  readonly charEnd: number;
+  /** It reads like instructions to a model (SECURITY §6.4). */
+  readonly flagged: boolean;
+  readonly vector: readonly number[];
+}
+
+/** What the hourly cleanup did: documents deleted, and the files to delete from Storage. */
+const CleanupSchema = z.object({
+  abandoned: z.number().int().nonnegative(),
+  paths: z.array(z.string()),
+});
+export type DocumentCleanup = z.infer<typeof CleanupSchema>;
+
+export const DOCUMENT_NOT_FOUND = 'That document isn’t here. It may have been deleted.';
+export const DOCUMENT_NOT_OPEN = 'This document isn’t being added any more. Add the file again.';
+
+const count = (value: number) => value.toLocaleString('en-US');
+
+/** The document functions raise named exceptions; each becomes a message the user can act on. */
+const DOCUMENT_ERRORS: Readonly<Record<string, () => AppError>> = {
+  onboarding_required: () =>
+    new AppError('forbidden', 'Finish setting up your account before you add documents.'),
+  document_limit_reached: () =>
+    new AppError(
+      'conflict',
+      `You can keep up to ${count(DOCUMENT_LIMITS.maxDocuments)} documents. Delete one to add ` +
+        'another.',
+    ),
+  chunk_limit_reached: () =>
+    new AppError(
+      'conflict',
+      `Your documents can hold up to ${count(DOCUMENT_LIMITS.maxChunks)} passages, and this ` +
+        'one would go past that. Delete a document to make room.',
+    ),
+  storage_limit_reached: () =>
+    new AppError(
+      'conflict',
+      `Your files can take up to ${count(DOCUMENT_LIMITS.maxStorageBytes / 1024 / 1024)} MB, ` +
+        'and this one would go past that. Delete a document to make room.',
+    ),
+  daily_chunk_limit_reached: () =>
+    new AppError(
+      'quota_exhausted',
+      `You can index up to ${count(DOCUMENT_LIMITS.maxChunksPerDay)} passages a day, and this ` +
+        'document would go past that. The count resets at midnight UTC.',
+      { retryable: false },
+    ),
+  document_not_found: () => new AppError('not_found', DOCUMENT_NOT_FOUND),
+  document_not_open: () => new AppError('conflict', DOCUMENT_NOT_OPEN),
+  document_busy: () =>
+    new AppError(
+      'conflict',
+      'Another part of this document is being indexed. Try again in a moment.',
+      { retryable: true },
+    ),
+  document_incomplete: () =>
+    new AppError('conflict', 'Some passages haven’t arrived yet. Send them, then finish.'),
+  invalid_chunks: () => new AppError('bad_request', 'The passages sent are invalid.'),
+  invalid_document: () => new AppError('bad_request', 'The document details are invalid.'),
+};
+
+function documentFailure(error: PostgrestError, status: number): Error {
+  return (
+    DOCUMENT_ERRORS[error.message]?.() ?? dbFailure(error, status, { notFound: DOCUMENT_NOT_FOUND })
+  );
 }
 
 /**
@@ -136,6 +295,41 @@ export interface SystemRepo {
   rollupUsage(): Promise<RollupResult>;
   /** Deletes expired memories and replaced versions past their time (hourly); returns how many. */
   purgeExpiredMemories(): Promise<number>;
+  /**
+   * Starts a document the browser read, within the owner's limits, or finds the one already
+   * started from the same file.
+   */
+  createDocument(ownerId: string, document: DocumentToStart): Promise<DocumentStarted>;
+  /**
+   * Before a batch is embedded: which of its passages the document still lacks, and a claim on
+   * the document for 30 seconds, so no passage is embedded twice. Nothing is claimed when none
+   * is missing.
+   */
+  claimDocumentChunks(
+    ownerId: string,
+    documentId: string,
+    ordinals: readonly number[],
+  ): Promise<DocumentClaim>;
+  /** Ends a claim whose batch wasn't saved, so the next batch needn't wait for it to run out. */
+  releaseDocumentChunks(ownerId: string, documentId: string): Promise<void>;
+  /**
+   * Saves a claimed batch of passages, ending the claim; returns how many the document has.
+   * `model_changed`: the document's earlier passages have another embedding model's vectors.
+   */
+  insertDocumentChunks(
+    ownerId: string,
+    documentId: string,
+    model: string,
+    chunks: readonly ChunkToSave[],
+  ): Promise<number | 'model_changed'>;
+  /** Marks the document ready once every passage is in. */
+  finishDocument(ownerId: string, documentId: string): Promise<DocumentRecord>;
+  /** Marks the document failed, with a short code, and drops its passages. */
+  failDocument(ownerId: string, documentId: string, code: string): Promise<DocumentRecord>;
+  /** Deletes the document and records it in the audit log; returns its file's path, if any. */
+  deleteDocument(ownerId: string, documentId: string): Promise<string | null>;
+  /** Deletes abandoned uploads; returns them and the files no document owns (hourly). */
+  cleanupDocuments(limit?: number): Promise<DocumentCleanup>;
 }
 
 export function systemRepo(env: Cloudflare.Env): SystemRepo {
@@ -160,11 +354,23 @@ export function systemRepo(env: Cloudflare.Env): SystemRepo {
         p_assistant_id: assistantId,
         p_content: record.content,
         p_status: record.status,
-        p_citations: (record.memoryIds ?? []).map((id, index) => ({
-          source_type: 'memory',
-          memory_id: id,
-          ordinal: FIRST_MEMORY_ORDINAL + index,
-        })),
+        p_citations: [
+          ...(record.citations ?? []).map((citation) => ({
+            source_type: 'chunk',
+            chunk_id: citation.chunkId,
+            ordinal: citation.n,
+            title: citation.title,
+            quote: citation.quote,
+            verified: citation.verified,
+          })),
+          ...(record.memoryIds ?? []).map((id, index) => ({
+            source_type: 'memory',
+            memory_id: id,
+            ordinal: FIRST_MEMORY_ORDINAL + index,
+          })),
+        ],
+        ...(record.checks !== undefined && { p_checks: { items: [...record.checks] } }),
+        p_private_context: record.privateContext === true,
         p_usage: {
           ...(record.provider !== undefined &&
             record.model !== undefined && { provider: record.provider, model: record.model }),
@@ -266,6 +472,268 @@ export function systemRepo(env: Cloudflare.Env): SystemRepo {
       const { data, error, status } = await db.rpc('purge_expired_memories');
       if (error) throw dbFailure(error, status);
       return z.number().int().nonnegative().parse(data);
+    },
+
+    async createDocument(ownerId, document) {
+      const args: CreateDocumentCall = {
+        p_owner_id: ownerId,
+        p_title: document.title,
+        p_filename: document.filename,
+        p_mime_type: document.mimeType,
+        p_size_bytes: document.sizeBytes,
+        p_sha256: document.sha256,
+        p_parser: document.parser,
+        p_page_count: document.pageCount,
+        p_language: document.language,
+        p_fts_config: document.ftsConfig,
+        p_chunk_count: document.chunkCount,
+        p_token_count: document.tokenCount,
+      };
+      const { data, error, status } = await db.rpc('create_document', args as CreateDocumentArgs);
+      if (error) throw documentFailure(error, status);
+      return DocumentStartedSchema.parse(data);
+    },
+
+    async claimDocumentChunks(ownerId, documentId, ordinals) {
+      const { data, error, status } = await db.rpc('claim_document_chunks', {
+        p_owner_id: ownerId,
+        p_document_id: documentId,
+        p_ordinals: [...ordinals],
+      });
+      if (error) throw documentFailure(error, status);
+      return ClaimSchema.parse(data);
+    },
+
+    async releaseDocumentChunks(ownerId, documentId) {
+      const { error, status } = await db.rpc('release_document_chunks', {
+        p_owner_id: ownerId,
+        p_document_id: documentId,
+      });
+      if (error) throw documentFailure(error, status);
+    },
+
+    async insertDocumentChunks(ownerId, documentId, model, chunks) {
+      const { data, error, status } = await db.rpc('insert_document_chunks', {
+        p_owner_id: ownerId,
+        p_document_id: documentId,
+        p_model: model,
+        p_chunks: chunks.map((chunk) => ({
+          ordinal: chunk.ordinal,
+          content: chunk.content,
+          token_count: chunk.tokenCount,
+          page_start: chunk.pageStart,
+          page_end: chunk.pageEnd,
+          heading_path: chunk.headingPath,
+          char_start: chunk.charStart,
+          char_end: chunk.charEnd,
+          flagged: chunk.flagged,
+          embedding: vectorLiteral(chunk.vector),
+        })),
+      });
+      if (error?.message === 'embedding_model_changed') return 'model_changed';
+      if (error) throw documentFailure(error, status);
+      return z.number().int().nonnegative().parse(data);
+    },
+
+    async finishDocument(ownerId, documentId) {
+      const { data, error, status } = await db.rpc('finish_document', {
+        p_owner_id: ownerId,
+        p_document_id: documentId,
+      });
+      if (error) throw documentFailure(error, status);
+      return DocumentRecordSchema.parse(data);
+    },
+
+    async failDocument(ownerId, documentId, code) {
+      const { data, error, status } = await db.rpc('fail_document', {
+        p_owner_id: ownerId,
+        p_document_id: documentId,
+        p_error: code,
+      });
+      if (error) throw documentFailure(error, status);
+      return DocumentRecordSchema.parse(data);
+    },
+
+    async deleteDocument(ownerId, documentId) {
+      const { data, error, status } = await db.rpc('delete_document', {
+        p_owner_id: ownerId,
+        p_document_id: documentId,
+      });
+      if (error) throw documentFailure(error, status);
+      return z.string().nullable().parse(data);
+    },
+
+    async cleanupDocuments(limit) {
+      const { data, error, status } = await db.rpc(
+        'document_cleanup',
+        limit === undefined ? {} : { p_limit: limit },
+      );
+      if (error) throw dbFailure(error, status);
+      return CleanupSchema.parse(data);
+    },
+  };
+}
+
+// ── Document files (Storage) ────────────────────────────────────────────────────────────────
+
+const BUCKET = 'documents';
+/** Paths a Storage delete takes at once. */
+const REMOVE_BATCH = 1000;
+
+export const STORAGE_UNAVAILABLE = 'File storage isn’t available right now. Try again.';
+
+const SignedUploadSchema = z.object({ url: z.string().startsWith('/') });
+const SignedDownloadSchema = z.object({ signedURL: z.string().startsWith('/') });
+const ObjectInfoSchema = z.object({
+  size: z.number().int().nonnegative(),
+  content_type: z.string(),
+});
+const StorageErrorSchema = z
+  .object({ statusCode: z.union([z.string(), z.number()]), code: z.string() })
+  .partial();
+
+/** The stored file's size and declared type. */
+export interface StoredFile {
+  readonly size: number;
+  readonly contentType: string;
+}
+
+/**
+ * Documents' files in the private `documents` bucket (DATABASE_DESIGN §6), with the secret key.
+ * Paths come from the database (`documents.storage_path`), never from a request.
+ */
+export interface DocumentFiles {
+  /** A link to upload the file once, without overwriting, valid for Storage's 2 hours. */
+  signUpload(path: string): Promise<string>;
+  /** The stored file's size and type, or null when it isn't there. */
+  stat(path: string): Promise<StoredFile | null>;
+  /** The file's first bytes, at most `length`, or null when it isn't there. */
+  readStart(path: string, length: number): Promise<Uint8Array | null>;
+  /**
+   * A link to the file for `seconds`, as a download named `filename` when given; null when the
+   * file isn't there.
+   */
+  signDownload(path: string, seconds: number, filename?: string): Promise<string | null>;
+  /** Deletes files; missing ones are skipped. */
+  remove(paths: readonly string[]): Promise<void>;
+}
+
+/** Each path segment encoded, the slashes kept. */
+const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+
+/** Storage answers a missing object with 400 and a NoSuchKey body, or with 404. */
+async function failedResponse(response: Response): Promise<'missing' | Error> {
+  const body = StorageErrorSchema.safeParse(await response.json().catch(() => null));
+  const code = body.success ? body.data.code : undefined;
+  if (response.status === 404 || code === 'NoSuchKey') return 'missing';
+  const detail = `Storage error ${String(response.status)}${code ? ` (${code})` : ''}`;
+  if (response.status >= 500) {
+    return new AppError('provider_unavailable', STORAGE_UNAVAILABLE, { cause: new Error(detail) });
+  }
+  return new Error(detail);
+}
+
+async function readJson<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
+  if (!response.ok) {
+    const failure = await failedResponse(response);
+    throw failure === 'missing' ? new Error('Storage error: object not found') : failure;
+  }
+  return schema.parse(await response.json());
+}
+
+/** At most `length` bytes from the start of a body, without reading the rest. */
+async function readUpTo(body: ReadableStream<Uint8Array>, length: number): Promise<Uint8Array> {
+  const reader = body.getReader();
+  const bytes = new Uint8Array(length);
+  let filled = 0;
+  try {
+    while (filled < length) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const part = value.subarray(0, length - filled);
+      bytes.set(part, filled);
+      filled += part.length;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  return bytes.subarray(0, filled);
+}
+
+export function documentFiles(env: Cloudflare.Env): DocumentFiles {
+  const storage = systemStorage(env);
+  const call = async (path: string, init?: RequestInit): Promise<Response> => {
+    try {
+      return await storage.fetch(path, init);
+    } catch (error) {
+      throw new AppError('provider_unavailable', STORAGE_UNAVAILABLE, { cause: error });
+    }
+  };
+  const post = (path: string, body: unknown) =>
+    call(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  return {
+    async signUpload(path) {
+      const response = await post(`/object/upload/sign/${BUCKET}/${encodePath(path)}`, {});
+      return `${storage.url}${(await readJson(response, SignedUploadSchema)).url}`;
+    },
+
+    async stat(path) {
+      const response = await call(`/object/info/${BUCKET}/${encodePath(path)}`);
+      if (!response.ok) {
+        const failure = await failedResponse(response);
+        if (failure === 'missing') return null;
+        throw failure;
+      }
+      const info = ObjectInfoSchema.parse(await response.json());
+      return { size: info.size, contentType: info.content_type };
+    },
+
+    async readStart(path, length) {
+      const response = await call(`/object/authenticated/${BUCKET}/${encodePath(path)}`, {
+        headers: { range: `bytes=0-${String(length - 1)}` },
+      });
+      if (!response.ok) {
+        const failure = await failedResponse(response);
+        if (failure === 'missing') return null;
+        throw failure;
+      }
+      // A server that ignores the range sends the whole file: only the start is read.
+      return response.body
+        ? readUpTo(response.body as ReadableStream<Uint8Array>, length)
+        : new Uint8Array();
+    },
+
+    async signDownload(path, seconds, filename) {
+      const response = await post(`/object/sign/${BUCKET}/${encodePath(path)}`, {
+        expiresIn: seconds,
+      });
+      if (!response.ok) {
+        const failure = await failedResponse(response);
+        if (failure === 'missing') return null;
+        throw failure;
+      }
+      const { signedURL } = SignedDownloadSchema.parse(await response.json());
+      const download = filename === undefined ? '' : `&download=${encodeURIComponent(filename)}`;
+      return `${storage.url}${signedURL}${download}`;
+    },
+
+    async remove(paths) {
+      for (let start = 0; start < paths.length; start += REMOVE_BATCH) {
+        const response = await call(`/object/${BUCKET}`, {
+          method: 'DELETE',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ prefixes: paths.slice(start, start + REMOVE_BATCH) }),
+        });
+        if (!response.ok) {
+          const failure = await failedResponse(response);
+          if (failure !== 'missing') throw failure;
+        }
+      }
     },
   };
 }

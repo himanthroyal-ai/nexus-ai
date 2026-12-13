@@ -54,7 +54,7 @@ select is(
                      'documents', 'document_chunks']) t
    where has_any_column_privilege('authenticated', ('public.' || t)::regclass, 'INSERT')),
   null,
-  'server-written, reference and (until Phase 6) document tables accept no inserts from users'
+  'users insert nothing into server-written, reference or document tables'
 );
 
 select is(
@@ -79,7 +79,7 @@ select ok(
   'users cannot call complete_onboarding (server only)'
 );
 select ok(
-  not has_function_privilege('authenticated', 'public.finalize_turn(uuid, uuid, text, text, jsonb, jsonb, jsonb)', 'execute'),
+  not has_function_privilege('authenticated', 'public.finalize_turn(uuid, uuid, text, text, jsonb, jsonb, jsonb, boolean)', 'execute'),
   'users cannot call finalize_turn (server only)'
 );
 select ok(

@@ -34,6 +34,31 @@ describe('development CORS', () => {
     expect(response.headers.get('access-control-allow-methods')).toContain('POST');
   });
 
+  it('allows every method the API documents', async () => {
+    const app = createApp();
+    const document = await (
+      await app.request('/api/v1/openapi.json', {}, devEnv)
+    ).json<{
+      paths: Record<string, Record<string, unknown>>;
+    }>();
+    const methods = new Set(
+      Object.values(document.paths).flatMap((operations) =>
+        Object.keys(operations).map((method) => method.toUpperCase()),
+      ),
+    );
+    expect(methods.has('PUT')).toBe(true);
+    const response = await app.request(
+      '/api/v1/health',
+      {
+        method: 'OPTIONS',
+        headers: { origin: DEV_ORIGIN, 'access-control-request-method': 'PUT' },
+      },
+      devEnv,
+    );
+    const allowed = (response.headers.get('access-control-allow-methods') ?? '').split(',');
+    for (const method of methods) expect(allowed).toContain(method);
+  });
+
   it('stays off outside development even if an origin is configured', async () => {
     const response = await createApp().request(
       '/api/v1/health',

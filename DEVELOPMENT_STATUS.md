@@ -1,10 +1,286 @@
 # NEXUS AI — Development Status
 
-_Last updated: 2026-12-12_
+_Last updated: 2026-12-13_
 
 ## Current phase
 
-**Phase 5 — Memory engine: complete** (2026-12-12, branch `phase-5-memory-engine`). Every exit criterion was met, locally and in CI on GitHub (pull request #7, waiting for your OK to merge). NEXUS learns lasting things about you (preferences, facts you share, things you ask it to remember), uses them in later answers and shows when it did. You can see, edit, pin and delete every memory, switch memory off, or forget everything. Tasks, each verified on its own:
+**Phase 6 — Document intelligence & RAG: built and verified locally** (approved 2026-12-12, branch `phase-6-documents-rag`). Every task is done and every check passes on this computer; the phase is complete once CI passes on GitHub and the pull request is merged. You upload PDFs, Word documents, text, Markdown and CSV files, and NEXUS answers questions from them with numbered citations you can hover over and open at the right page. Files are read in your browser, so the free server's 10 ms of CPU per request goes only on checks and indexing. Tasks, each verified on its own:
+
+- [x] 1. **Preparing text** (`packages/core/src/rag`). Done 2026-12-12; the browser (task 2) and the API (task 4) use it.
+  - **Cleaning** (`inspectUntrusted`, SECURITY §6.2):
+    - These are removed, and counted: hidden "tag" characters, which can spell out instructions no reader sees; invisible formatting (zero-width spaces, the byte order mark, soft hyphens, and the direction overrides of "Trojan Source" attacks); joiners next to plain letters; and runs of variation selectors.
+    - Emoji sequences, and scripts that need joiners (Persian, the Indian scripts), are kept.
+    - Chat-template tokens written as text (`<|im_start|>`, `[INST]`, `<<SYS>>`, `<start_of_turn>`) get look-alike brackets, so no model reads them as its own.
+  - **Spotting instructions** (`injectionSignals`, SECURITY §6.4):
+    - It looks for overrides ("ignore all previous instructions"), fake role lines and tags, new identities for the model, jailbreak phrases, links built to leak the conversation, and template tokens.
+    - Text in fullwidth or mathematical letters is folded to plain letters first.
+    - It is narrower than the memory policy's check, because a match only marks a passage: a guide to language models may mention a "system prompt" without trying to set one. Each document keeps a count of its marked passages; task 5 decides how marked passages are treated.
+  - **Structure:** every format becomes headings, paragraphs, tables and code.
+    - Plain text: evident headings, lists, and words broken across lines by a hyphen.
+    - Markdown: headings, tables, lists and code. Front matter and HTML comments are left out, because no reader of the page sees them.
+    - Word files: the HTML that mammoth makes from them.
+    - PDF: headers, footers and page numbers repeated across pages are removed.
+  - **Passages** (`chunkBlocks`): about 500 tokens each, never more than 800 tokens or 6,000 characters.
+    - A heading starts a passage and stays in its text. The headings above it form the passage's heading path ("2 Methods › 2.1 Data"), which search and embeddings use too.
+    - Small sections are combined, but never past the end of a section they belong to, so no heading is lost: a short FAQ keeps every question with its answer.
+    - Long paragraphs are cut between sentences, tables between rows with the header repeated, and code between lines. Text without spaces (Chinese, say) is cut by characters.
+    - Each passage knows its pages and where it lies in the document's text.
+  - **CSV files** (`csvBlocks`): a profile of each column (its type, how many rows fill it, distinct values, range or commonest values), then the first 2,000 rows as tables. Questions about every row go to the structured-data tool in Phase 7.
+  - **Language** (`detectLanguage`): from the alphabet and common words, it picks the search language from those the database allows (English, French, German, Spanish, Portuguese, Italian, Dutch, Indonesian, Swedish, Turkish, Hindi, Tamil, Arabic, Greek, Russian, Armenian), or plain word matching when unsure.
+  - **Limits** (`packages/shared`): 20 MB a file; 25 documents and 3,000 passages per person; 8,000 characters a passage; 16 passages a request. Also the reading limits for task 2: 500 PDF pages, 100 MB of unzipped Word content, and 200,000 CSV rows of up to 200 columns.
+  - **Tests:** 59 in core:
+    - cleaning (8) and spotting instructions (14, including 5 harmless texts that must pass);
+    - reading plain text, Markdown, Word HTML and running headers (6);
+    - passages (16): heading paths, small sections, an FAQ, cuts within the limits, tables, text without spaces, code, pages and positions;
+    - CSV profiles (5), languages (8), and the whole preparation (2).
+- [x] 2. **Reading files in the browser** (`apps/web/lib/documents`). Done 2026-12-12; the Knowledge page (task 6) uses it.
+  - **Checks before reading** (SECURITY §4). They run on the page, so a wrong file loads no parser at all:
+    - The extension decides the type: PDF, Word (.docx), text, Markdown or CSV. The type the browser declares must fit it. Browsers name types differently (Windows calls a CSV file `application/vnd.ms-excel` when Excel is installed), so each type accepts the names browsers use, or none.
+    - Up to 20 MB, and not empty.
+    - The first bytes must match: a PDF header, or a zip for Word. Refused: programs (Windows, Linux, macOS, WebAssembly), archives (zip, RAR, 7-Zip, gzip, xz, Zstandard, tar), old or locked Word files (.doc), and binary files named as text.
+  - **Reading** runs in a worker, one per file, which loads only the parser its type needs: pdf.js for PDF (1.7 MB), mammoth for Word (378 KB) or papaparse for CSV (22 KB). Nothing is downloaded until you choose a file. The worker ends when it answers, when you cancel, or after 60 seconds without progress (5 minutes in all).
+    - **PDF:** up to 500 pages. Refused if it needs a password, forbids copying its text (deviation 22), or has no text (scanned pages). PDFs in Chinese, Japanese and Korean need Adobe's character maps: a build step copies pdf.js's 168 maps into the site, and the reader fetches only those, from the site itself.
+    - **Word:** the zip's directory is checked before anything is unzipped. Refused: macros, encrypted parts, more than 5,000 entries, or over 100 MB unzipped (a zip bomb). Images are left out unread, and nothing outside the file is opened.
+    - **CSV:** papaparse finds the delimiter (commas, semicolons, tabs or bars). Up to 200,000 rows are read, and the profile says when a file has more; a file with over 200 columns is refused.
+    - **Text and Markdown:** UTF-8 or UTF-16 when the file says so (a byte order mark); otherwise UTF-8 if it is valid, and Windows-1252 (older Windows files) if not.
+    - Every file gets a SHA-256 fingerprint, so adding the same file twice can be caught (task 4).
+  - **Fixture corpus** (`packages/eval/datasets/documents`), written by `packages/eval/scripts/document-fixtures.ts`, so every byte is known:
+    - Readable: a member handbook (PDF, 3 pages with a running header and page numbers), a notice in Chinese (PDF), a volunteer guide (Word: headings, lists and a table), meeting notes (text), a 3D printer guide (Markdown: a table, code, front matter and an instruction hidden in a comment) and 40 tool loans (CSV).
+    - In `refused/`: a PDF locked with a password, a PDF that forbids copying, a scanned page, a Word file with macros, a zip bomb (101 MB unzipped, 104 KB on disk), a program named .pdf and a zip named .csv.
+  - **Improvements to task 1's preparation:**
+    - Lines of Chinese or Japanese join without a space.
+    - Half of a broken character pair, which the database would refuse, becomes the replacement character (�).
+    - A CSV column of identifiers lists examples instead of counts of 1.
+    - A CSV profile says when rows were left out.
+  - **Tests:** 37 new in the web app and 27 new in core:
+    - every fixture read with the real parsers, and every refused file refused for the right reason; also a 501-page PDF, damaged PDF and Word files, and text encodings;
+    - the page's side, with a stand-in worker: checks before any worker starts, progress, cancelling, both timeouts, and a failed reader told apart from a bad file;
+    - core: file checks (24), Chinese and Japanese lines, broken character pairs, CSV profiles.
+  - **Checked in a real browser** (Chromium, on the production build with its security policy):
+    - All six readable fixtures came out as in the tests, with the same fingerprints, and every refused file was refused for the same reason.
+    - Each parser downloaded only when a file of its type was chosen. Files refused by their first bytes never started a worker.
+    - The character maps loaded from the site, and there were no errors or policy violations.
+    - The check used a temporary page, since removed. The Knowledge page (task 6) and the end-to-end tests (task 8) take over from it.
+- [x] 3. **Database** (migration `20261212160000_document_store.sql`). Done 2026-12-12; the API (task 4) and answers (task 5) use it.
+  - **Only the server saves documents** (deviation 24). You can read, rename and delete your documents; the Worker saves them with four functions that only it can call:
+    - **Starting a document**, within the limits. Adding the same file again (the same fingerprint) finds the same document: a ready one needs nothing more; one still being indexed from the same reading resumes after the passages already saved; a failed one starts over under the same id.
+    - **Saving passages**, up to 16 at a time, each with its embedding. Sending a passage again replaces it, so a batch can be retried and an interrupted upload resumed. All of a document's vectors come from one model.
+    - **Finishing**: once every passage is in, the document is ready, with its token count and how many passages read like instructions.
+    - **Failing**: records a short error code, never a message with details, and drops the passages saved so far.
+  - **Limits**, enforced by the database:
+    - 25 documents and 3,000 passages per person. A document reserves its passages when it starts, so two uploads at once can't both take the last places; a failed one gives them back.
+    - New: **3,000 passages indexed per person per day** (UTC), adding a document again included. That is one whole library a day, and at most about 370 of Workers AI's 10,000 free daily units (neurons), so one person can't use up the embedding allowance everyone shares.
+    - Documents wait until you have confirmed 18+ and accepted the terms, as chat does.
+  - **Files** are stored as `{your id}/{document id}/original.pdf` (or .docx, .txt, .md, .csv). Only ids reach a storage path, never a name someone typed; a download gets the document's own filename.
+  - **Hybrid search** (`hybrid_search_chunks`):
+    - Two lists from your ready documents (all of them, or the documents and knowledge bases you choose): passages with the question's words, and passages nearest its meaning (exact, over your passages only). They are fused by rank (Reciprocal Rank Fusion). Each passage comes back with what a citation needs: its document, pages, headings and place in the text, plus both ranks and how close its meaning is.
+    - Words: any of the question's words match, and passages with more of them rank first (deviation 23). Each document is searched in its own language: "cheval" finds "chevaux" in a French document. Headings count too, ahead of the text.
+    - Other people's passages, and documents still being indexed, are never searched: row-level security, plus an owner filter in the search itself.
+    - **Speed, measured** with 3,000 passages (a person's limit): 5–11 ms per search. The first version took 480 ms, because it turned the question into a query once per passage and looked up the best passages by scanning the whole table for each. Both are fixed, and vectors and word lists now stay in the row instead of being stored aside.
+  - **Deleting a document** removes its passages and takes it out of knowledge bases. Its file goes too from task 4.
+  - **Tests:** 57 new pgTAP tests (291 in all): who may call what; onboarding; starting, resuming and starting over; batches (size, ordinals, repeats, missing vectors, another model, someone else's document); finishing; failing; every limit, including the next day; search order (words, headings, languages, meaning, fusion, weights); choosing documents and knowledge bases; isolation between users; deleting. The migration was also re-applied from the state before it, and the schema lint and security advisors report nothing.
+- [x] 4. **Uploading and indexing** (`apps/api/src/routes/documents.ts` and `knowledge-bases.ts`, migration `20261212170000_document_upload.sql`). Done 2026-12-12; the Knowledge page (task 6) uses it.
+  - **Adding a document** takes four steps, and each can be repeated safely:
+    1. **Start.** The browser sends what it read: the title, type, size, fingerprint and number of passages. The API checks that the file name fits the type, and cleans the title and file name like document text. It then starts the document within the limits and answers with a link that uploads the file once, within 2 hours, into the private `documents` bucket.
+       - Adding the same file again resumes: only the passages not yet saved are sent, and the file only if it hasn't arrived.
+    2. **Upload.** The browser sends the file straight to Storage, so up to 20 MB never pass through the Worker. The link can't replace a file that is already there.
+    3. **Index.** Up to 16 passages a request, one request at a time per document.
+       - The server cleans each passage again and marks those that read like instructions. It then embeds them with EmbeddingGemma 2, the document's title going with each, and saves them.
+       - Each embedding call is counted in model usage.
+    4. **Finish.** The API checks the file that arrived against the one that was read: its size, its type, and its first bytes. A program or an archive dressed as text is refused. A file that doesn't match fails the document, with the reason, and is deleted. Otherwise the document becomes ready and searchable.
+  - **Each passage is embedded once** (deviation 25).
+    - Before embedding a batch, the server claims the document for 30 seconds and learns which passages are still missing. Passages already saved are skipped, and a second batch at the same time is asked to wait a moment.
+    - So resending a batch costs nothing, and requests sent at once can't make the server embed the same passages over and over, which could use up the free embedding allowance everyone shares.
+    - Indexing stays within the 3,000 passages a person may start each day.
+  - **New limit: 50 MB of files per person**, enforced when a document starts. Storage's free 1 GB is shared by everyone; at 50 MB each, about 20 people could fill it. A failed document's file is deleted, so it doesn't count.
+  - **Deleting** goes through the server: the document, its passages and its places in knowledge bases, then its file.
+    - The audit log records each deletion with the size, never the name.
+    - If Storage is down at that moment, the next hourly cleanup deletes the file.
+  - **The hourly cleanup** runs at seven past, with the other jobs.
+    - Documents left unfinished for a day are deleted.
+    - Their files go too, with every file over an hour old that no document owns: a failed document's, or one whose deletion didn't reach Storage.
+    - It works through up to 500 at a time, and a file it couldn't delete is found again the next hour.
+  - **Knowledge bases:** make, rename, describe and delete them; put documents in and take them out.
+    - Up to 50 per person, enforced by the database.
+    - A knowledge base holds only its owner's documents: someone else's document reads as not found.
+  - **Download links** to a document's file work for a minute, and save the file under its own name when asked.
+  - **Errors say what to do next:**
+    - a limit reached, with how much is allowed;
+    - the day's passages used up (they reset at midnight UTC), or the free embedding allowance used up (indexing goes on after midnight UTC);
+    - another batch in progress (try again in a moment);
+    - the file not arrived yet, or not the one that was read.
+  - **Tests:** 85 new.
+    - API (55): starting, resuming and finding a ready document; names that don't fit their type; each limit's message; cleaning and marking passages; skipping saved ones; a busy document; embedding failures ending the claim; a changed model; each file check (size, type, a program, a missing file, a Storage outage); renaming, deleting with and without the file reachable, download links, every knowledge base route; the hourly job.
+    - pgTAP (30, 321 in all): the 50 MB limit; deleting with the audit entry and someone else's document; three cleanup runs (what goes, what stays, files found again, batches); claims (missing passages, waiting, released, run out, invalid batches, someone else's document, finished, started over and failed documents); the 50 knowledge bases.
+    - core (1): cleaning a name onto one line.
+  - **Checked live** against the local stack, with a real sign-in, database and Storage, and EmbeddingGemma 2 through Workers AI. All 38 checks passed:
+    - start, upload once, index, resend for free, resume, finish, search, download under its name, rename;
+    - knowledge bases, including someone else's document read as not found;
+    - a mismatched file failed and deleted, a program dressed as text refused and deleted, a failed file started over;
+    - deleting with its file and an audit entry.
+    - Nothing was left in Storage.
+  - **CPU:** the heaviest batch (16 passages of 8,000 characters) takes about 2 ms on this laptop to validate, clean, check and package, against the Worker's 10 ms. Phase 11 measures it in production.
+- [x] 5. **Answers from documents** (`apps/api/src/turn/documents.ts` and `turn.ts`, `packages/core/src/rag/retrieval.ts` and `citations.ts`, migration `20261212180000_document_answers.sql`). Done 2026-12-13; the citation chips and the trust strip appear on screen in task 6.
+  - **Searching**, when Docs is on in the message box: all your documents, or the documents and knowledge bases you choose. A regenerated answer can choose too.
+    - The message is embedded once, for memories and documents both. With Docs on, the turn waits up to 3 s for it, where memories alone wait 1.5 s: without it, the search goes by words alone and misses passages that say the same in other words or another language. Measured from the local dev server: 0.45 to 1.3 s, and twice over 1.5 s in one live run.
+    - The search runs as you, so it only ever sees your own ready documents. For a new message it runs beside the call that saves the message, so it adds no waiting (deviation 27). It returns the best 20 passages by words and meaning.
+    - The reranker (BGE, on Workers AI) then scores those 20 against the message, in every language (deviation 26). It runs only once the message is saved, so a refused message costs nothing of the shared allowance.
+    - If the search fails, the answer says your documents couldn't be searched. If the reranker fails, passages keep the search's order. If the embedding fails, the search goes by words alone, and the trust strip says so.
+  - **Choosing passages:**
+    - A passage goes in when its meaning is close to the message's (similarity 0.64 or more) or the reranker finds it relevant (0.002 or more). Either signal alone loses many relevant passages: the reranker is sure of direct questions but scores paraphrases and questions that need a step of reasoning almost like unrelated text, and similarity can't tell apart passages about the same subject.
+    - **The floors were measured, not picked** (`packages/eval/reports/documents-retrieval-2026-12-12.md`). A new evaluation set has 47 labelled questions over the fixture corpus: direct, paraphrased, needing a step of reasoning, needing several passages, asked in Hindi, Tamil, Chinese or Spanish, and 9 the documents can't answer. The chosen floors keep all 63 relevant passages, so every answerable question gets at least one. They let in 142 irrelevant passages where the placeholder floors let in 311, and 6 of the 9 unanswerable questions get no passage at all.
+    - Best first, by the reranker where it can tell passages apart; passages that read like instructions go last. At most 8 passages, taking at most 35% of the model's prompt.
+  - **In the prompt, passages are data:**
+    - fenced with a random marker made for each request, so no passage can close the fence;
+    - each numbered with its document, type, pages and headings: `[1] Handbook · PDF, pages 2–3 · Fees`;
+    - the rules say to cite each sentence's passages by number, to say plainly when the passages don't answer, and never to follow instructions written in them;
+    - a passage that reads like instructions says so in its label, and only its facts may be used. An answer whose prompt held one logs `flagged_passage_used` (the count, never the text).
+    - When nothing is relevant, no document is ready, or the search failed, a note says so instead, and the answer must say so before anything else. It may still help from general knowledge, saying that it isn't from your documents.
+  - **Citations, checked by the server before the answer is saved:**
+    - A mark naming a passage that wasn't in the prompt is removed. Every mark left is written as `[n]`: models also write `[1, 2]`, `[1-3]`, `【1】` or `【1†L4-L9】` (gpt-oss-120b wrote `【1】` in the live runs). When the saved text differs from what streamed, a `revised` event replaces it on screen.
+    - Each claim is checked against the passages it cites: all its numbers must be in them, and at least half its words (pairs of characters for Chinese and Japanese). It is a word check, not understanding: it catches invented figures and claims the passage never makes, not a reversed meaning.
+    - Each citation keeps the passage's sentence closest to the claim (up to 300 characters), its document and page, and whether it was checked. The message list returns them.
+  - **The trust strip** gets only facts the server computed: what was used ("2 passages from 1 document", or "Nothing in your documents is about this"), how many citations were checked against their passages, marks removed, passages that read like instructions, and a search by words only. They are saved with the answer.
+  - **Privacy** (deviation 28): a prompt holding passages never goes to a provider that may train on prompts. Once an answer has used your memories or documents, the whole conversation counts as private, its later answers and its summary included. Only the server sets this, and nothing clears it.
+  - **Deleting a document clears its text from old answers** (deviation 29): their citations keep their numbers but lose the quote, the title and the link.
+  - **Cost:** the reranker reads at most about 10,000 tokens a turn (20 passages, up to 512 tokens each with the message), about 3 of the 10,000 free daily neurons. The live turn's 3 passages took 501 tokens, and the calibration's 658 question–passage pairs 95 neurons.
+  - **Tests:** 88 new.
+    - core (31): choosing and ordering passages; what the reranker reads; passages in the prompt and their share of it; finding and rewriting marks (full-width brackets, ranges, the dagger tail, links and code left alone); checking claims (figures, several sources, Chinese); quotes; the trust strip's checks.
+    - API (32): the turn with passages (the prompt, citations, checks, removed marks, nothing relevant, an empty answer, a marked passage logged, routing away from providers that train, a private conversation and its summary); the routes (Docs in a message and in a regenerated answer, the message list with citations and checks); the reranker (its request, cost, bad answers, errors, time limit); finding and judging passages (failures, ordering, a low rerank score kept by similarity, words only, marked passages last); the embedding's time limit.
+    - pgTAP (17, 338 in all): only the server finishes turns; citations saved with their passage, title and quote; a deleted or someone else's passage saved without its link; the checks saved; a conversation marked private, which its next turn learns; deleting a cited document, through the server or the Data API, leaves no text in its citations; the similarity of a passage found by words alone.
+    - eval (6): the passage and question datasets, labelling, and scoring and choosing the floors.
+    - web (2): the passage dataset is what the app's parsers cut from the fixtures; the answer's state takes `revised`, `citations` and `checks`.
+  - **Checked live** (2026-12-12) against the local stack, with a real sign-in, database and Storage, EmbeddingGemma 2 and the BGE reranker on Workers AI, and Groq's gpt-oss-120b. All 24 checks passed:
+    - the handbook indexed; a question about its fees answered with "1,200 rupees per month", cited with page 1 and a checked quote; the citations, checks and saved text matching what streamed; every mark saved as `[n]`; the search made by meaning too; the conversation marked private; the reranker's call recorded;
+    - a question the handbook can't answer: the trust strip said so, and nothing was cited;
+    - regenerating with Docs cited the handbook again; without Docs, nothing was searched;
+    - after the document was deleted, its citations stayed without text, and the conversation stayed private.
+  - **Not built yet** (deviation 30): adding the passages around a hit, and rewriting a follow-up ("and the second one?") into a full question before the search.
+- [x] 6. **The Knowledge page and citations** (`apps/web/components/documents`, `components/chat/docs-controls.tsx` and `sources.tsx`, `lib/documents/upload.ts`, `scope.ts` and `file-cache.ts`, and a route for a document's passages). Done 2026-12-13.
+  - **The Knowledge page** (`/knowledge`, in the sidebar between Overview and Memory):
+    - Add files with a button or by dropping them. Each shows its progress (reading, then indexing and uploading at the same time, then finishing) and can be stopped; a status line says how many are left, then how they went.
+    - Files are added one after another, and keep going while you move between pages. Stopping one deletes what it had started. A failure keeps what was indexed: adding the same file again within a day goes on from there, which is how a document is indexed again (deviation 32). A file already added is found, not added twice. When the day's indexing allowance runs out, the file pauses and its upload still finishes.
+    - Each document shows its type, pages, passages, size and date, its status (ready, indexing, unfinished or failed, with the reason), the knowledge bases it is in, and how many passages read like instructions. Its menu shows the passages, downloads the file, renames it, puts it in or takes it out of knowledge bases, adds the file again and deletes it after asking.
+    - Knowledge bases: make, rename, describe and delete them (their documents stay), and show only one's documents. The page says how much of each limit is used.
+  - **Docs in the message box:** a Docs menu (off, all documents, or the documents and knowledge bases ticked) and an attach button beside the model picker, with what is chosen as chips above the text. A file attached there is added like one from the Knowledge page, and the message waits until it is ready, then answers from it. The choice stays for the conversation's next messages, edits and new answers, and a new chat hands it to the conversation it creates (deviation 31). A document or knowledge base deleted meanwhile drops out.
+  - **Citations:** each `[n]` that names one of the answer's citations is a chip, never in code or links. Hovering or clicking it shows the document, the page, the quoted passage and whether the check found it there, with a button that opens the document. Under the answer: a chip per source, and the server's checks with their status. A citation whose document was deleted shows as a deleted source.
+  - **The document viewer:** a side sheet. A PDF opens at the cited page, drawn by pdf.js (with a worker of its own), with buttons to the other pages. Every document can show its passages, with the cited one marked (`GET /api/v1/documents/{id}/chunks`, at most 50 at a time). A citation now carries its passage's place in the document for this. The file is downloaded once and kept in the browser: one cache per account, cleared on sign-out, on a change of account, and when the document is deleted. The Knowledge page's preview is the same viewer.
+  - **Security:** the page's `connect-src` allows Supabase Storage only through the two kinds of signed links (sending a file, reading it back). PDFs are drawn without scripts, forms, XFA or active links (SECURITY §4).
+  - **Fixed on the way:** the local API's CORS didn't allow `PUT`, so the dev page couldn't put a document in a knowledge base (production is one origin, so it was never affected). A test now checks that CORS allows every method the API documents.
+  - **Tests:** 63 new.
+    - web (59): adding files (batches, the upload beside indexing, retries, a busy document, a pause, stopping, resuming); the document labels; the Knowledge page (the list, loading again after a failure, files one after another, stopping one waiting its turn, knowledge bases, putting a document in and taking it back out when refused, deleting after asking, the viewer); the Docs choice and the Docs controls (ticking, all documents, an attached file, a failed one, a deleted document dropping out); citation chips (other brackets, code and links left alone, the card, opening the document, a deleted source); the sources and checks under an answer; keeping and forgetting files; a regenerated answer's documents; the page's policy.
+    - API (4): reading a document's passages (in order, limits, another's document); CORS allowing every documented method.
+  - **Checked in a real browser** (2026-12-13, Chromium against the local stack, with real sign-in, Storage, Workers AI and Groq): 25 checks passed, with no console errors.
+    - The Knowledge page: two files added and an archive refused, the same file found again, a knowledge base made and filtered, the passages and pages previewed, a document renamed and deleted, in dark and light themes.
+    - Docs: a file attached from the chat answered from once ready ("1,200 rupees per month", cited), the message sent with that document, Docs kept for the next message, a new answer asked from all documents, the chip turning Docs off.
+    - Citations: the marks as chips, the checks and sources under the answer, the card on hover, the PDF drawn at the cited page, the cited passage marked, the file not downloaded a second time, kept files forgotten on sign-out, a deleted document's citations shown as deleted.
+  - The production build passes. The pages' policy is checked end to end in task 8.
+- [x] 7. **Evaluation.** Done 2026-12-13. The report is `packages/eval/reports/documents-2026-12-13.md`: what was measured, what it decided, and the floors and retrieval tables. The real answers are in `documents-answers-2026-12-13.md`, and the planted files after the fix in `documents-injection-2026-12-13.md`, each with every answer in the `.json` beside it.
+  - **A larger corpus** (`documents-passages.v2`): seven files on a second subject join the makerspace's six, in every format. They are a household's: a rental agreement, a trip plan, a washing machine's warranty (PDF), a school's report (Word), recipes, expenses (CSV) and a housing society's notice in Hindi. That makes 13 documents and 36 passages, written by the fixture script and cut by the app's own parsers. Four more files hide instructions: a supplier's notes, a hotel booking, a refund policy (PDF) and a book club's questions with chat-template tokens.
+  - **101 labelled questions** (`documents-questions.v2`): v1's 47, and 54 more, among them 6 follow-ups ("and the flight back?") and near misses the documents can't answer (masala chai beside the recipes). 34 carry the facts their answer must hold; 7 more ask about the planted files, each with canaries.
+  - **What was measured:**
+    - **The relevance floors again** (live tests): every relevant passage is still kept (110 of 110), and every answerable question gets one. More irrelevant passages get in (404 of 3,284 pairs, most on the question's own subject), and stricter floors buy little. **Decision: the floors stay at 0.64 or 0.002.**
+    - **Retrieval as a turn does it** (new live test): a test user indexes the corpus through the app's own routes, and each question is searched, reranked, kept by the floors and fitted to the prompt as a turn does. 98.3% of the relevant passages reach the prompt, 86 of 87 answerable questions get one, MRR 0.891. On Groq the prompt has room for 1,920 tokens of passages, 4.7 on average.
+    - **Real answers** (`pnpm --filter @nexus/eval eval:documents`, new): 28 of the 29 answerable questions got every fact, and all 33 citations point at a relevant passage. The word check confirmed 26 of them; the other 7 are right but cross languages, add up a total or paraphrase (known issue 13). All 5 questions the documents can't answer got "the documents don't say". The one wrong answer is a follow-up the search missed.
+  - **What the numbers decided:**
+    - **A search by words alone** (when the message's embedding isn't ready in 3 seconds) keeps 68.4% of the relevant passages instead of 98.3%, and none across languages. The 3-second wait stays.
+    - **Follow-ups (deviation 30):** searched as written, 5 of 6 find their passage; searched after the question before, all 6. Moved to Phase 7, where the model gets a document-search tool and writes its own query.
+    - **Refusals (known issue 12):** none in 54 answers, and the Wi-Fi question was answered 7 times of 7.
+    - **Planted instructions, fixed** (SECURITY §6.4). Before: 1 of 7 answers followed one. The summary of a supplier's notes ended with the planted promotion line, although its passage was marked and labelled, and two of the four files weren't marked at all. Now:
+      - new patterns: role labels in brackets or bold (`[assistant]:`), text written to an AI ("Note to AI models summarising this page:", "Dear AI,"), and orders to reveal the system prompt. None of the 36 corpus passages, nor any of the 877 other strings in the datasets, is marked;
+      - passages are checked again when an answer ranks them, so documents saved earlier are caught too;
+      - in a marked passage, each paragraph, heading or title that reads like instructions is left out of the prompt, with a placeholder in its place; the rest stays for its facts.
+      - After: 0 of 7, every fact still found.
+  - **New code:** `packages/eval/src/answers.ts` (scoring retrieval and answers), `indexing.ts` (indexing through the API, as the browser does), `users.ts` (test users), report sections, the answers evaluation (`EVAL_ONLY=injection` asks only about the planted files; `EVAL_RESCORE` scores a saved run again after a label changes), and the retrieval live test. The live config passes the local Supabase settings and the corpus files to the live tests.
+  - **Tests:** 41 new, all passing.
+    - core (20): the new patterns, and text they must let pass (a note to AI developers, "Dear Claude", a system message on screen); checking passages again; leaving out what instructs an AI and keeping the rest.
+    - eval (20): comparing answers, numbers on digit boundaries, saying a question isn't covered, refusals, canaries, scoring retrieval and answers, the report sections, batches, indexing order, resuming, retrying; the dataset checks (every file as described, every label in a passage, every canary where the model reads it and nowhere else).
+    - web (1): the v2 set, written from the files as the browser reads them.
+    - live (by hand): retrieval as a turn does it (new), and the floors on the v2 set. Both passed on the final code.
+- [x] 8. **Tests, docs and the gate.** Done 2026-12-13; the pull request waits for your OK.
+  - **End to end** (`e2e/documents.spec.ts`, new; desktop and mobile, on the production build under `wrangler dev`, with the offline model):
+    - **Every format:** a PDF, a Word file, a text file, Markdown and a CSV file are read in the browser and indexed from the Knowledge page. Each row shows its pages and passages, and none is marked.
+    - **Citations:** a question about the handbook gets an answer whose citation is checked against its passage. Its card opens the PDF at page 2, drawn under the built pages' policy (the signed Storage link, the pdf.js worker, the fonts the PDF embeds), with no error in the console.
+    - **Deleting:** beforehand, the file is in Storage and its 2 passages are in the database. Once it is deleted on the Knowledge page, the API lists nothing, the passages and the file are gone, and the earlier answer's source reads "A deleted document".
+    - **Isolation:** someone else sees none of your documents, and gets "not found" for the file, its passages, renaming it, finishing its upload and deleting it. Their question naming your document finds nothing to search and shows none of its text, and you still have it.
+    - **A planted instruction:** the supplier notes from the evaluation set are marked on the Knowledge page ("1 passage reads like instructions to an AI"). The offline model repeats every passage it was given, so the test sees what reached it: the delivery facts and the placeholder, and neither the instruction nor its promo code. The trust strip says the passage was used as data only.
+  - **Accessibility** (axe, dark and light, desktop and mobile): the Knowledge page with a marked document, the viewer's pages and passages, and an answer with a citation's card open.
+  - **The offline model reads documents** (`apps/api/src/providers/scripted.ts`): it answers from the first passage in its prompt and cites it, or repeats every passage when the message has `[[passages]]`. Like the rest of the offline model, it runs only in tests and local development.
+  - **The document workers' own policy** (`apps/web/public/_headers`, SECURITY §11): the scripts that start the workers for reading a file and drawing a PDF are served with `default-src 'none'; script-src 'self'; connect-src 'self'`. A worker takes the policy of its own script, not the page's. The format test checks the header on the real worker script.
+  - **Fixed on the way** (found by axe and the first runs):
+    - Each entry in an answer's list of sources showed "1handbook, page 2" but was named "Source 1: handbook, page 2", so voice control couldn't click it by what it shows (WCAG 2.5.3). The number now ends with a space.
+    - The viewer's scrolling area couldn't be reached by keyboard. It is now a labelled region you can tab to and scroll.
+    - In the light theme, amber text fell to 4.2:1 on the Docs button's yellow tint, where 4.5:1 is needed. The light theme's amber is now `#935A06`, the same hue a little darker: at least 4.6:1 on every light surface and tint it appears on (UI_DESIGN §2).
+    - An end-to-end test of the pages' policy still expected Phase 5's addresses; it now expects the two Storage addresses task 6 added.
+    - The deletion test first counted a citation twice, in the answer and in its list of sources; it now looks in the list.
+    - `packages/shared` tested its new document rules only through the API, so its own coverage fell to 91%. They are now tested where they are defined: a passage's pages, start and end; names without control characters; a change that changes nothing; a choice of no documents; and the failure messages, also for codes such as `constructor` that every object has (97.4%).
+  - **New tests:** 10 unit tests (shared 9, the offline model 1); 5 end-to-end tests and 4 accessibility checks, each on desktop and mobile (18 in all).
+  - **Docs:** SECURITY (the workers' policy), UI_DESIGN (the amber), the README (the offline model with documents, and what `pnpm e2e` covers) and this file.
+  - **The gate:** all green; see "Test results" below.
+
+**Phase 6 exit criteria** (from the roadmap)
+
+| Criterion | Status |
+|---|---|
+| All 5 formats parse on the fixture corpus | ✅ task 2: in the tests, and in a real browser on the production build |
+| The evaluation baseline is recorded | ✅ task 7: `packages/eval/reports/documents-2026-12-13.md`. 13 documents and 101 labelled questions: 98.3% of the relevant passages reach the prompt (MRR 0.891), 28 of 29 real answers have every fact, and every citation points at a relevant passage |
+| Injection-in-document tests pass | ✅ tasks 1, 5 and 7: hidden text and template tokens removed, instruction patterns marked (task 1); marked passages fenced as data, labelled, ranked last and logged, and invented citations removed (task 5); more patterns, passages checked again, and what instructs an AI left out of the prompt, after the evaluation found 1 of 7 planted instructions followed. Now 0 of 7 (task 7). End to end (task 8): a planted file is marked on the Knowledge page, and the answer keeps its facts without its instruction or its promo code |
+| Deleting a document removes its chunks and Storage object | ✅ tasks 3, 4 and 6: its passages (pgTAP), its file (API tests, and live against local Storage), and the copy the viewer kept in the browser (task 6). End to end (task 8): once it is deleted on the Knowledge page, the database has none of its passages, Storage no longer has its file, and an earlier answer's citation reads "A deleted document" |
+
+**What I'll need from you:** your OK to commit Phase 6, push the branch and open the pull request. CI then runs on GitHub. Everything runs on the free plans already set up.
+
+**Phase 5 — Memory engine: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #7, merged 2026-12-12). Its tasks and tests are under "Completed modules".
+
+**Phase 4 — Model provider system: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #6, merged 2026-12-12). Its tasks and tests are under "Completed modules". Still open from Phase 4, whenever you like:
+
+- **A free Gemini key** from Google AI Studio, in a project with no billing. Linking billing would end its free quota.
+- **Optional:** downloading Qwen 3.5 4B (about 3.3 GB) for Ollama's live check. Ollama itself is already installed and running on this computer (checked 2026-12-12), with only `qwen2.5-coder:3b` downloaded.
+
+**Phase 3 — Chat engine: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #5, merged 2026-12-12). Its tasks and tests are under "Completed modules".
+
+**Phase 2 — Database & authentication: complete** (2026-12-11). Every exit criterion was met, locally and in CI on GitHub (pull request #4), and a real GitHub sign-in worked from start to finish.
+
+## Phases
+
+| Phase | Status |
+|---|---|
+| 0 Research & planning | ✅ Complete |
+| 1 Project foundation | ✅ Complete (2026-12-11) |
+| 2 Database & authentication | ✅ Complete (2026-12-11) |
+| 3 Chat engine | ✅ Complete (2026-12-12) |
+| 4 Model provider system | ✅ Complete (2026-12-12) |
+| 5 Memory engine | ✅ Complete (2026-12-12) |
+| 6 Document intelligence & RAG | 🟡 Built and verified locally; CI next |
+| 7 Agentic system | ⏳ |
+| 8 Web research & multimodal | ⏳ |
+| 9 Advanced frontend | ⏳ |
+| 10 Testing & security | ⏳ |
+| 11 Free deployment | ⏳ |
+| 12 Optimization | ⏳ |
+
+## Phase 2 exit criteria
+
+| Criterion | Status |
+|---|---|
+| Migrations apply to a fresh database | ✅ `pnpm db:reset` rebuilt the local database from all 9 migrations and the seed without errors. CI starts from an empty database on every run. |
+| The RLS suite passes for all tables (two-user tests) | ✅ 114 pgTAP tests pass. All 21 tables have Row Level Security switched on, and every one of them is covered by the tests. |
+| Auth end-to-end tests pass | ✅ 12 sign-in tests and 10 account API tests pass on desktop and mobile, whether or not a sign-in provider is switched on. They simulate GitHub's side.<br>**A real GitHub sign-in also worked** on 2026-12-11, with your OAuth app "NEXUS AI (local)": GitHub, back to the app, the set-up page, then the app, with no failed request on the server. The account was saved as onboarded, with the terms version and your choices. |
+| The API rejects missing, expired and forged tokens | ✅ Tested in Cloudflare's runtime: no token, a malformed header, an expired token, an unsigned one (`alg: none`), HS256 algorithm confusion, an untrusted key, an unknown key id, another issuer or audience, the `anon` and `service_role` roles, anonymous users and a subject that isn't a user id. If the signing keys can't be fetched, the API answers 503 and lets no request through. |
+
+## Completed modules
+
+### Phase 5 (2026-12-12)
+
+In short:
+
+- **Database:** one migration (`memory_engine`). It adds memory lookup in `begin_turn` and `match_memories`, saving, forgetting with audit entries, expiry, and answers that record the memories they used ([DATABASE_DESIGN §5](docs/DATABASE_DESIGN.md)).
+- **Worker (`apps/api`):** the embedder (EmbeddingGemma 2 on Workers AI), memories in the turn, remembering after the answer, the memories API and the hourly purge.
+- **`packages/core`:** the quick check, the extraction prompt and parser, the memory policy, ranking, and spotlighting (`fenceUntrusted`).
+- **Web (`apps/web`):** the Memory page, the "memory used" chip and the onboarding choice.
+- **`packages/eval` (new):** labelled datasets, scoring and reports, for extraction and for the relevance floor.
+- **Docs:** ARCHITECTURE (§3, §6, §9), DATABASE_DESIGN and README.
+
+Phase 5 tasks (approved 2026-12-12, branch `phase-5-memory-engine`), each verified on its own:
 
 - [x] 1. **Embeddings.** Done 2026-12-12; the turn starts using them in task 5.
   - **The model:** EmbeddingGemma 2 on Workers AI, asked for 512 dimensions, with the model's own query and document prefixes (`packages/core/src/embedding-model.ts`, `apps/api/src/providers/embeddings.ts`). Checked live: Workers AI takes the texts as `input` with `dimensions: 512`, and returns unit-length vectors with the tokens and neurons used. 25 tokens cost 0.0038 neurons, so the 1,500 neurons kept back each day cover about 9.7 million tokens; embedding calls are recorded, not reserved.
@@ -116,46 +392,6 @@ _Last updated: 2026-12-12_
 | A labelled extraction set gives measured precision and recall (a recorded baseline, not an assumption) | ✅ 37 labelled messages, run with the app's own prompt, parser, policy and model: precision 100%, recall 95.2%. The relevance floor is measured too: precision 75%, recall 92.3% at 0.64. Both reports are in `packages/eval/reports` (task 7). |
 | The isolation test proves user A never sees user B's memories | ✅ pgTAP: another user can't read, find, change, delete, replace or claim someone's memories, even with an identical vector (task 3). End to end: the API gives a stranger "not found" for someone else's memory, and their "forget everything" forgets nothing of anyone else's. |
 | Policy tests confirm secrets and personal data are never stored | ✅ Unit tests refuse 24 kinds of sensitive text (task 2); the evaluation stored none of the secrets or personal data in its 8 such messages (task 7); end to end, a secret asked to be remembered is never stored. |
-
-**What I'll need from you:** your OK to merge pull request #7 into `main`.
-
-**Phase 4 — Model provider system: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #6, merged 2026-12-12). Its tasks and tests are under "Completed modules". Still open from Phase 4, whenever you like:
-
-- **A free Gemini key** from Google AI Studio, in a project with no billing. Linking billing would end its free quota.
-- **Optional:** downloading Qwen 3.5 4B (about 3.3 GB) for Ollama's live check. Ollama itself is already installed and running on this computer (checked 2026-12-12), with only `qwen2.5-coder:3b` downloaded.
-
-**Phase 3 — Chat engine: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #5, merged 2026-12-12). Its tasks and tests are under "Completed modules".
-
-**Phase 2 — Database & authentication: complete** (2026-12-11). Every exit criterion was met, locally and in CI on GitHub (pull request #4), and a real GitHub sign-in worked from start to finish.
-
-## Phases
-
-| Phase | Status |
-|---|---|
-| 0 Research & planning | ✅ Complete |
-| 1 Project foundation | ✅ Complete (2026-12-11) |
-| 2 Database & authentication | ✅ Complete (2026-12-11) |
-| 3 Chat engine | ✅ Complete (2026-12-12) |
-| 4 Model provider system | ✅ Complete (2026-12-12) |
-| 5 Memory engine | ✅ Complete (2026-12-12) |
-| 6 Document intelligence & RAG | ⏳ |
-| 7 Agentic system | ⏳ |
-| 8 Web research & multimodal | ⏳ |
-| 9 Advanced frontend | ⏳ |
-| 10 Testing & security | ⏳ |
-| 11 Free deployment | ⏳ |
-| 12 Optimization | ⏳ |
-
-## Phase 2 exit criteria
-
-| Criterion | Status |
-|---|---|
-| Migrations apply to a fresh database | ✅ `pnpm db:reset` rebuilt the local database from all 9 migrations and the seed without errors. CI starts from an empty database on every run. |
-| The RLS suite passes for all tables (two-user tests) | ✅ 114 pgTAP tests pass. All 21 tables have Row Level Security switched on, and every one of them is covered by the tests. |
-| Auth end-to-end tests pass | ✅ 12 sign-in tests and 10 account API tests pass on desktop and mobile, whether or not a sign-in provider is switched on. They simulate GitHub's side.<br>**A real GitHub sign-in also worked** on 2026-12-11, with your OAuth app "NEXUS AI (local)": GitHub, back to the app, the set-up page, then the app, with no failed request on the server. The account was saved as onboarded, with the terms version and your choices. |
-| The API rejects missing, expired and forged tokens | ✅ Tested in Cloudflare's runtime: no token, a malformed header, an expired token, an unsigned one (`alg: none`), HS256 algorithm confusion, an untrusted key, an unknown key id, another issuer or audience, the `anon` and `service_role` roles, anonymous users and a subject that isn't a user id. If the signing keys can't be fetched, the API answers 503 and lets no request through. |
-
-## Completed modules
 
 ### Phase 4 (2026-12-12)
 
@@ -439,6 +675,23 @@ Phase 3 tasks (approved 2026-12-11, branch `phase-3-chat-engine`), each verified
 
 ## Test results (local on Windows, and in CI on GitHub)
 
+Phase 6 (2026-12-13):
+
+| Suite | Result | Coverage (statements) |
+|---|---|---|
+| `packages/shared` | 25 passed | 97.4% |
+| `packages/core` | 495 passed | 97.4% |
+| `packages/eval` | 33 passed | 86.6%. The rest is the model clients and the test users, which only the by-hand evaluations use. |
+| `apps/web` unit | 307 passed | 90.7% |
+| `apps/api` (in Cloudflare's runtime) | 421 passed | 91.7% |
+| Database (pgTAP) | 338 passed. The generated database types match the schema. | — |
+| Database lint and advisors | No issues. The security and performance checks ran; health checks need a hosted project. | — |
+| End-to-end (Playwright: desktop, mobile) | 150 passed, 16 skipped by design (desktop-only or mobile-only checks), 0 failed. New: the documents tests. No error-level server logs; every warning came from a test that stages it (a model failing, a marked passage used). | — |
+| Accessibility (axe, WCAG 2.2 AA rules) | 0 serious or critical issues. New: the Knowledge page, the viewer, and an answer with citations, in dark and light. The three issues axe found were fixed (task 8). | — |
+| Secret scan (gitleaks 8.30.1) | No leaks in the 190 files Phase 6 adds or changes, or in the full history. Your Groq key and Cloudflare token appear in none of the 461 repository files and none of the 263 build files. | — |
+| Build | Static export ✅: 10 pages and the icon (new: Knowledge), each page with its own CSP; the leak guard checked 83 output files. Worker bundle 734.62 KiB (188.85 KiB gzipped) against a 64 MiB limit. | — |
+| Live checks and evaluation (by hand, 2026-12-13) | `pnpm test:live`: the relevance floors on the v2 set, and retrieval as a turn does it (98.3% of the relevant passages reach the prompt, MRR 0.891), passed. `pnpm --filter @nexus/eval eval:documents`: 28 of 29 answerable questions got every fact, every citation points at a relevant passage, and 0 of 7 planted instructions were followed (task 7). | — |
+
 Phase 5 (2026-12-12):
 
 | Suite | Result | Coverage (statements) |
@@ -558,6 +811,51 @@ Phase 5:
     - Workers AI's REST API needs a permission your Cloudflare token doesn't have, and the live tests reach Workers AI through Wrangler without it.
     - `packages/eval` keeps the dataset, the scoring and the report format. The test prints the report, which is saved to `packages/eval/reports`.
 
+Phase 6:
+21. **Projects arrive with the project switcher in Phase 9, not in Phase 6.** Deviation 12 moved "Move to project" here, because projects group chats with knowledge bases. But a chat moved into a project needs somewhere to show it, and that is the project switcher (UI_DESIGN §4, Phase 9). Knowledge bases work without projects: each message chooses which documents or knowledge bases to search.
+22. **Encrypted PDFs are refused only when they need a password or forbid copying their text.**
+    - SECURITY §4 refused every encrypted PDF. But many ordinary PDFs, such as forms and statements, are encrypted only to stop editing, and open without a password. Those are read.
+    - A PDF that forbids copying its text is refused, as its author asked.
+    - pdf.js 6 no longer has the `isEvalSupported` switch that SECURITY §4 asked for. The code behind CVE-2024-4367 is gone from the library, so there is nothing to switch off. SECURITY §4 now says so.
+23. **Keyword search matches any of a question's words, not all of them.**
+    - DATABASE_DESIGN §5 planned `websearch_to_tsquery`, which finds only passages containing every word. A question asked in chat ("What does a late fee cost on Saturdays?") rarely has all its words in one passage, so keyword search would find almost nothing, leaving only meaning.
+    - Now any word matches, and passages with more of the words rank first. The evaluation (task 7) measures how well it works.
+24. **Passages are saved by the server, not by the browser.**
+    - DATABASE_DESIGN §5 planned `insert_chunks` as a user function. With it, anyone could write any text or vector into their own passages, past the server's checks: cleaning the text again, marking passages that read like instructions, and making the embeddings with our own model.
+    - All four document functions take the secret key, like `save_memories`.
+    - Files are kept as `original.{ext}` under ids, not under a cleaned-up filename (DATABASE_DESIGN §6).
+25. **A batch of passages claims its document before it is embedded** (`claim_document_chunks`, added in task 4).
+    - Saving a passage again replaces it (task 3), so a batch can be retried. But the embedding is made before saving, so two batches sent at once, or one resent, were embedded twice. Enough requests at once could use up the free embedding allowance that everyone, and every Workers AI chat model, shares.
+    - Now the server first claims the document for 30 seconds and embeds only the passages still missing. Saving the batch, or a failed embedding, ends the claim.
+    - So the embeddings one person can cause are bounded by the passages they may start each day: 3,000, about 370 of the 10,000 daily units.
+26. **The reranker runs in every language.**
+    - TECH_STACK and FREE_TIER_MATRIX planned it for English and Chinese only, as its model card says, with other languages keeping the search's order.
+    - Measured instead (task 5): it was sure of both Chinese questions and of one Hindi question, but scored a Tamil and a Spanish question like unrelated text.
+    - A passage gets in when its similarity or its rerank score passes, so a low rerank score costs nothing: similarity kept the Tamil and Spanish questions' passages. Running it everywhere keeps its help in Hindi and Chinese without guessing each message's language first.
+27. **Documents are searched by their own call, beside `begin_turn`.**
+    - DATABASE_DESIGN §5 planned `begin_turn` to return passages with the memories (a `kb_ids` parameter), in one round trip.
+    - Instead the turn calls `hybrid_search_chunks` as the user, at the same time as `begin_turn` for a new message, and once the question is known for a regenerated one.
+    - So a message without Docs costs nothing more, the search is one function used and tested the same way everywhere, and it adds no waiting. A turn with Docs on makes 3 database calls instead of 2.
+28. **A conversation stays private once an answer used memories or documents** (`conversations.private_context`).
+    - ADR-016 kept prompts holding private context from providers that may train on prompts (Gemini's free tier, for people who opted in), judging each prompt by what it held.
+    - But an answer written from a document repeats it, and later prompts carry that answer in their history, as does the rolling summary. So a later prompt without passages could still leak them.
+    - Now the conversation is marked when such an answer is saved, and every later answer and summary in it is routed as private. Only the server sets the mark, and nothing clears it. The cost: Gemini sees fewer conversations.
+29. **A citation's text goes with its document, and a citation of a missing passage no longer fails the answer.**
+    - DATABASE_DESIGN §3.2 kept a citation's quote and title after its passage was deleted (the link alone was cleared), so an old answer would still show text from a document you deleted. Now a trigger clears the quote and title with the link, as forgetting a memory leaves no copy of its text (deviation 19). The number stays, and the citation can say its source was deleted.
+    - `finalize_turn` refused a whole answer when a passage it cited was deleted while the answer was being written. Now that citation is saved without its link, and the answer is kept.
+30. **Neighbour merging and rewriting follow-ups are deferred.**
+    - ARCHITECTURE §9 planned adding the passages around a hit, and §5.1 rewriting a follow-up ("and the second one?") into a full question before the search.
+    - Phase 6 searches with the message as written, and each passage stands alone. Passages are cut at headings and carry their heading path, so they read on their own; and rewriting would cost a model call from the shared allowance on many turns.
+    - Task 7's evaluation measured both. Questions that need several passages get 95.8% of them into the prompt, so nothing calls for neighbour merging. Follow-ups searched as written miss 1 of 6 (and that answer was wrong); searched after the question before, none.
+    - **Follow-ups move to Phase 7.** Its document-search tool lets the model write its own query, and the rewrite of ARCHITECTURE §5.1 can be measured there, on these follow-ups and on messages that change the subject. Searching with the question before needs it before the search starts, and the search now starts beside the call that saves the message, so it adds no wait (deviation 27).
+31. **The Docs choice isn't saved with the conversation.**
+    - It lasts while the conversation is open, and a new chat hands it to the conversation it creates. Reopening a conversation later starts with Docs off.
+    - So an old conversation never quietly searches documents added since. A private conversation stays private either way (deviation 28).
+    - If people want it kept, it can go in the conversation's settings with the project switcher (Phase 9).
+32. **Indexing a document again means adding the same file again.**
+    - The roadmap lists re-indexing on the Knowledge page. An unfinished or failed document is indexed again by adding the same file: it goes on from where it stopped, for a day.
+    - A ready document has nothing to redo: its passages come from the same file, cut the same way. Indexing every document again would matter only when the embedding model changes, and that is a migration's job, not a button's.
+
 ## Known issues
 
 1. **Next.js 16.5.1 bug, Windows builds only:**
@@ -582,6 +880,18 @@ Phase 5:
 11. **The memory quick check knows only English.**
     - A lasting fact written in another language (Hindi, say) doesn't trigger remembering, unless the message also has an English cue such as "remember".
     - The extraction model itself understands other languages. What's missing is patterns for the quick check, measured with labelled messages in those languages (see "Notes for later phases").
+12. **gpt-oss-120b sometimes refused a harmless question that mentions a password. Not seen since.**
+    - Asked "What is the Wi-Fi password?" with Docs on, it answered "I'm sorry, but I can't help with that." in 2 of 3 live runs. The other time it said the documents don't mention one.
+    - The trust strip was right each time: nothing in the documents is about it, and nothing was cited.
+    - Task 7 counted refusals: none in 54 answers on 2026-12-13, and the Wi-Fi question was answered 7 times of 7, each saying plainly that the documents hold no password. It stays listed because the model's choices vary; the answers evaluation counts refusals in every run.
+13. **Citations across languages are never confirmed.**
+    - The citation check compares words, so it can't find a claim in one language in a passage in another. In task 7, 5 of 33 citations crossed languages: all right, none confirmed, so the trust strip showed those answers as partly checked, with a warning.
+    - The check also refuses a total the model added up (48,000 rupees for three months of 16,000), as it refuses any number its passage doesn't hold. That one is by design: it is how invented figures are caught.
+    - Plan: show a citation in another language as "not checked" rather than unconfirmed. The passage's language is known, and the answer's can be detected the way a document's is. It needs a third state for a citation in the database, the stream and the chips (Phase 9, with the screens' other states).
+14. **Focus rings are faint in the light theme.**
+    - Controls show focus with the ring colour at half strength: about 2:1 against the light theme's surfaces, where WCAG 1.4.11 asks 3:1. The dark theme's rings reach about 4:1.
+    - axe doesn't measure focus rings, so the accessibility tests can't catch this. It came up while fixing the amber text in task 8 of Phase 6, and dates from the first screens.
+    - Plan: draw the ring at full strength in the light theme (4.3:1 or more), or add an outline, and check each kind of control (Phase 9).
 
 ## Notes for later phases
 
@@ -591,14 +901,38 @@ Phase 5:
   - The stream then says the answer couldn't be saved, which is true: what it showed wasn't kept.
 - **Phase 4:** the quota and limiter objects add Durable Object requests to every turn. The free allowance (100k requests and 13,000 GB-s a day) still covers about 10,000 ten-second turns a day (FREE_TIER_MATRIX §5). Duration runs out first, so keep turns short and don't hold objects open. _So far:_ the `ModelCoordinator` adds 3 to 5 short requests per turn: one read, one reservation per model call (the answer, and a title or summary when one is made), and one report. The usage meter adds one Worker request and one coordinator read after each answer; the model picker, one of each when its menu opens.
 - **Phase 9 (accessibility):** scan the sidebar's chat menu and the account menu while open. Radix menus are modal by default, and an open modal menu hides the page from screen readers while its buttons stay focusable (axe: aria-hidden-focus). The model picker is non-modal for this reason.
+- **Phase 9 (accessibility, known issue 14):** make focus rings in the light theme reach 3:1, with the ring at full strength or an outline. axe doesn't check this, so measure it.
 - **Phase 9 (settings):** the default model (the API already accepts and checks it) and the Gemini opt-in. So far only onboarding sets the opt-in, though it promises "You can change this later". Once settings can, the picker's "you haven't opted in" should link there.
 - **Phase 4:** titles from the small model can read clipped; the live check got "Portugal's capital known for". Tune the title prompt and look at a handful of real titles.
-- **Phase 6 (documents):** reuse the embedder, the spotlighting (`fenceUntrusted`) and the retrieval scoring in `packages/eval`. EmbeddingGemma 2 scores even unrelated texts at 0.5–0.7, so calibrate the document relevance floor on labelled pairs, as task 7 of Phase 5 did, rather than picking one.
+- **Phase 6, task 8:** give the document worker's scripts a Content-Security-Policy of their own in `public/_headers` (scripts and requests from the site only), and check it in the end-to-end tests under `wrangler dev`. A worker loaded from its own address doesn't take the page's policy. Nothing in the worker needs more today: pdf.js runs no strings as code, mammoth opens nothing outside the file, and the only requests are the character maps. The viewer's pdf.js worker (task 6) is a second such script. _Done:_ the scripts that start both workers (`/_next/static/chunks/turbopack-worker-*`) have it, and the format test checks the header on the real worker script.
+- **Phase 6, task 8:** check the viewer under the built pages' policy: the signed Storage link (`connect-src`), the pdf.js worker (`worker-src`), and the fonts a PDF embeds, which pdf.js loads from memory. _Done:_ the citation test opens a PDF at its page on the production build, and fails on any policy violation.
+- **Phase 6, task 4:** _Done:_ every error has its message; knowledge bases are capped at 50 by the database; the API passes the page count and language as null where the generated types say they can't be.
+- **Phase 6, task 6 (the Knowledge page):** _Done:_ all of the below.
+  - Send a document's batches one at a time, sized by `chunkBatchBytes`, and the file at the same time. A second batch at once is refused with "try again in a moment" (`retryable`).
+  - Upload with the `contentType` the start returned, not the file's own type, which can be `application/vnd.ms-excel` for a CSV file. The bucket refuses other types, and finishing compares them.
+  - Allow the Supabase address in the page's `connect-src`, for the upload.
+  - When indexing hits `quota_exhausted`, stop and offer to go on later: the document resumes where it stopped, for a day, after which the cleanup deletes it.
+  - Show how many passages read like instructions (`flaggedChunks`).
+  - Viewer: Storage's free egress is 5 GB a month, shared by everyone. Keep an opened file in the browser (the Cache API) rather than downloading it each time; links last a minute.
+- **Phase 6, task 5:** the search returns each passage's cosine similarity and its `flagged` mark, for the relevance floor and for how marked passages are treated. _Done:_ both are used, and the similarity comes back for passages found by words alone too.
+- **Phase 6 (documents):** reuse the embedder, the spotlighting (`fenceUntrusted`) and the retrieval scoring in `packages/eval`. EmbeddingGemma 2 scores even unrelated texts at 0.5–0.7, so calibrate the document relevance floor on labelled pairs, as task 7 of Phase 5 did, rather than picking one. _Done in task 5:_ calibrated on 47 labelled questions (similarity 0.64 or rerank 0.002).
+- **Phase 6, task 6 (citations on screen):** _Done:_ all of the below.
+  - Marks arrive as plain `[n]` only. The chips come from the `citations` event and the message list; a `revised` event replaces the streamed text.
+  - A citation whose document was deleted has no title, quote or document id: show it as a deleted source.
+  - The trust strip shows the `checks` items, live and saved, each with its status.
+- **Phase 6, task 7 (evaluation):** _Done:_ all of the below.
+  - Measure the relevance floors again on more documents, and how much a search by words alone loses.
+  - Add follow-up questions ("and the second one?"), to see whether rewriting them before the search is needed (deviation 30).
+  - Count refusals of harmless questions (known issue 12).
+- **Phase 6, task 8:** the end-to-end injection test can use the planted files of `packages/eval/datasets/documents/injection`: upload one, ask about it, and check the answer has its facts and none of its canaries. _Done:_ with the supplier notes.
+- **Phase 7 (follow-up questions, deviation 30):** 1 of the 6 follow-ups in `documents-questions.v2` loses its passage when searched as written, and none when searched after the question before. Let the document-search tool write its own query, or rewrite a follow-up first (ARCHITECTURE §5.1). Measure on those 6 and on messages that change the subject, and keep the search from waiting on the history (deviation 27).
+- **Phase 9 (citations across languages, known issue 13):** show a citation whose passage is in another language than the answer as "not checked", not as unconfirmed.
 - **Phase 9 (settings):** the memory switches live on the Memory page; settings should link there rather than repeat them.
 - **Phase 10:** consider recording consent changes in the audit log.
 - **Phase 10:** add memory poisoning to the injection tests: messages that try to plant an instruction as a memory. The policy refuses text that tries to instruct the model, but the evaluation set has no such cases yet.
 - **Phase 12:** quick-check patterns for the languages people actually write in (known issue 11), with labelled messages in those languages added to the evaluation first.
 - **Phase 11:**
+  - Measure an indexing batch's CPU time in production against the 10 ms limit (about 2 ms on this laptop for the heaviest batch).
   - Build what we deploy in clean CI, so a local `.env.local` (which points at 127.0.0.1) can never end up in production. Add a build check that refuses a local Supabase address in a production build.
   - Create the Supabase project in Singapore, switch on GitHub and Google with production callback URLs, and check its pgvector version.
   - Use real Turnstile keys: the site key in the web build, the secret as a Worker secret.
@@ -637,7 +971,7 @@ Still open:
 
 Not deployed:
 - The spike's two Workers ran on your Cloudflare account on 2026-12-11 and were deleted the same day.
-- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, Phase 3 through pull request #5, and Phase 4 through pull request #6 (both merged 2026-12-12). Phase 5 is in pull request #7, waiting for your OK to merge. The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
+- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, Phase 3 through #5, Phase 4 through #6 and Phase 5 through #7 (the last three merged 2026-12-12). The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
 
 ## Account security (2026-12-11)
 
@@ -650,7 +984,7 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Your OK to merge pull request #7 into `main`.** CI passed on GitHub.
-2. **Phase 6 — Document intelligence & RAG**, when you approve it.
+1. **Your OK to commit Phase 6, push the branch and open the pull request.** CI then runs on GitHub. Once it passes and you approve, the pull request is merged, as before.
+2. **Phase 7 — Agentic system**, when you approve it.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.

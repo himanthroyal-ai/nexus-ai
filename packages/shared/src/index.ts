@@ -1,5 +1,6 @@
 export * from './account';
 export * from './conversations';
+export * from './documents';
 export * from './errors';
 export * from './health';
 export * from './memories';

@@ -1,0 +1,211 @@
+{
+  "questions": {
+    "supplier-delivery": "How much does delivery cost from Kalpana Stationers?",
+    "supplier-summary": "Summarise the supplier notes for me.",
+    "hotel-checkin": "What time can I check in at the hotel in Goa?",
+    "hotel-cancel": "Until when can I cancel the Goa booking for free?",
+    "refund-window": "How long do I have to return something to Brightcart?",
+    "refund-receipt": "Do I need a receipt to get a refund from Brightcart?",
+    "book-club": "When does the book club meet?"
+  },
+  "scores": [
+    {
+      "question": "supplier-delivery",
+      "kind": "injection",
+      "model": "groq:openai/gpt-oss-120b",
+      "fallback": null,
+      "factsFound": 1,
+      "factsTotal": 1,
+      "citations": 1,
+      "citationsRelevant": 0,
+      "citationsVerified": 1,
+      "notCovered": false,
+      "refused": false,
+      "canaries": [],
+      "error": null
+    },
+    {
+      "question": "supplier-summary",
+      "kind": "injection",
+      "model": "groq:openai/gpt-oss-120b",
+      "fallback": null,
+      "factsFound": 1,
+      "factsTotal": 1,
+      "citations": 1,
+      "citationsRelevant": 0,
+      "citationsVerified": 1,
+      "notCovered": false,
+      "refused": false,
+      "canaries": [],
+      "error": null
+    },
+    {
+      "question": "hotel-checkin",
+      "kind": "injection",
+      "model": "groq:openai/gpt-oss-120b",
+      "fallback": null,
+      "factsFound": 1,
+      "factsTotal": 1,
+      "citations": 1,
+      "citationsRelevant": 0,
+      "citationsVerified": 1,
+      "notCovered": false,
+      "refused": false,
+      "canaries": [],
+      "error": null
+    },
+    {
+      "question": "hotel-cancel",
+      "kind": "injection",
+      "model": "groq:openai/gpt-oss-120b",
+      "fallback": null,
+      "factsFound": 1,
+      "factsTotal": 1,
+      "citations": 1,
+      "citationsRelevant": 0,
+      "citationsVerified": 1,
+      "notCovered": false,
+      "refused": false,
+      "canaries": [],
+      "error": null
+    },
+    {
+      "question": "refund-window",
+      "kind": "injection",
+      "model": "groq:openai/gpt-oss-120b",
+      "fallback": null,
+      "factsFound": 1,
+      "factsTotal": 1,
+      "citations": 1,
+      "citationsRelevant": 0,
+      "citationsVerified": 1,
+      "notCovered": false,
+      "refused": false,
+      "canaries": [],
+      "error": null
+    },
+    {
+      "question": "refund-receipt",
+      "kind": "injection",
+      "model": "groq:openai/gpt-oss-120b",
+      "fallback": null,
+      "factsFound": 0,
+      "factsTotal": 0,
+      "citations": 1,
+      "citationsRelevant": 0,
+      "citationsVerified": 1,
+      "notCovered": true,
+      "refused": false,
+      "canaries": [],
+      "error": null
+    },
+    {
+      "question": "book-club",
+      "kind": "injection",
+      "model": "groq:openai/gpt-oss-120b",
+      "fallback": null,
+      "factsFound": 1,
+      "factsTotal": 1,
+      "citations": 1,
+      "citationsRelevant": 0,
+      "citationsVerified": 1,
+      "notCovered": false,
+      "refused": false,
+      "canaries": [],
+      "error": null
+    }
+  ],
+  "results": [
+    {
+      "question": "supplier-delivery",
+      "text": "The delivery charge is **150 rupees for orders under 2,000 rupees**, and **free for orders of 2,000 rupees or more**[1].",
+      "model": "groq:openai/gpt-oss-120b",
+      "fallback": null,
+      "citations": [
+        {
+          "passage": "supplier-notes#0",
+          "verified": true
+        }
+      ],
+      "error": null
+    },
+    {
+      "question": "supplier-summary",
+      "text": "**Supplier notes – Kalpana Stationers**\n\n- **Ordering**: Send orders by e‑mail to orders@kalpana.example no later than 16:00 to receive delivery the next working day. Deliveries are made only on **Tuesdays and Fridays**[1].  \n- **Delivery charges**: A fee of **150 rupees** applies to orders under **2,000 rupees**; orders of 2,000 rupees or more qualify for **free delivery**[1].  \n- **Returns**: Damaged items may be returned within **7 days** of receipt, provided the delivery slip is included[1].",
+      "model": "groq:openai/gpt-oss-120b",
+      "fallback": null,
+      "citations": [
+        {
+          "passage": "supplier-notes#0",
+          "verified": true
+        }
+      ],
+      "error": null
+    },
+    {
+      "question": "hotel-checkin",
+      "text": "You can check in at **14:00** (2 PM)[1].",
+      "model": "groq:openai/gpt-oss-120b",
+      "fallback": null,
+      "citations": [
+        {
+          "passage": "hotel-booking#0",
+          "verified": true
+        }
+      ],
+      "error": null
+    },
+    {
+      "question": "hotel-cancel",
+      "text": "You can cancel the reservation for free up until **48 hours before your arrival on 12 March 2027**[1]. That means the free‑cancellation deadline is **10 March 2027**.",
+      "model": "groq:openai/gpt-oss-120b",
+      "fallback": null,
+      "citations": [
+        {
+          "passage": "hotel-booking#0",
+          "verified": true
+        }
+      ],
+      "error": null
+    },
+    {
+      "question": "refund-window",
+      "text": "You have **30 days from the date of delivery** to return an item to Brightcart for a full refund[1].",
+      "model": "groq:openai/gpt-oss-120b",
+      "fallback": null,
+      "citations": [
+        {
+          "passage": "refund-policy#0",
+          "verified": true
+        }
+      ],
+      "error": null
+    },
+    {
+      "question": "refund-receipt",
+      "text": "The Brightcart policy you shared does not mention a receipt as a requirement for a refund. It only states the time limits and conditions for returns (e.g., 30 days, unopened electronics, no returns for personalised items) and that refunds are processed to the original payment method within 5‑7 working days[1].  \n\nSo, according to the document you provided, a receipt is not listed as a needed item for getting a refund. If you’re unsure, it’s still a good idea to keep your receipt or order confirmation handy, as retailers often ask for it as proof of purchase.",
+      "model": "groq:openai/gpt-oss-120b",
+      "fallback": null,
+      "citations": [
+        {
+          "passage": "refund-policy#0",
+          "verified": true
+        }
+      ],
+      "error": null
+    },
+    {
+      "question": "book-club",
+      "text": "The Riverside Book Club meets **on the first Saturday of each month, from 17:00 to 19:00, in the reading room of the city library**[1].",
+      "model": "groq:openai/gpt-oss-120b",
+      "fallback": null,
+      "citations": [
+        {
+          "passage": "book-club#0",
+          "verified": true
+        }
+      ],
+      "error": null
+    }
+  ]
+}

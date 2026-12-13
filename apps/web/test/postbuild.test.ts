@@ -118,7 +118,9 @@ describe('postbuild', () => {
     await put('index.html', PAGE);
     await postbuild(outDir, { csp: { supabaseUrl: 'https://abc.supabase.co' } });
     expect(await read('index.html')).toContain(
-      "connect-src 'self' https://abc.supabase.co/auth/v1/;",
+      "connect-src 'self' https://abc.supabase.co/auth/v1/ " +
+        'https://abc.supabase.co/storage/v1/object/upload/sign/ ' +
+        'https://abc.supabase.co/storage/v1/object/sign/;',
     );
   });
 

@@ -32,6 +32,8 @@ function message(
     fallback: null,
     memories: [],
     forgottenMemories: 0,
+    citations: [],
+    checks: [],
     ...fields,
   };
 }
@@ -175,6 +177,34 @@ describe('chatReducer: a turn', () => {
     );
     expect(find(state, 'a1')).toMatchObject({ memories: used, forgottenMemories: 0 });
     expect(find(state, 'u1')?.memories).toEqual([]);
+  });
+
+  it('takes the saved text, the citations and the checks of an answer from documents', () => {
+    const citation = {
+      n: 1,
+      sourceType: 'chunk',
+      title: 'Handbook',
+      documentId: '00000000-0000-4000-8000-0000000000d1',
+      page: 2,
+      snippet: 'The library opens at 9 am.',
+      verified: true,
+    } as const;
+    const check = { id: 'citations', label: '1 of 1 citation checked', status: 'pass' } as const;
+    const state = run(
+      firstTurnState('When does it open?'),
+      event(meta('u1', 'a1')),
+      event({ type: 'delta', text: 'At 9 am [1][4].' }),
+      event({ type: 'revised', content: 'At 9 am [1].' }),
+      event({ type: 'citations', citations: [citation] }),
+      event({ type: 'checks', checks: [check] }),
+      event({ type: 'done', status: 'complete' }),
+    );
+    expect(find(state, 'a1')).toMatchObject({
+      content: 'At 9 am [1].',
+      citations: [citation],
+      checks: [check],
+    });
+    expect(find(state, 'u1')).toMatchObject({ citations: [], checks: [] });
   });
 
   it('shows an answer no model could take without a model', () => {

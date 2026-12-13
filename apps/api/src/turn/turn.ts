@@ -3,9 +3,11 @@ import {
   buildContext,
   ChatModelError,
   chatSystemPrompt,
+  checkCitations,
   cleanTitle,
   clip,
   contextDemand,
+  documentChecks,
   estimateMessageTokens,
   estimateTokens,
   INTERNAL_ERROR_MESSAGE,
@@ -34,25 +36,44 @@ import {
   type Exclusion,
   type ModelInfo,
   type ModelQuota,
+  type RankedPassage,
   type Reservation,
   type RouteContext,
   type RoutePlan,
   type Settlement,
   type TokenCount,
 } from '@nexus/core';
-import type { FallbackNotice, FallbackReason, StreamEvent } from '@nexus/shared';
-import type { FailedCall, SideCall, SystemRepo } from '../db/system-repo';
+import type {
+  Check,
+  Citation,
+  DocumentScope,
+  FallbackNotice,
+  FallbackReason,
+  StreamEvent,
+} from '@nexus/shared';
+import type { CitationToSave, FailedCall, SideCall, SystemRepo } from '../db/system-repo';
 import type { ThreadRow, TurnContext, TurnRepo } from '../db/turn-repo';
 import { log, serializeError } from '../log';
 import type { ModelCatalog } from '../providers';
 import { EMBEDDING_TIMEOUT_MS } from '../providers/embeddings';
 import type { CallReport, HealthSnapshot } from '../routing/health';
+import type { Retrieval } from './documents';
 import type { EventSink } from './events';
 import type { QueryEmbedding } from './memory';
 
+/** What the user asked for. `documents`: Docs on, answer from these documents. */
 export type TurnAction =
-  | { readonly kind: 'send'; readonly content: string; readonly parentId: string | null }
-  | { readonly kind: 'regenerate'; readonly assistantId: string };
+  | {
+      readonly kind: 'send';
+      readonly content: string;
+      readonly parentId: string | null;
+      readonly documents?: DocumentScope | undefined;
+    }
+  | {
+      readonly kind: 'regenerate';
+      readonly assistantId: string;
+      readonly documents?: DocumentScope | undefined;
+    };
 
 /** What the Worker hands the TurnRunner: the verified caller and what they asked for. */
 export interface TurnRequest {
@@ -86,6 +107,8 @@ export interface TurnDeps {
   readonly embedder?: EmbeddingModel | undefined;
   /** The message's embedding, made before the turn began, which found its memories. */
   readonly queryEmbedding?: QueryEmbedding | undefined;
+  /** With Docs on: what searching the user's documents found for the message. */
+  readonly documents?: Retrieval | undefined;
   /** A random string for the fences around untrusted text (tests fix it). */
   readonly nonce?: () => string;
   /** The time in milliseconds. */
@@ -143,6 +166,7 @@ export async function runTurn(
   const started = deps.now();
   const calls = callLog(deps, request.traceId);
   if (deps.queryEmbedding) calls.side.push(deps.queryEmbedding.call);
+  if (deps.documents?.call) calls.side.push(deps.documents.call);
   const route = routeAnswer(deps, request, began, new Date(started));
   const first = route.plan.models[0];
   sink.send({
@@ -174,12 +198,25 @@ export async function runTurn(
   const fallbackFrom = fallbackOrigin(answer.calls);
   // The memories in the prompt of the model that wrote the answer, if it wrote any.
   const usedMemories = text === '' ? [] : (answer.context?.memories ?? []);
+  // With Docs on: the answer without invented citations, what it cites, and what was checked.
+  const sourced = deps.documents && answerSources(deps.documents, answer);
+  const finalText = sourced?.text ?? text;
+  const passages = text === '' ? [] : (answer.context?.passages ?? []);
+  // The answer was written from the user's memories or documents (ADR-016).
+  const privateContext = usedMemories.length > 0 || passages.length > 0;
+  if (passages.some((passage) => passage.flagged)) {
+    // A security event (SECURITY §6.4): the passage went in marked, and only as data.
+    log('warn', 'flagged_passage_used', {
+      traceId: request.traceId,
+      flagged: passages.filter((passage) => passage.flagged).length,
+    });
+  }
 
   // Save before saying "done", so a reload shows exactly what the stream showed.
   let saved = false;
   try {
     const result = await deps.system.finalizeTurn(request.userId, began.assistant_message_id, {
-      content: text,
+      content: finalText,
       status,
       provider: last?.model.provider,
       model: last?.model.id,
@@ -198,6 +235,9 @@ export async function runTurn(
       failedCalls: answer.calls.slice(0, -1).map(failedCall),
       errorCode: userError?.code,
       memoryIds: usedMemories.map((memory) => memory.id),
+      citations: sourced?.citations,
+      checks: sourced?.checks,
+      privateContext,
     });
     saved = result === 'saved';
     // Only a turn that began later closes an open answer, and turns here run one at a time.
@@ -212,6 +252,11 @@ export async function runTurn(
     ? userError
     : new AppError('internal', 'The answer could not be saved. Please try again.');
   const events: StreamEvent[] = [];
+  if (finalText !== text) events.push({ type: 'revised', content: finalText });
+  if (saved && sourced && sourced.citations.length > 0) {
+    events.push({ type: 'citations', citations: sourced.citations.map(citationEvent) });
+  }
+  if (saved && sourced?.checks) events.push({ type: 'checks', checks: [...sourced.checks] });
   if (title !== undefined) events.push({ type: 'title', title });
   if (saved && usedMemories.length > 0) {
     events.push({
@@ -250,6 +295,11 @@ export async function runTurn(
     calls: answer.calls.length,
     fallbackFrom,
     memories: usedMemories.length,
+    documents: deps.documents?.outcome,
+    passages: passages.length,
+    cited: sourced?.citations.length,
+    verified: sourced?.citations.filter((citation) => citation.verified).length,
+    invented: sourced?.invented,
     estimatedPromptTokens: answer.context?.promptTokens,
     inputTokens: usage.input,
     outputTokens: usage.output,
@@ -265,7 +315,8 @@ export async function runTurn(
     await calls.flush();
     if (naming) await naming;
     if (finalStatus === 'complete' && answer.limits) {
-      await updateSummary(deps, request, began, text, answer.limits, calls);
+      const privateHistory = began.private_context || privateContext;
+      await updateSummary(deps, request, began, finalText, answer.limits, calls, privateHistory);
     }
     if (saved && finalStatus !== 'error' && request.action.kind === 'send') {
       await rememberTurn(deps, request, began, calls);
@@ -314,7 +365,7 @@ function routeAnswer(
 ): AnswerRoute {
   let input: Omit<ContextInput, 'limits'>;
   try {
-    input = contextInput(began, now, memoryInput(deps, began, now));
+    input = contextInput(began, now, memoryInput(deps, began, now), documentInput(deps));
   } catch (error) {
     return { plan: { task: 'chat', models: [], excluded: [] }, input: undefined, failure: error };
   }
@@ -325,9 +376,12 @@ function routeAnswer(
       text: input.message,
       promptTokens: demand.promptTokens,
       minimumPromptTokens: demand.minimumPromptTokens,
-      // A prompt with memories never goes to a provider that may train on it (ADR-016).
-      // Documents and attachments join in Phase 6.
-      privateContext: input.memories !== undefined,
+      // A prompt with memories or passages from documents never goes to a provider that may
+      // train on it, nor does one whose history was written from them (ADR-016).
+      privateContext:
+        input.memories !== undefined ||
+        (input.documents?.passages.length ?? 0) > 0 ||
+        began.private_context,
       pinned: pinnedModel(began),
     },
     routeContext(deps, request, began),
@@ -792,11 +846,19 @@ function fenceNonce(deps: Pick<TurnDeps, 'nonce'>): string {
   return deps.nonce?.() ?? crypto.randomUUID().replaceAll('-', '');
 }
 
+/** With Docs on: the passages the answer may use, or why there are none. */
+function documentInput(deps: TurnDeps): ContextInput['documents'] {
+  const { documents } = deps;
+  if (!documents) return undefined;
+  return { outcome: documents.outcome, passages: documents.passages, nonce: fenceNonce(deps) };
+}
+
 /** The prompt's parts, before they are fitted to a model. */
 function contextInput(
   began: TurnContext,
   now: Date,
   memories: ContextInput['memories'],
+  documents: ContextInput['documents'],
 ): Omit<ContextInput, 'limits'> {
   const question = began.thread.at(-1);
   if (question?.role !== 'user') {
@@ -815,6 +877,7 @@ function contextInput(
     history: messages.map(({ role, content }): ChatMessage => ({ role, content })),
     message: question.content,
     ...(memories && { memories }),
+    ...(documents && { documents }),
   };
 }
 
@@ -824,6 +887,77 @@ function requestTokens(messages: readonly { readonly content: string }[]): numbe
     messages.reduce((total, message) => total + estimateMessageTokens(message), 0) +
     REQUEST_OVERHEAD_TOKENS
   );
+}
+
+// ── Sources: citations checked after the answer (ARCHITECTURE §9) ───────────────────────────
+interface AnswerSources {
+  /** The answer without the citation marks that matched no passage. */
+  readonly text: string;
+  readonly citations: readonly (CitationToSave & { readonly passage: RankedPassage })[];
+  readonly invented: readonly number[];
+  /** What was checked, for the trust strip; absent when no text was written. */
+  readonly checks?: readonly Check[] | undefined;
+}
+
+/**
+ * Checks the answer's [n] marks against the passages its prompt held, numbered as there: those
+ * that match none go, the rest are checked against their passages.
+ */
+function answerSources(retrieval: Retrieval, answer: Answer): AnswerSources {
+  const passages = answer.context?.passages ?? [];
+  const report = checkCitations(
+    answer.text,
+    passages.map((passage, index) => ({
+      n: index + 1,
+      title: passage.documentTitle,
+      content: passage.content,
+      headingPath: passage.headingPath,
+      pageStart: passage.pageStart,
+      pageEnd: passage.pageEnd,
+    })),
+  );
+  const citations = report.citations.flatMap((citation) => {
+    const passage = passages[citation.n - 1];
+    return passage
+      ? [
+          {
+            n: citation.n,
+            chunkId: passage.chunkId,
+            title: passage.documentTitle,
+            quote: citation.quote,
+            verified: citation.verified,
+            passage,
+          },
+        ]
+      : [];
+  });
+  return {
+    text: report.text,
+    citations,
+    invented: report.invented,
+    ...(answer.text !== '' && {
+      checks: documentChecks({
+        outcome: retrieval.outcome,
+        passages,
+        report,
+        wordsOnly: retrieval.wordsOnly === true,
+      }),
+    }),
+  };
+}
+
+function citationEvent(citation: CitationToSave & { readonly passage: RankedPassage }): Citation {
+  const { passage } = citation;
+  return {
+    n: citation.n,
+    sourceType: 'chunk',
+    title: citation.title,
+    documentId: passage.documentId,
+    ...(passage.pageStart !== null && { page: passage.pageStart }),
+    passage: passage.ordinal,
+    snippet: citation.quote,
+    verified: citation.verified,
+  };
 }
 
 // ── Side tasks: titles and summaries ────────────────────────────────────────────────────────
@@ -976,6 +1110,7 @@ async function updateSummary(
   answer: string,
   answeredBy: ContextLimits,
   calls: CallLog,
+  privateHistory: boolean,
 ): Promise<void> {
   const thread: ThreadRow[] = [
     ...began.thread,
@@ -997,10 +1132,17 @@ async function updateSummary(
   try {
     const raw = await sideTask(
       deps,
-      routeSide(deps, request, began, {
-        promptTokens,
-        minimumPromptTokens: Math.min(promptTokens, SUMMARY_MINIMUM_PROMPT_TOKENS),
-      }),
+      // A history written from the user's memories or documents is private context too.
+      routeSide(
+        deps,
+        request,
+        began,
+        {
+          promptTokens,
+          minimumPromptTokens: Math.min(promptTokens, SUMMARY_MINIMUM_PROMPT_TOKENS),
+        },
+        privateHistory,
+      ),
       calls,
       'summary',
       {

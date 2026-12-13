@@ -1,9 +1,9 @@
-import { systemRepo } from './db/system-repo';
+import { documentFiles, systemRepo } from './db/system-repo';
 import { log, serializeError } from './log';
 
 /**
  * Hourly, at seven past (wrangler.jsonc `triggers`): model_usage rolled up into daily totals,
- * and expired memories deleted.
+ * expired memories deleted, and abandoned uploads and orphaned files cleared.
  */
 export const USAGE_ROLLUP_CRON = '7 * * * *';
 
@@ -29,5 +29,15 @@ export async function runScheduled(cron: string, env: Cloudflare.Env): Promise<v
     log('info', 'memories_purged', { deleted });
   } catch (error) {
     log('error', 'memory_purge_failed', { error: serializeError(error) });
+  }
+  try {
+    // Documents unfinished for a day are deleted; their files, and any file no document owns
+    // (a failed one's, or one whose deletion didn't reach Storage), go next. A file not deleted
+    // now is returned again the next hour.
+    const { abandoned, paths } = await system.cleanupDocuments();
+    if (paths.length > 0) await documentFiles(env).remove(paths);
+    log('info', 'documents_cleaned', { abandoned, files: paths.length });
+  } catch (error) {
+    log('error', 'document_cleanup_failed', { error: serializeError(error) });
   }
 }

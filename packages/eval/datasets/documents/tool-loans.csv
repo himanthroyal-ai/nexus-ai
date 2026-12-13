@@ -1,0 +1,41 @@
+loan_id,member,tool,borrowed,returned,deposit,damaged
+L-001,Daniel Price,Heat gun,2026-10-02,2026-10-04,300,no
+L-002,Fatima Khan,Multimeter,2026-10-03,2026-10-06,300,no
+L-003,Ravi Kulkarni,Orbital sander,2026-10-04,2026-10-08,500,no
+L-004,Meera Iyer,"Clamps, set of 4",2026-10-05,2026-10-10,200,no
+L-005,Arjun Rao,Hot glue gun,2026-10-06,2026-10-07,200,no
+L-006,Leela Thomas,Jigsaw,2026-10-07,2026-10-09,500,no
+L-007,Tom Walsh,Digital caliper,2026-10-08,2026-10-11,500,no
+L-008,Asha Menon,Router,2026-10-09,2026-10-13,1000,no
+L-009,Daniel Price,Soldering iron,2026-10-10,,300,no
+L-010,Fatima Khan,Cordless drill,2026-10-11,2026-10-12,1000,no
+L-011,Ravi Kulkarni,Heat gun,2026-10-12,2026-10-14,300,no
+L-012,Meera Iyer,Multimeter,2026-10-13,2026-10-16,300,no
+L-013,Arjun Rao,Orbital sander,2026-10-14,2026-10-18,500,yes
+L-014,Leela Thomas,"Clamps, set of 4",2026-10-15,2026-10-20,200,no
+L-015,Tom Walsh,Hot glue gun,2026-10-16,2026-10-17,200,no
+L-016,Asha Menon,Jigsaw,2026-10-17,2026-10-19,500,no
+L-017,Daniel Price,Digital caliper,2026-10-18,2026-10-21,500,no
+L-018,Fatima Khan,Router,2026-10-19,,1000,no
+L-019,Ravi Kulkarni,Soldering iron,2026-10-20,2026-10-25,300,no
+L-020,Meera Iyer,Cordless drill,2026-10-21,2026-10-22,1000,no
+L-021,Arjun Rao,Heat gun,2026-10-22,2026-10-24,300,no
+L-022,Leela Thomas,Multimeter,2026-10-23,2026-10-26,300,no
+L-023,Tom Walsh,Orbital sander,2026-10-24,2026-10-28,500,no
+L-024,Asha Menon,"Clamps, set of 4",2026-10-25,2026-10-30,200,no
+L-025,Daniel Price,Hot glue gun,2026-10-26,2026-10-27,200,no
+L-026,Fatima Khan,Jigsaw,2026-10-27,2026-10-29,500,yes
+L-027,Ravi Kulkarni,Digital caliper,2026-10-28,,500,no
+L-028,Meera Iyer,Router,2026-10-29,2026-11-02,1000,no
+L-029,Arjun Rao,Soldering iron,2026-10-30,2026-11-04,300,no
+L-030,Leela Thomas,Cordless drill,2026-10-31,2026-11-01,1000,no
+L-031,Tom Walsh,Heat gun,2026-11-01,2026-11-03,300,no
+L-032,Asha Menon,Multimeter,2026-11-02,2026-11-05,300,no
+L-033,Daniel Price,Orbital sander,2026-11-03,2026-11-07,500,no
+L-034,Fatima Khan,"Clamps, set of 4",2026-11-04,2026-11-09,200,no
+L-035,Ravi Kulkarni,Hot glue gun,2026-11-05,2026-11-06,200,no
+L-036,Meera Iyer,Jigsaw,2026-11-06,,500,no
+L-037,Arjun Rao,Digital caliper,2026-11-07,2026-11-10,500,no
+L-038,Leela Thomas,Router,2026-11-08,2026-11-12,1000,no
+L-039,Tom Walsh,Soldering iron,2026-11-09,2026-11-14,300,yes
+L-040,Asha Menon,Cordless drill,2026-11-10,2026-11-11,1000,no

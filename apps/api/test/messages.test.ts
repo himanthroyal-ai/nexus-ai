@@ -42,6 +42,8 @@ const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const USER_MESSAGE_ID = '22222222-2222-4222-8222-222222222201';
 const ASSISTANT_ID = '22222222-2222-4222-8222-222222222202';
 const OLD_ANSWER_ID = '22222222-2222-4222-8222-222222222203';
+const DOCUMENT_ID = '22222222-2222-4222-8222-2222222222d1';
+const CHUNK_ID = '22222222-2222-4222-8222-2222222222c1';
 
 interface CallOptions {
   readonly method?: string;
@@ -60,7 +62,8 @@ function call(path: string, init: CallOptions = {}): Promise<Response> {
         body: init.body,
         headers: {
           authorization: `Bearer ${init.token ?? token}`,
-          'content-type': 'application/json',
+          // As the web app sends it: only with a body.
+          ...(init.body !== undefined && { 'content-type': 'application/json' }),
         },
       },
       init.bindings ? { ...env, ...init.bindings } : env,
@@ -146,11 +149,30 @@ function turnContext(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** A passage as hybrid_search_chunks returns it. */
+const passageRow = (overrides: Record<string, unknown> = {}) => ({
+  chunk_id: CHUNK_ID,
+  document_id: DOCUMENT_ID,
+  document_title: 'Library handbook',
+  mime_type: 'application/pdf',
+  language: 'en',
+  ordinal: 0,
+  content: 'The library opens at 9 am on weekdays and closes at 6 pm.',
+  heading_path: 'Opening hours',
+  page_start: 2,
+  page_end: 2,
+  flagged: false,
+  similarity: null,
+  ...overrides,
+});
+
 interface Backend {
   /** The answer of the chat model. */
   readonly answer?: (request: RecordedRequest) => Response;
   /** What begin_turn and begin_regenerate return. */
   readonly begin?: (request: RecordedRequest) => Response;
+  /** What searching the documents returns: nothing, unless a test says. */
+  readonly search?: (request: RecordedRequest) => Response;
   readonly title?: string;
 }
 
@@ -164,6 +186,8 @@ function backend(conversationId: string, options: Backend = {}) {
             options.begin?.(request) ??
             json(turnContext({ title: options.title === undefined ? 'Hi' : '' }))
           );
+        case '/rest/v1/rpc/hybrid_search_chunks':
+          return options.search?.(request) ?? json([]);
         case '/rest/v1/rpc/finalize_turn':
         case '/rest/v1/rpc/save_summary':
         case '/rest/v1/rpc/record_usage':
@@ -527,6 +551,176 @@ describe('POST /api/v1/conversations/{id}/messages', () => {
   });
 });
 
+describe('answers from documents (Docs in the message box)', () => {
+  const ask = (conversationId: string, documents: unknown, content = 'When does it open?') =>
+    call(`/${conversationId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ content, parentId: null, documents }),
+    });
+
+  it('answers from the chosen documents, with the citations checked and saved', async () => {
+    const conversationId = crypto.randomUUID();
+    const requests = interceptFetch(
+      backend(conversationId, {
+        search: () => json([passageRow()]),
+        answer: (request) =>
+          groqAnswer(
+            [
+              delta('The library opens at 9 am on weekdays [1].'),
+              delta(' It also lends laptops [2].'),
+              finish,
+              usage(400, 20),
+              DONE,
+            ],
+            request,
+          ),
+      }),
+    );
+
+    const list = await events(
+      await ask(conversationId, { scope: 'chosen', documentIds: [DOCUMENT_ID] }),
+    ).rest();
+
+    // The search looks only in the chosen document, as the user (Row Level Security).
+    const [search] = rpc(requests, 'hybrid_search_chunks');
+    expect(search?.headers.get('authorization')).toBe(`Bearer ${token}`);
+    expect(bodyOf(search)).toEqual({
+      p_query_text: 'When does it open?',
+      p_match_count: 20,
+      p_document_ids: [DOCUMENT_ID],
+      p_kb_ids: [],
+    });
+    // The passage is in the prompt, fenced as data, with its number and where it is from.
+    const [prompt] = requests.filter(
+      (request) => request.url.href === GROQ_URL && !isTitleRequest(request),
+    );
+    expect(prompt?.body).toContain('[1] Library handbook · PDF, page 2 · Opening hours');
+    expect(prompt?.body).toContain('The library opens at 9 am on weekdays and closes at 6 pm.');
+    // [2] matched no passage: it is taken out of the answer, which is saved without it.
+    const saved = 'The library opens at 9 am on weekdays [1]. It also lends laptops.';
+    expect(list.filter((event) => event.type !== 'delta').map((event) => event.type)).toEqual([
+      'meta',
+      'revised',
+      'citations',
+      'checks',
+      'usage',
+      'done',
+    ]);
+    expect(list.find((event) => event.type === 'revised')).toEqual({
+      type: 'revised',
+      content: saved,
+    });
+    expect(list.find((event) => event.type === 'citations')).toEqual({
+      type: 'citations',
+      citations: [
+        {
+          n: 1,
+          sourceType: 'chunk',
+          title: 'Library handbook',
+          documentId: DOCUMENT_ID,
+          page: 2,
+          passage: 0,
+          snippet: 'The library opens at 9 am on weekdays and closes at 6 pm.',
+          verified: true,
+        },
+      ],
+    });
+    // Workers AI is off here: the message has no embedding, so the search matched words only.
+    const words = {
+      id: 'search',
+      label: 'Searched by words only: the search by meaning was unavailable',
+      status: 'warn',
+    };
+    const checks = [
+      words,
+      { id: 'sources', label: '1 passage from 1 document', status: 'info' },
+      { id: 'citations', label: '1 of 1 citation checked against their passages', status: 'pass' },
+      { id: 'invented', label: 'Removed 1 citation that matched no passage', status: 'warn' },
+    ];
+    expect(list.find((event) => event.type === 'checks')).toEqual({ type: 'checks', checks });
+    const [finalize] = rpc(requests, 'finalize_turn');
+    expect(bodyOf(finalize)).toMatchObject({
+      p_content: saved,
+      p_citations: [
+        {
+          source_type: 'chunk',
+          chunk_id: CHUNK_ID,
+          ordinal: 1,
+          title: 'Library handbook',
+          quote: 'The library opens at 9 am on weekdays and closes at 6 pm.',
+          verified: true,
+        },
+      ],
+      p_checks: { items: checks },
+      // The conversation now holds private context (ADR-016).
+      p_private_context: true,
+    });
+  });
+
+  it('searches all documents, and says when nothing in them is about the message', async () => {
+    const conversationId = crypto.randomUUID();
+    const requests = interceptFetch(backend(conversationId));
+
+    const list = await events(await ask(conversationId, { scope: 'all' })).rest();
+
+    expect(bodyOf(rpc(requests, 'hybrid_search_chunks')[0])).toEqual({
+      p_query_text: 'When does it open?',
+      p_match_count: 20,
+    });
+    const [prompt] = requests.filter(
+      (request) => request.url.href === GROQ_URL && !isTitleRequest(request),
+    );
+    expect(prompt?.body).toContain('nothing in them is about the latest message');
+    expect(list.find((event) => event.type === 'checks')).toEqual({
+      type: 'checks',
+      checks: [
+        {
+          id: 'search',
+          label: 'Searched by words only: the search by meaning was unavailable',
+          status: 'warn',
+        },
+        { id: 'sources', label: 'Nothing in your documents is about this', status: 'info' },
+      ],
+    });
+    expect(list.some((event) => event.type === 'citations')).toBe(false);
+    // Nothing from the documents reached the prompt: the conversation stays as it was.
+    expect(bodyOf(rpc(requests, 'finalize_turn')[0])).toMatchObject({ p_private_context: false });
+  });
+
+  it('answers without the documents when they cannot be searched, and says so', async () => {
+    const conversationId = crypto.randomUUID();
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    interceptFetch(
+      backend(conversationId, {
+        search: () => json({ code: '57014', message: 'canceling statement' }, { status: 500 }),
+      }),
+    );
+
+    const list = await events(await ask(conversationId, { scope: 'all' })).rest();
+
+    expect(answerText(list)).toBe('Hello there.');
+    expect(list.find((event) => event.type === 'checks')).toEqual({
+      type: 'checks',
+      checks: [{ id: 'sources', label: 'Your documents couldn’t be searched', status: 'warn' }],
+    });
+    expect(logged(warn).some((line) => line.includes('document_search_failed'))).toBe(true);
+  });
+
+  it('searches nothing without Docs, and refuses a choice of no documents', async () => {
+    const conversationId = crypto.randomUUID();
+    const requests = interceptFetch(backend(conversationId));
+
+    await events(await send(conversationId)).rest();
+    const none = await ask(conversationId, { scope: 'chosen' });
+    const unknown = await ask(conversationId, { scope: 'web' });
+
+    expect(rpc(requests, 'hybrid_search_chunks')).toHaveLength(0);
+    expect(none.status).toBe(400);
+    expect(unknown.status).toBe(400);
+  });
+});
+
 describe('POST /api/v1/conversations/{id}/messages/{messageId}/regenerate', () => {
   it('writes a new answer to the same question', async () => {
     const conversationId = crypto.randomUUID();
@@ -543,6 +737,31 @@ describe('POST /api/v1/conversations/{id}/messages/{messageId}/regenerate', () =
       p_capacity_left: 1,
     });
     expect(rpc(requests, 'begin_turn')).toHaveLength(0);
+    expect(rpc(requests, 'hybrid_search_chunks')).toHaveLength(0);
+  });
+
+  it('writes the new answer from documents when asked, searching for the question', async () => {
+    const conversationId = crypto.randomUUID();
+    const requests = interceptFetch(backend(conversationId));
+
+    const response = await call(`/${conversationId}/messages/${OLD_ANSWER_ID}/regenerate`, {
+      method: 'POST',
+      body: JSON.stringify({ documents: { scope: 'chosen', knowledgeBaseIds: [DOCUMENT_ID] } }),
+    });
+    const refused = await call(`/${conversationId}/messages/${OLD_ANSWER_ID}/regenerate`, {
+      method: 'POST',
+      body: JSON.stringify({ documents: { scope: 'all' }, extra: true }),
+    });
+
+    expect((await events(response).rest()).at(-1)).toEqual({ type: 'done', status: 'complete' });
+    // The question is the one the saved thread ends with.
+    expect(bodyOf(rpc(requests, 'hybrid_search_chunks')[0])).toEqual({
+      p_query_text: 'Hello',
+      p_match_count: 20,
+      p_document_ids: [],
+      p_kb_ids: [DOCUMENT_ID],
+    });
+    expect(refused.status).toBe(400);
   });
 
   it('counts against the same limit as a new message', async () => {
@@ -592,8 +811,17 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
     citations: {
       ordinal: number;
       source_type: string;
+      title?: string | null;
+      quote?: string | null;
+      verified?: boolean;
+      document_chunks?: {
+        document_id: string;
+        page_start: number | null;
+        ordinal: number;
+      } | null;
       memory_items: { id: string; kind: string; content: string } | null;
     }[] = [],
+    checks: unknown = null,
   ) => ({
     id,
     parent_id: parentId,
@@ -609,9 +837,20 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
     created_at: `2026-12-11T10:0${String(minute)}:00.123456+00:00`,
     fallback_from: fallback?.from ?? null,
     fallback_reason: fallback?.reason ?? null,
+    checks,
     message_feedback: feedback,
-    message_citations: citations,
+    message_citations: citations.map((citation) => ({
+      title: null,
+      quote: null,
+      verified: false,
+      document_chunks: null,
+      ...citation,
+    })),
   });
+  const checks = [
+    { id: 'sources', label: '2 passages from 1 document', status: 'info' },
+    { id: 'citations', label: '1 of 2 citations checked against their passages', status: 'warn' },
+  ];
   const MEMORY_A = '00000000-0000-4000-8000-0000000000e1';
   const MEMORY_B = '00000000-0000-4000-8000-0000000000e2';
 
@@ -624,20 +863,51 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
       if (request.url.pathname === '/rest/v1/messages') {
         // Newest first, as asked.
         return json([
-          row(ASSISTANT_ID, USER_MESSAGE_ID, 'assistant', 2, { rating: 1, reason: null }, null, [
-            {
-              ordinal: 102,
-              source_type: 'memory',
-              memory_items: { id: MEMORY_B, kind: 'fact', content: 'Has a dog named Bruno' },
-            },
-            { ordinal: 1, source_type: 'chunk', memory_items: null },
-            {
-              ordinal: 101,
-              source_type: 'memory',
-              memory_items: { id: MEMORY_A, kind: 'preference', content: 'Prefers short answers' },
-            },
-            { ordinal: 103, source_type: 'memory', memory_items: null },
-          ]),
+          row(
+            ASSISTANT_ID,
+            USER_MESSAGE_ID,
+            'assistant',
+            2,
+            { rating: 1, reason: null },
+            null,
+            [
+              {
+                ordinal: 102,
+                source_type: 'memory',
+                memory_items: { id: MEMORY_B, kind: 'fact', content: 'Has a dog named Bruno' },
+              },
+              // A passage whose document was deleted: no link, title or quote.
+              { ordinal: 3, source_type: 'chunk', memory_items: null },
+              {
+                ordinal: 2,
+                source_type: 'chunk',
+                title: 'Notes.txt',
+                quote: 'Bring your card.',
+                document_chunks: { document_id: DOCUMENT_ID, page_start: null, ordinal: 5 },
+                memory_items: null,
+              },
+              {
+                ordinal: 101,
+                source_type: 'memory',
+                memory_items: {
+                  id: MEMORY_A,
+                  kind: 'preference',
+                  content: 'Prefers short answers',
+                },
+              },
+              {
+                ordinal: 1,
+                source_type: 'chunk',
+                title: 'Library handbook',
+                quote: 'The library opens at 9 am.',
+                verified: true,
+                document_chunks: { document_id: DOCUMENT_ID, page_start: 2, ordinal: 1 },
+                memory_items: null,
+              },
+              { ordinal: 103, source_type: 'memory', memory_items: null },
+            ],
+            { items: checks },
+          ),
           row(
             OLD_ANSWER_ID,
             USER_MESSAGE_ID,
@@ -686,6 +956,31 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
       forgottenMemories: 1,
     });
     expect(list.messages[1]).toMatchObject({ memories: [], forgottenMemories: 0 });
+    // The passages it cited, by their [n], and what was checked.
+    expect(list.messages[2]?.citations).toEqual([
+      {
+        n: 1,
+        sourceType: 'chunk',
+        title: 'Library handbook',
+        documentId: DOCUMENT_ID,
+        page: 2,
+        passage: 1,
+        snippet: 'The library opens at 9 am.',
+        verified: true,
+      },
+      {
+        n: 2,
+        sourceType: 'chunk',
+        title: 'Notes.txt',
+        documentId: DOCUMENT_ID,
+        passage: 5,
+        snippet: 'Bring your card.',
+        verified: false,
+      },
+      { n: 3, sourceType: 'chunk', title: '', snippet: '', verified: false },
+    ]);
+    expect(list.messages[2]?.checks).toEqual(checks);
+    expect(list.messages[1]).toMatchObject({ citations: [], checks: [] });
 
     const query = requests.find((request) => request.url.pathname === '/rest/v1/messages');
     expect(query?.url.searchParams.get('conversation_id')).toBe(`eq.${conversationId}`);
@@ -694,7 +989,8 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
     expect(query?.url.searchParams.get('limit')).toBe('500');
     expect(query?.url.searchParams.get('select')).toContain('message_feedback(rating,reason)');
     expect(query?.url.searchParams.get('select')).toContain(
-      'message_citations(ordinal,source_type,memory_items(id,kind,content))',
+      'message_citations(ordinal,source_type,title,quote,verified,' +
+        'document_chunks(document_id,page_start,ordinal),memory_items(id,kind,content))',
     );
     expect(query?.headers.get('authorization')).toBe(`Bearer ${token}`);
   });

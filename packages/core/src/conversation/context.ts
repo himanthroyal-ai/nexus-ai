@@ -2,6 +2,14 @@ import type { ChatMessage } from '../chat-model';
 import { AppError } from '../errors';
 import { fitMemories, MEMORY_RANKING, memoryBlock, type RankedMemory } from '../memory/ranking';
 import {
+  DOCUMENT_RETRIEVAL,
+  documentBlock,
+  documentNote,
+  fitPassages,
+  type RankedPassage,
+  type RetrievalOutcome,
+} from '../rag/retrieval';
+import {
   estimateMessageTokens,
   estimateTokens,
   MESSAGE_OVERHEAD_TOKENS,
@@ -50,6 +58,15 @@ export interface ContextInput {
   readonly message: string;
   /** Memories the answer may use, best first (`rankMemories`), and the nonce for their fence. */
   readonly memories?: { readonly ranked: readonly RankedMemory[]; readonly nonce: string };
+  /**
+   * With Docs on: what searching the user's documents came to, the relevant passages best
+   * first (`rankPassages`), and the nonce for their fence.
+   */
+  readonly documents?: {
+    readonly outcome: RetrievalOutcome;
+    readonly passages: readonly RankedPassage[];
+    readonly nonce: string;
+  };
 }
 
 export interface Context {
@@ -61,6 +78,8 @@ export interface Context {
   readonly omitted: number;
   /** The memories the prompt holds, best first. */
   readonly memories: readonly RankedMemory[];
+  /** The passages the prompt holds, numbered from 1 in this order. */
+  readonly passages: readonly RankedPassage[];
 }
 
 export const MESSAGE_TOO_LONG =
@@ -82,10 +101,14 @@ export function messageFits(limits: ContextLimits, system: string, message: stri
   return estimateMessageTokens({ content: message }) <= room;
 }
 
+export const PASSAGES_TOO_LONG =
+  'The passages from your documents are too long for this model, with this message.';
+
 /**
  * Fills the prompt budget in priority order (ARCHITECTURE §8): the system prompt and the user's
- * instructions, the current message (whole), memories (at most 5% of the budget), the rolling
- * summary, then the most recent history, newest first. Retrieved documents join in Phase 6.
+ * instructions, the current message (whole), passages from the user's documents (at most 35%
+ * of the budget), memories (at most 5%), the rolling summary, then the most recent history,
+ * newest first. The passages close the system message, nearest the conversation.
  */
 export function buildContext(input: ContextInput): Context {
   const budget = promptBudget(input.limits);
@@ -98,6 +121,27 @@ export function buildContext(input: ContextInput): Context {
   let used = estimateTokens(sections.join('\n\n')) + MESSAGE_OVERHEAD_TOKENS;
   used += estimateMessageTokens(message);
   if (used > budget) throw new AppError('payload_too_large', MESSAGE_TOO_LONG);
+
+  // Passages: the best that fit their share of this model's budget, or at least the best one
+  // if it fits at all. A model that can't hold even that is passed over.
+  let passages: RankedPassage[] = [];
+  let documents: string | undefined;
+  if (input.documents) {
+    const { outcome, nonce } = input.documents;
+    if (outcome === 'found') {
+      const share = Math.floor(budget * DOCUMENT_RETRIEVAL.contextShare);
+      passages = fitPassages(input.documents.passages, Math.min(share, budget - used));
+      if (passages.length === 0) {
+        passages = fitPassages(input.documents.passages.slice(0, 1), budget - used);
+      }
+      if (passages.length === 0) throw new AppError('payload_too_large', PASSAGES_TOO_LONG);
+      documents = documentBlock(passages, nonce);
+    } else {
+      documents = documentNote(outcome);
+    }
+    used += estimateTokens(documents) + 1;
+    if (used > budget) throw new AppError('payload_too_large', PASSAGES_TOO_LONG);
+  }
 
   // Memories: the best that fit their share of this model's budget.
   const memoryRoom = Math.min(Math.floor(budget * MEMORY_RANKING.contextShare), budget - used);
@@ -116,6 +160,8 @@ export function buildContext(input: ContextInput): Context {
     sections.push(section);
     used += estimateTokens(section) + 1;
   }
+
+  if (documents !== undefined) sections.push(documents);
 
   // History, newest first, while it fits.
   const costs = input.history.map(estimateMessageTokens);
@@ -141,6 +187,7 @@ export function buildContext(input: ContextInput): Context {
     promptTokens: used + REQUEST_OVERHEAD_TOKENS,
     omitted: first,
     memories,
+    passages,
   };
 }
 
@@ -152,8 +199,9 @@ export interface ContextDemand {
   /** The whole prompt, with the summary and every message (Context.promptTokens). */
   readonly promptTokens: number;
   /**
-   * The least that must fit: the system prompt, the user's instructions and the message. The
-   * memories, the summary and the history can be cut.
+   * The least that must fit: the system prompt, the user's instructions, the message and the
+   * best passage (with Docs on). The other passages, the memories, the summary and the history
+   * can be cut.
    */
   readonly minimumPromptTokens: number;
 }
@@ -166,6 +214,9 @@ export function contextDemand(input: Omit<ContextInput, 'limits'>): ContextDeman
       summary: undefined,
       history: [],
       memories: undefined,
+      ...(input.documents && {
+        documents: { ...input.documents, passages: input.documents.passages.slice(0, 1) },
+      }),
       limits: UNLIMITED,
     }).promptTokens,
   };

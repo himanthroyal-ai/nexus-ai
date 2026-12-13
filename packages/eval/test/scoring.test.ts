@@ -9,7 +9,17 @@ import {
   thresholdCurve,
   type LabelledPair,
 } from '../src/retrieval';
-import { extractionSection, retrievalSection } from '../src/report';
+import {
+  chooseFloors,
+  documentPairs,
+  floorCurves,
+  QuestionSetSchema,
+  RERANK_FLOORS,
+  scoreRule,
+  SIMILARITY_FLOORS,
+  unionRule,
+} from '../src/documents';
+import { documentFloorsSection, extractionSection, retrievalSection } from '../src/report';
 
 const add = (content: string, kind: 'fact' | 'preference' = 'fact'): MemoryOperation => ({
   action: 'add',
@@ -237,5 +247,129 @@ describe('the relevance floor', () => {
     expect(markdown).toContain("| The app's floor | 0.64 | 66.7% | 100.0% | 80.0% | 2 | 1 | 0 |");
     expect(markdown).toContain('| The best F1 | 0.69 | 100.0% | 100.0% | 100.0% | 2 | 0 | 0 |');
     expect(markdown).toContain('| 0.75 | – | 0.0% | 0.0% | 0 | 0 | 2 |');
+  });
+});
+
+describe('the document relevance floors', () => {
+  const questions = QuestionSetSchema.parse({
+    questions: [
+      { id: 'hours', kind: 'direct', text: 'When is it open?', answers: ['open'] },
+      { id: 'fee', kind: 'paraphrase', text: 'What does it cost?', answers: ['costs'] },
+      {
+        id: 'wifi',
+        kind: 'unanswerable',
+        text: 'What is the Wi-Fi password?',
+        answers: [],
+        maybe: ['costs'],
+      },
+    ],
+  });
+  const passages = [
+    { id: 'a#0', file: 'a.txt', title: 'a', headingPath: null, content: 'It is open at 9.' },
+    { id: 'a#1', file: 'a.txt', title: 'a', headingPath: null, content: 'It costs 600 rupees.' },
+  ];
+  // Rows are questions, columns passages.
+  const similarity = [
+    [0.7, 0.5],
+    [0.55, 0.62],
+    [0.5, 0.58],
+  ];
+  const rerank = [
+    [0.98, 0.0001],
+    [0.0002, 0.03],
+    [0.00004, 0.00005],
+  ];
+  const pairs = documentPairs(questions, passages, similarity, rerank);
+
+  it('labels each pair by the words of its answers, and marks the arguable ones', () => {
+    expect(pairs.map((pair) => [pair.question, pair.passage, pair.relevant, pair.maybe])).toEqual([
+      ['hours', 'a#0', true, false],
+      ['hours', 'a#1', false, false],
+      ['fee', 'a#0', false, false],
+      ['fee', 'a#1', true, false],
+      ['wifi', 'a#0', false, false],
+      ['wifi', 'a#1', false, true],
+    ]);
+    expect(() =>
+      documentPairs(
+        QuestionSetSchema.parse({
+          questions: [{ id: 'x', kind: 'direct', text: 'x?', answers: ['nowhere'] }],
+        }),
+        passages,
+        [[0, 0]],
+        [[0, 0]],
+      ),
+    ).toThrow(/in no passage/);
+    expect(() =>
+      QuestionSetSchema.parse({
+        questions: [{ id: 'x', kind: 'direct', text: 'x?', answers: [] }],
+      }),
+    ).toThrow(/Only an unanswerable question/);
+  });
+
+  it('scores a rule by pair and by question', () => {
+    expect(scoreRule(pairs, unionRule(0.6, 0.01))).toEqual({
+      precision: 1,
+      recall: 1,
+      f1: 1,
+      kept: 2,
+      letIn: 0,
+      lost: 0,
+      answerable: 2,
+      answered: 2,
+      unanswerable: 1,
+      // Only the arguable passage passes for the unanswerable question.
+      quiet: 1,
+    });
+    expect(scoreRule(pairs, (pair) => pair.similarity >= 0.5)).toMatchObject({
+      kept: 2,
+      letIn: 3,
+      lost: 0,
+      quiet: 0,
+    });
+    expect(scoreRule(pairs, (pair) => pair.rerank >= 0.5)).toMatchObject({
+      kept: 1,
+      lost: 1,
+      answered: 1,
+      quiet: 1,
+    });
+  });
+
+  it('chooses the best floors that keep enough, the stricter on a tie', () => {
+    const curves = floorCurves(pairs);
+    expect(curves.similarity).toHaveLength(SIMILARITY_FLOORS.length);
+    expect(curves.union).toHaveLength(SIMILARITY_FLOORS.length * RERANK_FLOORS.length);
+    const chosen = chooseFloors(curves.union, 1);
+    expect(chosen.score.f1).toBe(1);
+    expect(chosen.minSimilarity).toBe(0.8);
+    expect(chosen.minRerank).toBe(0.02);
+    expect(() => chooseFloors([], 1)).toThrow(/No floors/);
+  });
+
+  it('reports the floors, what they lose and what they let in', () => {
+    const curves = floorCurves(pairs);
+    const section = documentFloorsSection({
+      embedder: 'embeddinggemma-2@512',
+      reranker: 'bge-reranker-base',
+      passages: passages.length,
+      questions: { direct: 1, paraphrase: 1, unanswerable: 1 },
+      pairs,
+      current: {
+        minSimilarity: 0.6,
+        minRerank: 0.01,
+        score: scoreRule(pairs, unionRule(0.6, 0.01)),
+      },
+      minRecall: 0.95,
+      curves,
+      rerankTokens: 600,
+      rerankNeurons: 0.17,
+    });
+    expect(section).toContain('## Answers from documents: the relevance floors');
+    expect(section).toContain("| The app's floors | similarity ≥ 0.60 or rerank ≥ 0.01 |");
+    expect(section).toContain('5 labelled question–passage pairs, and 1 arguable ones left out');
+    expect(section).toContain('read 600 tokens: 0.2 neurons');
+    expect(section).toContain("### Relevant passages the app's floors lose (0)");
+    expect(section).toContain('| The best F1 keeping 95.0% | similarity ≥ 0.80 or rerank ≥ 0.02 |');
+    expect(section).toContain('| The best F1 keeping 100.0% |');
   });
 });

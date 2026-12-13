@@ -1,6 +1,16 @@
 import { supabaseSettings } from '../config';
 import { postgrest, type Db } from './client';
 
+/** A stalled Storage call fails after this long instead of holding the request open. */
+const STORAGE_TIMEOUT_MS = 10_000;
+
+function secretKey(env: Cloudflare.Env): string {
+  // Typed as a string, but an unset secret is undefined at runtime.
+  const key: string | undefined = env.SUPABASE_SECRET_KEY;
+  if (!key) throw new Error('Missing setting: SUPABASE_SECRET_KEY must be set');
+  return key;
+}
+
 /**
  * The secret-key client. It bypasses Row Level Security, so it is quarantined (SECURITY §3.4):
  * only system-repo.ts may import this module, and only this module may read the secret key.
@@ -8,9 +18,32 @@ import { postgrest, type Db } from './client';
  */
 export function systemDb(env: Cloudflare.Env): Db {
   const { url } = supabaseSettings(env);
-  // Typed as a string, but an unset secret is undefined at runtime.
-  const secretKey: string | undefined = env.SUPABASE_SECRET_KEY;
-  if (!secretKey) throw new Error('Missing setting: SUPABASE_SECRET_KEY must be set');
   // The gateway maps the secret key to the service role; it is never sent as a bearer token.
-  return postgrest(url, { apikey: secretKey });
+  return postgrest(url, { apikey: secretKey(env) });
+}
+
+/** Storage requests with the secret key, quarantined like `systemDb`. */
+export interface SystemStorage {
+  /** The project's Storage API, e.g. https://<ref>.supabase.co/storage/v1 */
+  readonly url: string;
+  /** A request to `url` + `path`, failing after 10 seconds unless `init.signal` says sooner. */
+  fetch(path: string, init?: RequestInit): Promise<Response>;
+}
+
+export function systemStorage(env: Cloudflare.Env): SystemStorage {
+  const { url } = supabaseSettings(env);
+  const key = secretKey(env);
+  const base = `${url}/storage/v1`;
+  return {
+    url: base,
+    fetch(path, init = {}) {
+      const headers = new Headers(init.headers);
+      headers.set('apikey', key);
+      return fetch(`${base}${path}`, {
+        ...init,
+        headers,
+        signal: init.signal ?? AbortSignal.timeout(STORAGE_TIMEOUT_MS),
+      });
+    },
+  };
 }

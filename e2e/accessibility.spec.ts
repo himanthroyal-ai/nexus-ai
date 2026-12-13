@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { expect, signInAs, test } from './fixtures';
+import { addFiles, askDocuments } from './support/documents';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -59,6 +60,34 @@ for (const theme of ['dark', 'light'] as const) {
 
     // Cloudflare's widget is a third-party iframe; our own markup is what is checked here.
     expect(await seriousViolations(page, ['iframe[src*="challenges.cloudflare.com"]'])).toEqual([]);
+  });
+
+  test(`the Knowledge page and the viewer have no serious accessibility violations (${theme})`, async ({
+    memberPage: page,
+  }) => {
+    await useTheme(page, theme);
+    // A ready document, and one with a passage that reads like instructions.
+    await addFiles(page, 'handbook.pdf', 'injection/supplier-notes.md');
+    await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
+    expect(await seriousViolations(page)).toEqual([]);
+
+    await page.getByRole('button', { name: 'handbook: show its passages' }).click();
+    const viewer = page.getByRole('dialog', { name: 'handbook' });
+    await expect(viewer.getByText('Page 1 of 3')).toBeVisible();
+    await viewer.getByRole('button', { name: 'Passages' }).click();
+    await expect(viewer.getByText('Passage 1')).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
+  });
+
+  test(`an answer with citations has no serious accessibility violations (${theme})`, async ({
+    memberPage: page,
+  }) => {
+    await useTheme(page, theme);
+    await addFiles(page, 'handbook.pdf');
+    await askDocuments(page, 'When is the workshop open on weekdays?');
+    await page.getByRole('button', { name: 'Source 1: handbook, page 2' }).first().click();
+    await expect(page.getByText('Checked against the passage')).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
   });
 }
 

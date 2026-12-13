@@ -139,11 +139,6 @@ select throws_ok(
   format($$ select public.finalize_turn(%L, %L, 'x', 'complete') $$,
          '22222222-2222-4222-8222-222222222222', tests.turn_id('t1', 'assistant_message_id')),
   'P0002', 'assistant_message_not_open', 'finalize_turn refuses the wrong owner');
-select throws_ok(
-  format($$ select public.finalize_turn(%L, %L, 'x', 'complete',
-              '[{"ordinal": 1, "source_type": "chunk", "chunk_id": "db000000-0000-4000-8000-000000000002"}]') $$,
-         '11111111-1111-4111-8111-111111111111', tests.turn_id('t1', 'assistant_message_id')),
-  '23503', null, 'an answer cannot cite another user''s document');
 select is(
   (select status from public.messages where id = tests.turn_id('t1', 'assistant_message_id')),
   'pending', 'a refused finalize changes nothing');
@@ -151,7 +146,9 @@ select is(
 select lives_ok(
   format($$ select public.finalize_turn(%L, %L, 'Two plus two is four. [1]', 'complete',
               '[{"ordinal": 1, "source_type": "chunk", "chunk_id": "da000000-0000-4000-8000-000000000002",
-                 "quote": "Two plus two is four.", "verified": true}]',
+                 "quote": "Two plus two is four.", "verified": true},
+                {"ordinal": 2, "source_type": "chunk", "chunk_id": "db000000-0000-4000-8000-000000000002",
+                 "quote": "B''s text"}]',
               '{"grounded": true}',
               '{"provider": "groq", "model": "groq:test-model", "input_tokens": 120,
                 "output_tokens": 30, "latency_ms": 850}') $$,
@@ -165,9 +162,14 @@ select results_eq(
   'the answer, its model, token counts and checks are stored');
 select results_eq(
   $$ select ordinal, source_type, chunk_id, verified from public.message_citations
-     where message_id = tests.turn_id('t1', 'assistant_message_id') $$,
+     where message_id = tests.turn_id('t1', 'assistant_message_id') and ordinal = 1 $$,
   $$ values (1::smallint, 'chunk'::text, 'da000000-0000-4000-8000-000000000002'::uuid, true) $$,
   'its citation is stored');
+select results_eq(
+  $$ select chunk_id, quote from public.message_citations
+     where message_id = tests.turn_id('t1', 'assistant_message_id') and ordinal = 2 $$,
+  $$ values (null::uuid, null::text) $$,
+  'an answer cannot cite another user''s document: the citation keeps no link to it, nor its text');
 select results_eq(
   $$ select provider_id, model_id, purpose, outcome, input_tokens, output_tokens
      from public.model_usage where owner_id = '11111111-1111-4111-8111-111111111111' $$,
@@ -242,10 +244,10 @@ select lives_ok(
 with d as (delete from public.documents where id = 'da000000-0000-4000-8000-000000000001' returning 1)
 select is((select count(*)::int from d), 1, 'a user can delete their document');
 select results_eq(
-  $$ select chunk_id, quote from public.message_citations
-     where message_id = tests.turn_id('t1', 'assistant_message_id') $$,
-  $$ values (null::uuid, 'Two plus two is four.'::text) $$,
-  'answers keep their citations after the document goes, without the link');
+  $$ select ordinal, chunk_id, quote from public.message_citations
+     where message_id = tests.turn_id('t1', 'assistant_message_id') order by ordinal $$,
+  $$ values (1::smallint, null::uuid, null::text), (2::smallint, null::uuid, null::text) $$,
+  'answers keep their citations after the document goes, without the link or its text');
 
 with d as (delete from public.conversations where id = 'ca000000-0000-4000-8000-000000000001' returning 1)
 select is((select count(*)::int from d), 1, 'a user can delete a conversation, even with an active leaf');

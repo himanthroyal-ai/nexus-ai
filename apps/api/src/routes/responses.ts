@@ -1,6 +1,6 @@
 import { ErrorEnvelopeSchema } from '@nexus/shared';
 
-const errorContent = { 'application/json': { schema: ErrorEnvelopeSchema } } as const;
+export const errorContent = { 'application/json': { schema: ErrorEnvelopeSchema } } as const;
 
 /** OpenAPI security requirement for routes behind requireUser(). */
 export const BEARER = [{ bearerAuth: [] }];

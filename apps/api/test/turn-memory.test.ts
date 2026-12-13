@@ -19,7 +19,7 @@ describe('embedQuery', () => {
       }),
       'What do I like to drink?',
       TRACE_ID,
-      () => (clock += 40),
+      { now: () => (clock += 40) },
     );
 
     expect(calls).toEqual([[['What do I like to drink?'], 'query', expect.any(AbortSignal)]]);
@@ -38,7 +38,7 @@ describe('embedQuery', () => {
     });
   });
 
-  it('goes on without memories when the embedding fails, and says why in the log', async () => {
+  it('goes on without the embedding when it fails, and says why in the log', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const result = await embedQuery(
       embedder(() => Promise.reject(new Error('Workers AI is down'))),
@@ -48,7 +48,28 @@ describe('embedQuery', () => {
 
     expect(result).toBeUndefined();
     expect(warn.mock.calls.map((call) => JSON.stringify(call[0]))).toContainEqual(
-      expect.stringContaining('memory_lookup_skipped'),
+      expect.stringContaining('query_embedding_failed'),
     );
+  });
+
+  it('waits as long as the turn says, then goes on without it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const slow = embedder(
+      (_texts, _kind, signal) =>
+        new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            resolve({ vectors: [[0, 1, 0]], tokens: 1, neurons: 0 });
+          }, 200);
+          signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new Error('aborted'));
+          });
+        }),
+    );
+
+    expect(await embedQuery(slow, 'Hi', TRACE_ID, { timeoutMs: 20 })).toBeUndefined();
+    expect(await embedQuery(slow, 'Hi', TRACE_ID, { timeoutMs: 1_000 })).toMatchObject({
+      vector: [0, 1, 0],
+    });
   });
 });

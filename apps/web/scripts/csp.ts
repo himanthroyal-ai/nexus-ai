@@ -15,16 +15,20 @@ const AVATAR_ORIGINS = [
 ];
 
 /**
- * The browser calls only Supabase Auth (sign-in, token refresh, sign-out); all data goes
- * through our API. A source ending in "/" allows every path below it and nothing else.
+ * The Supabase paths the browser calls itself; all other data goes through our API. Auth:
+ * sign-in, token refresh, sign-out. Storage: only through a short-lived link our API signed
+ * for one file, to send a document's file (`upload/sign`) and to read it back for the viewer
+ * (`sign`). A source ending in "/" allows every path below it and nothing else.
  */
-export function authApiSource(supabaseUrl: string | undefined): string[] {
+export function supabaseSources(supabaseUrl: string | undefined): string[] {
   if (!supabaseUrl) return [];
   const url = new URL(supabaseUrl);
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new Error('NEXT_PUBLIC_SUPABASE_URL must be an http(s) URL');
   }
-  return [`${url.origin}/auth/v1/`];
+  return ['/auth/v1/', '/storage/v1/object/upload/sign/', '/storage/v1/object/sign/'].map(
+    (path) => `${url.origin}${path}`,
+  );
 }
 
 /**
@@ -49,7 +53,7 @@ export function buildCsp(scriptHashes: readonly string[], settings: CspSettings 
     "style-src 'self' 'unsafe-inline'",
     ["img-src 'self' data: blob:", ...AVATAR_ORIGINS].join(' '),
     "font-src 'self'",
-    ["connect-src 'self'", ...authApiSource(settings.supabaseUrl)].join(' '),
+    ["connect-src 'self'", ...supabaseSources(settings.supabaseUrl)].join(' '),
     `frame-src ${TURNSTILE_ORIGIN}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",

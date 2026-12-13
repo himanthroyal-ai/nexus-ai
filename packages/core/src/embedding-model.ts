@@ -37,11 +37,15 @@ export interface EmbeddingModel {
   /** Who runs it, as in `model_usage.provider_id`: `workers-ai`, or `scripted` offline. */
   readonly provider: string;
   readonly dimensions: number;
-  /** Texts as written: each implementation adds what its model expects. */
+  /**
+   * Texts as written: each implementation adds what its model expects. `titles`, for documents:
+   * each text's title (its document's), or none.
+   */
   embed(
     texts: readonly string[],
     purpose: EmbeddingPurpose,
     signal?: AbortSignal,
+    titles?: readonly (string | null)[],
   ): Promise<Embeddings>;
 }
 

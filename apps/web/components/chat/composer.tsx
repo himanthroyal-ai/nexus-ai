@@ -22,6 +22,8 @@ interface ComposerProps {
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
   /** Controls at the start of the bottom row, such as the model picker. */
   readonly controls?: ReactNode;
+  /** Shown above where the message is written, such as the documents it is answered from. */
+  readonly above?: ReactNode;
 }
 
 /** Where messages are written. Enter sends, Shift+Enter starts a new line, Esc stops. */
@@ -36,6 +38,7 @@ export function Composer({
   onEditLast,
   textareaRef,
   controls,
+  above,
 }: ComposerProps) {
   useAutosize(textareaRef, value);
   const content = value.trim();
@@ -54,6 +57,7 @@ export function Composer({
       }}
     >
       <div className="rounded-2xl border border-input bg-surface-2 transition-colors focus-within:border-ring/60">
+        {above}
         <label htmlFor="composer-input" className="sr-only">
           Message NEXUS
         </label>
@@ -82,7 +86,7 @@ export function Composer({
           }}
         />
         <div className="flex items-center gap-3 px-3 pb-3">
-          <div className="flex min-w-0 flex-1 items-center">{controls}</div>
+          <div className="flex min-w-0 flex-1 items-center gap-1">{controls}</div>
           {nearLimit ? (
             <span
               className={cn(

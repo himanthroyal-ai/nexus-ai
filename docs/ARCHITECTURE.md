@@ -72,10 +72,12 @@ nexus-ai/
 ├─ apps/
 │  ├─ web/                 Next.js (App Router, static export): UI only, no secrets
 │  │  ├─ app/              routes: (auth) sign-in, callback, onboarding · (app) overview, chat,
-│  │  │                    memory · (legal)
-│  │  ├─ components/       chat (messages, composer, model picker, memory chip), conversations,
-│  │  │                    memory, shell, usage, status, auth, ui (Radix-based primitives)
-│  │  ├─ lib/              typed API client, SSE reader, chat state, labels, Supabase Auth client
+│  │  │                    knowledge, memory · (legal)
+│  │  ├─ components/       chat (messages, composer, model picker, Docs, citations, memory chip),
+│  │  │                    documents (Knowledge page, uploads, viewer), conversations, memory,
+│  │  │                    shell, usage, status, auth, ui (Radix-based primitives)
+│  │  ├─ lib/              typed API client, SSE reader, chat state, labels, Supabase Auth client,
+│  │  │                    documents (reading files in workers, uploading, the viewer's pdf.js)
 │  │  └─ hooks/            health check
 │  └─ api/                 Cloudflare Worker: serves the static UI + /api/*
 │     ├─ src/routes/       Hono routes (thin), each with its OpenAPI contract
@@ -150,9 +152,10 @@ sequenceDiagram
     W->>L: per-user limit (10 answers a minute)
     W->>T: forward the turn with the verified user JWT
     T->>DO: read model health and quota (≤ 1 s)
-    T->>AI: embed(user message)  [follow-ups: rewrite first, see below]
-    T->>DB: begin_turn RPC (with today's free capacity left) → inserts user msg + placeholder,<br/>returns thread, summary, prefs, memory & chunk candidates
-    T->>AI: rerank chunk candidates [if documents in scope]
+    T->>AI: embed(user message)  [memory on, or Docs on]
+    T->>DB: begin_turn RPC (with today's free capacity left) → inserts user msg + placeholder,<br/>returns thread, summary, prefs, memory candidates
+    T->>DB: hybrid_search_chunks RPC [Docs on], beside begin_turn: 20 candidate passages
+    T->>AI: rerank the candidates [Docs on], once begin_turn has saved the message
     T->>T: build context within token budget (core.conversation)
     T->>DO: reserve each call's estimated tokens as it starts (not awaited)
     T->>M: title request (side model, untitled chats only), alongside the answer
@@ -162,8 +165,9 @@ sequenceDiagram
         T-->>W: SSE deltas, one write per read
         W-->>B: relayed unchanged (no per-chunk work in the Worker)
     end
-    T->>DB: finalize_turn RPC (msg, citations, usage, counters)
-    T-->>B: SSE citations · checks · title · usage · done (relayed by W)
+    T->>T: check the citations against the passages in the prompt [Docs on]
+    T->>DB: finalize_turn RPC (msg, citations, checks, usage, counters)
+    T-->>B: SSE revised · citations · checks · title · memories · usage · done (relayed by W)
     T->>DO: report the calls: outcomes for the breakers, reported tokens for the reservations
     T->>T: budgeted post-turn jobs: rolling summary, memory extraction (selective)
 ```
@@ -176,7 +180,7 @@ sequenceDiagram
 - **The Worker never parses the stream;** it only relays it.
 
 **Behaviours**
-- **Follow-up understanding.** If the message depends on earlier turns ("and the second one?"), the thread is loaded first. A fast model then rewrites the message into a standalone query before embedding and retrieval: one extra cheap call, only when needed.
+- **Follow-up understanding** (not built yet). If the message depends on earlier turns ("and the second one?"), the thread is loaded first. A fast model then rewrites the message into a standalone query before embedding and retrieval: one extra cheap call, only when needed. Phase 6 searches with the message as written. Its evaluation found that 1 of 6 follow-ups loses its passage that way and none does when searched after the question before, so Phase 7 adds this, measured on those follow-ups and on messages that change the subject (DEVELOPMENT_STATUS, deviation 30).
 - **Stop generation.** The browser aborts the fetch, which cancels the Worker's relay and with it the TurnRunner's stream. The object then aborts the upstream request and saves the partial answer as `cancelled`. Phase 3 tests must prove this cancellation chain end to end.
 - **Interrupted streams.** A stream that ends without a `done` event (dropped connection, platform limit) is shown as interrupted, with **Retry**. HTTP 200 alone doesn't mean the answer arrived complete: the spike saw cut-off streams that still returned 200.
 - **Edit / regenerate.** Each creates a sibling node in the message tree and moves `active_leaf_id`. The old branch stays navigable (`‹ 2/3 ›`).
@@ -191,7 +195,7 @@ sequenceDiagram
 | JWT verification (JWKS cached) | 0 (1 on cache refresh) | — |
 | Limiter; model health and quota (read, reserve per call, report) | — | 4–5 |
 | Embed query, rerank | — | 1–2 |
-| `begin_turn` + `finalize_turn` RPCs | 2 | — |
+| `begin_turn` + `finalize_turn` RPCs, and the document search with Docs on | 2–3 | — |
 | Model stream (+ fallbacks) | 1 (+1–2) | or 1 if Workers AI |
 | Title (first turn) / memory extraction (selective) | 0–4 | 0–1 |
 | **Typical total** | **≈ 3–8** | **≈ 5–9** |
@@ -216,19 +220,22 @@ sequenceDiagram
     participant AI as Workers AI
     participant DB as Postgres
 
-    B->>W: POST /api/v1/documents (name, size, type, sha256)
-    W->>W: validate type/size/quota · dedupe by sha256
-    W-->>B: document id + signed upload URL
-    B->>S: upload original file (≤ 50 MB platform cap; app cap lower)
     B->>B: parse in a Web Worker (per page) → clean → structure-aware chunks (core.rag)
-    loop small batches (resumable)
+    B->>W: POST /api/v1/documents (name, size, type, sha256, chunk count)
+    W->>W: validate type/size · clean title and filename
+    W->>DB: create_document RPC (limits · dedupe by sha256)
+    W-->>B: document + one-time signed upload URL (or what to resume)
+    B->>S: upload original file (≤ 20 MB; can't replace a file)
+    loop batches of ≤ 16, one at a time per document (resumable)
         B->>W: POST /api/v1/documents/:id/chunks
-        W->>W: validate sizes/ordinals · normalize untrusted text
-        W->>AI: embed batch (EmbeddingGemma 2, 512 dims)
-        W->>DB: insert_chunks RPC
+        W->>W: validate · normalize untrusted text · mark instruction-like passages
+        W->>DB: claim_document_chunks RPC (passages still missing · 30 s claim)
+        W->>AI: embed the missing ones (EmbeddingGemma 2, 512 dims)
+        W->>DB: insert_document_chunks RPC (ends the claim)
     end
     B->>W: POST /api/v1/documents/:id/complete
-    W->>DB: status = ready, counts
+    W->>S: size, type and first bytes of the file that arrived
+    W->>DB: finish_document RPC (status = ready, counts), or fail_document + delete the file
 ```
 
 **Why the browser parses:**
@@ -243,7 +250,9 @@ sequenceDiagram
 **Server-side safeguards:**
 - The server validates everything it stores and keeps the original file.
 - Documents can be **re-indexed server-side** from stored chunk text when the embedding model changes.
-- **Batch size.** In the spike, embedding 64 short passages (≈ 2,500 tokens in all) cost the Worker 5–6 ms of CPU. Real chunks are about 500 tokens each and are also validated and inserted, so batches start at **16 chunks** (≈ 8K tokens). Phase 6 measures real batches before raising that.
+- **Batch size.** In the spike, embedding 64 short passages (≈ 2,500 tokens in all) cost the Worker 5–6 ms of CPU. Real chunks are about 500 tokens each and are also validated and inserted, so batches start at **16 chunks** (≈ 8K tokens). In Phase 6 the heaviest batch (16 passages of 8,000 characters) took about 2 ms to validate, clean, check and package on a laptop; Phase 11 measures it in production before raising the size.
+- **Each passage is embedded once.** A batch first claims its document (DATABASE_DESIGN §11), so resending a batch, or sending two at once, can't spend the shared embedding allowance twice.
+- **Deleting** removes the document through the server, with an audit entry, then its file. An hourly job deletes uploads left unfinished for a day and any file no document owns.
 
 **CSV files** are profiled (schema, types, stats, sample rows) rather than embedding every row. Numeric questions go to the structured-data tool.
 
@@ -289,8 +298,9 @@ The browser uses `POST` with a `fetch` stream, not `EventSource`, because `Event
 | `step` | Agent timeline update (planning / tool start / tool result summary / verifying) |
 | `approval_required` | Run id, tool, exact arguments |
 | `continue` | Run id; the client should resume immediately |
-| `citations` | `[n]` → source (document/page/snippet, or URL/title) |
-| `checks` | Verification results for the trust strip |
+| `revised` | The answer's text as saved, when it differs from the deltas: marks that cited no passage were removed, and each mark is written as `[n]` (§9) |
+| `citations` | `[n]` → source (document/page/snippet, or URL/title), and whether what the answer says with it was found in it (`verified`) |
+| `checks` | What the server checked, for the trust strip: the passages used, citations checked, citations removed, passages that read like instructions, a search by words only |
 | `title` | The chat's new automatic title (see §5.1). The sidebar and the browser tab update at once. |
 | `memories` | The memories the answer used (§9), with the answer's end: the "memory used" chip lists them |
 | `usage` | Tokens, latency, quota-remaining hint |
@@ -305,7 +315,7 @@ A comment heartbeat every 15 s keeps idle connections open. If the connection dr
    - Required capabilities: tools, vision, JSON, and a context window ≥ estimated prompt + output.
    - Provider enabled and circuit breaker not open.
    - Quota headroom, **including tokens-per-minute** (Groq's 8K TPM means a 6K-token RAG prompt can't go there if the minute is half used).
-   - **Privacy and consent** (ADR-016): training-tier providers (Gemini free) only for users who opted in, only for requests from outside the EEA/UK/CH, and never when the prompt contains private context (memories, documents, attachments, transcripts).
+   - **Privacy and consent** (ADR-016): training-tier providers (Gemini free) only for users who opted in, only for requests from outside the EEA/UK/CH, and never when the prompt contains private context (memories, documents, attachments, transcripts). Nor for any later turn of a conversation once an answer in it was written from memories or documents (`conversations.private_context`): its history, and its rolling summary, hold them.
 2. **Task classification** (heuristics, no extra LLM call): chat · code · long-document · research · vision · side task. Side tasks (title, summary, extraction, rewrite) always go to the cheapest capable model.
 3. **Scoring:** `fit(tier) × holds × (0.4·quota + 0.3·success_rate + 0.2·(1−latency_norm) + 0.1·quality_prior)`. The weights are configuration and get tuned in Phase 12 against measured data.
    - `holds` is the share of the prompt the model can take, so a model that would have to drop more of a long prompt ranks lower.
@@ -337,7 +347,7 @@ For a model with context window `C` and output reserve `O`, the budget is `C −
 1. System policy + tool schemas (fixed)
 2. Project + user custom instructions (≤ 1K tokens)
 3. Current user message, whole. Oversized pastes become a temporary document and are retrieved instead.
-4. Retrieved document/web context (≤ 35%)
+4. Retrieved document/web context (≤ 35%, at most 8 passages). The best passage always fits, or the model is skipped: the router's minimum counts it.
 5. Memories (≤ 5%)
 6. Rolling conversation summary (≤ 10%)
 7. Recent turns, newest first, until the budget is spent
@@ -359,14 +369,24 @@ As built in Phase 5 (`packages/core/src/memory`, `apps/api/src/turn`):
 - **Privacy and control:** the memory manager lists, edits (re-checked and re-indexed), pins and forgets memories, and switches memory and automatic remembering off. Answers record the memories they used by id only, so forgetting one leaves no copy of its text; forgetting is written to the audit log as a count.
 
 ### RAG
-1. **Hybrid retrieval:** full-text + vector, fused with Reciprocal Rank Fusion (RRF) over the user's selected knowledge bases; top 20–30.
-2. **Reranker:** `bge-reranker-base`, which supports only English and Chinese; other languages keep the RRF order.
-3. **Neighbour merging.**
-4. **Context with `[n]` source ids.**
+As built in Phase 6, task 5 (`packages/core/src/rag`, `apps/api/src/turn/documents.ts`). The user turns on **Docs** in the message box and chooses all their documents, or some documents and knowledge bases; a regenerated answer may choose too.
+1. **Hybrid retrieval** (`hybrid_search_chunks`, with the user's JWT, so Row Level Security applies): full-text and vector search fused with Reciprocal Rank Fusion; the top 20, each with its similarity to the message (computed for passages found by their words too). It runs beside `begin_turn`. If it fails or takes over 3 s, the answer says the documents couldn't be searched, and answers without them.
+2. **Reranker:** `bge-reranker-base` scores all 20 in every language, once `begin_turn` has saved the message, so a refused message costs nothing of the shared allowance. It reads each passage's headings, then its text (about 512 tokens of message and passage together), and of a long message its start and end. If it fails or takes over 2.5 s, passages keep the search's order.
+3. **Relevance:** a passage goes into the prompt when its similarity is at least 0.64 **or** its rerank score at least 0.002 (`DOCUMENT_RETRIEVAL`, calibrated on 47 labelled questions, `packages/eval/reports/documents-retrieval-2026-12-12.md`, and measured again on 95 over 13 documents on two subjects, `documents-2026-12-13.md`: every relevant passage passes both times). Either signal alone loses many: the reranker is sure of direct questions but scores paraphrases, questions that need a step of reasoning, and some languages (Tamil, Spanish) like unrelated text, and in documents about one subject unrelated passages are almost as alike. A passage with neither signal (found by its words, with no embedding and no reranker) is kept: the prompt tells the model to say when passages don't answer. Ranked by the reranker where it can tell passages apart (scores ≥ 0.001), by the search's order elsewhere; passages that read like instructions come last.
+4. **In the prompt:** last in the system message, fenced as data with a random nonce (SECURITY §6.4), at most 8 passages and 35% of the model's budget, each numbered with its document, type, pages and headings: `[1] Handbook · PDF, pages 2–3 · Fees`. A passage that reads like instructions to an AI (checked again here, so documents saved before a pattern was added are caught too) says so in its label, the paragraphs, headings or title that try to instruct the model are left out with a placeholder, and the rules say to use such passages only as facts. With nothing relevant, a note says so instead, and that the answer must say so and cite nothing. Passages are private context (ADR-016).
 5. **Answer.**
-6. **Citation validator:** every `[n]` must map to a retrieved source, and claims are spot-checked against the quoted passages to produce the "verified x/y" badge.
+6. **Citation validator** (`checkCitations`, in code, after the answer):
+   - every `[n]` (also `[1, 2]`, `[1-3]`, full-width `【1】` and the `【1†…】` some models write) must be the number of a passage in that model's prompt; the others are removed, with the space before them, and every mark left is written as `[n]`. The browser gets the saved text in a `revised` event;
+   - each claim (the words before its marks, back to the sentence's start or the mark before) is checked against the passages it cites: all its numbers must be in them, and at least half its words (character pairs for Chinese and Japanese) — "verified x/y". The quote saved with a citation is the passage's sentence that best matches the claim, at most 300 characters;
+   - code blocks and inline code are never read as marks or claims.
+7. **Saved:** the citations go into `message_citations` with the passage's id, its document's title and the quote; deleting the document clears all three, and the citation stays as a number. The checks go into `messages.checks`, for the trust strip. A citation of a passage that no longer exists (deleted while the answer was written) is saved without the link.
 
-If retrieval finds nothing relevant, the answer says so instead of guessing.
+If retrieval finds nothing relevant, the answer says so instead of guessing. Not built yet: neighbour merging (adding the passages around a hit) and rewriting follow-up questions before the search (DEVELOPMENT_STATUS, deviation 30).
+
+**On screen** (Phase 6, task 6; `apps/web/components/chat` and `components/documents`):
+- **Docs in the message box:** off, all documents, or the documents and knowledge bases ticked in its menu, shown as chips above the text; it stays as chosen for the conversation's next messages, and a new chat hands it to the conversation it creates. A file attached there is added like one from the Knowledge page, and the message waits until it is ready, then answers from it with what was chosen.
+- **Citations:** each `[n]` of an answer that names one of its citations becomes a chip (never in code or links). Hovering or clicking one shows its card: the document, the page, the quoted passage and whether the check found it there. Under the answer, a chip per source and the server's checks. A citation whose document was deleted shows as a deleted source, with nothing to open.
+- **The document viewer** (a side sheet) opens a PDF at the cited page, drawn by pdf.js from a worker of its own, and every document at its passages, with the cited one marked. The file is downloaded once through a link the API signed and kept in the browser's Cache Storage, one cache per account, cleared on sign-out and when the document is deleted. The Knowledge page's preview is the same viewer.
 
 ### Research
 **Pipeline:** query decomposition → search API → canonicalize/dedupe URLs → fetch top pages (SSRF-guarded, ≤ 4 in parallel) → extract readable text → rank passages → synthesize with citations.
@@ -432,7 +452,7 @@ If retrieval finds nothing relevant, the answer says so instead of guessing.
 | Workers AI | 10,000 neurons/day | Neuron budget split: embeddings/rerank/STT reserved first, chat gets the rest |
 | Web search | ≈ 4,000 searches/month across providers | Provider chain with counters, per-user caps, research mode on demand |
 | Database | 500 MB; 2 GB disk read-only at 95% (WAL counts) | `halfvec(512)`, log retention, per-user quotas, size alert at 80% |
-| Storage | 1 GB, 50 MB per file | Per-user storage quota; app upload cap below the platform cap |
+| Storage | 1 GB, 50 MB per file | 50 MB per user, 20 MB per file; orphaned files cleared hourly |
 | Auth email | Built-in SMTP: 2/hour, team addresses only | OAuth-first sign-in (ADR-014) |
 | Supabase pausing / backups | Pauses after 7 days idle; no backups | Daily cron activity; nightly encrypted dump |
 | Requests/day | 100k Worker API requests/day | Static UI not counted, same-origin (no preflights), no polling |
@@ -443,7 +463,9 @@ If retrieval finds nothing relevant, the answer says so instead of guessing.
 |---|---|
 | One model or provider down or rate-limited | The router falls back (same family first). The trust strip shows the model actually used. |
 | All chat providers exhausted | A clear message with the reset time; optional bring-your-own free key. |
-| Embeddings unavailable | Keyword-only retrieval (full-text), flagged "reduced retrieval quality"; memory writes deferred. |
+| Embeddings unavailable | Keyword-only retrieval (full-text); the trust strip says the documents were searched by words only. A turn with Docs on waits up to 3 s for the message's embedding, one without them 1.5 s. Memory writes deferred. |
+| Reranker unavailable | Passages keep the search's order; similarity alone decides which are relevant. |
+| Document search fails | The answer says the documents couldn't be searched, and answers without them. |
 | Search providers exhausted | The answer says it has no web results; retry after the reset. |
 | Durable Object state unreachable | Fail safe: conservative per-isolate limits, never unlimited. |
 | Worker CPU or daily cap hit | The UI (static) still loads; the API returns a clear capacity error; the CPU overrun is logged for the ADR-015 review. A stream cut off mid-answer ends without `done` and is shown as interrupted, with Retry. |

@@ -113,6 +113,7 @@ export type Database = {
           model_preference: string | null;
           owner_id: string;
           pinned: boolean;
+          private_context: boolean;
           project_id: string | null;
           summary: string | null;
           summary_through_id: string | null;
@@ -129,6 +130,7 @@ export type Database = {
           model_preference?: string | null;
           owner_id?: string;
           pinned?: boolean;
+          private_context?: boolean;
           project_id?: string | null;
           summary?: string | null;
           summary_through_id?: string | null;
@@ -144,6 +146,7 @@ export type Database = {
           model_preference?: string | null;
           owner_id?: string;
           pinned?: boolean;
+          private_context?: boolean;
           project_id?: string | null;
           summary?: string | null;
           summary_through_id?: string | null;
@@ -184,6 +187,7 @@ export type Database = {
           document_id: string;
           embedding: unknown;
           embedding_model: string | null;
+          flagged: boolean;
           fts: unknown;
           fts_config: string;
           heading_path: string | null;
@@ -203,6 +207,7 @@ export type Database = {
           document_id: string;
           embedding?: unknown;
           embedding_model?: string | null;
+          flagged?: boolean;
           fts?: never;
           fts_config?: string;
           heading_path?: string | null;
@@ -221,6 +226,7 @@ export type Database = {
           document_id?: string;
           embedding?: unknown;
           embedding_model?: string | null;
+          flagged?: boolean;
           fts?: never;
           fts_config?: string;
           heading_path?: string | null;
@@ -243,10 +249,12 @@ export type Database = {
       };
       documents: {
         Row: {
+          batch_claimed_until: string | null;
           chunk_count: number;
           created_at: string;
           error: string | null;
           filename: string;
+          flagged_chunks: number;
           fts_config: string;
           id: string;
           language: string | null;
@@ -264,10 +272,12 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          batch_claimed_until?: string | null;
           chunk_count?: number;
           created_at?: string;
           error?: string | null;
           filename: string;
+          flagged_chunks?: number;
           fts_config?: string;
           id?: string;
           language?: string | null;
@@ -284,10 +294,12 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          batch_claimed_until?: string | null;
           chunk_count?: number;
           created_at?: string;
           error?: string | null;
           filename?: string;
+          flagged_chunks?: number;
           fts_config?: string;
           id?: string;
           language?: string | null;
@@ -1007,6 +1019,7 @@ export type Database = {
       };
       user_daily_usage: {
         Row: {
+          chunks_indexed: number;
           day: string;
           documents_ingested: number;
           messages: number;
@@ -1016,6 +1029,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          chunks_indexed?: number;
           day: string;
           documents_ingested?: number;
           messages?: number;
@@ -1024,6 +1038,7 @@ export type Database = {
           web_searches?: number;
         };
         Update: {
+          chunks_indexed?: number;
           day?: string;
           documents_ingested?: number;
           messages?: number;
@@ -1099,6 +1114,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      claim_document_chunks: {
+        Args: { p_document_id: string; p_ordinals: number[]; p_owner_id: string };
+        Returns: Json;
+      };
       complete_onboarding: {
         Args: {
           p_display_name?: string;
@@ -1125,7 +1144,30 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      create_document: {
+        Args: {
+          p_chunk_count: number;
+          p_filename: string;
+          p_fts_config: string;
+          p_language: string;
+          p_mime_type: string;
+          p_owner_id: string;
+          p_page_count: number;
+          p_parser: string;
+          p_sha256: string;
+          p_size_bytes: number;
+          p_title: string;
+          p_token_count: number;
+        };
+        Returns: Json;
+      };
       daily_usage: { Args: { p_capacity_left?: number }; Returns: Json };
+      delete_document: { Args: { p_document_id: string; p_owner_id: string }; Returns: string };
+      document_cleanup: { Args: { p_limit?: number }; Returns: Json };
+      fail_document: {
+        Args: { p_document_id: string; p_error: string; p_owner_id: string };
+        Returns: Json;
+      };
       finalize_turn: {
         Args: {
           p_assistant_id: string;
@@ -1133,11 +1175,13 @@ export type Database = {
           p_citations?: Json;
           p_content: string;
           p_owner_id: string;
+          p_private_context?: boolean;
           p_status: string;
           p_usage?: Json;
         };
         Returns: undefined;
       };
+      finish_document: { Args: { p_document_id: string; p_owner_id: string }; Returns: Json };
       forget_memories: { Args: { p_memory_id?: string; p_owner_id: string }; Returns: number };
       get_thread: {
         Args: { p_leaf_id: string };
@@ -1153,6 +1197,43 @@ export type Database = {
           status: string;
         }[];
       };
+      hybrid_search_chunks: {
+        Args: {
+          p_document_ids?: string[];
+          p_embedding_model?: string;
+          p_kb_ids?: string[];
+          p_keyword_weight?: number;
+          p_match_count?: number;
+          p_query_embedding?: unknown;
+          p_query_text: string;
+          p_rrf_k?: number;
+          p_semantic_weight?: number;
+        };
+        Returns: {
+          char_end: number;
+          char_start: number;
+          chunk_id: string;
+          content: string;
+          document_id: string;
+          document_title: string;
+          flagged: boolean;
+          heading_path: string;
+          keyword_rank: number;
+          language: string;
+          mime_type: string;
+          ordinal: number;
+          page_end: number;
+          page_start: number;
+          score: number;
+          semantic_rank: number;
+          similarity: number;
+          token_count: number;
+        }[];
+      };
+      insert_document_chunks: {
+        Args: { p_chunks: Json; p_document_id: string; p_model: string; p_owner_id: string };
+        Returns: number;
+      };
       match_memories: {
         Args: { p_count?: number; p_model: string; p_query: unknown };
         Returns: Json;
@@ -1160,6 +1241,10 @@ export type Database = {
       purge_expired_memories: { Args: Record<PropertyKey, never>; Returns: number };
       record_usage: {
         Args: { p_calls: Json; p_owner_id: string; p_trace_id: string };
+        Returns: undefined;
+      };
+      release_document_chunks: {
+        Args: { p_document_id: string; p_owner_id: string };
         Returns: undefined;
       };
       rollup_usage: { Args: Record<PropertyKey, never>; Returns: Json };

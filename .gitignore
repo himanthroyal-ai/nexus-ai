@@ -7,6 +7,8 @@ out/
 dist/
 *.tsbuildinfo
 next-env.d.ts
+# pdf.js character maps, copied from node_modules by apps/web/scripts/pdfjs-assets.ts
+apps/web/public/pdfjs/
 
 # test output
 coverage/

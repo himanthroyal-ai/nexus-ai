@@ -93,14 +93,24 @@ describe('buildCsp', () => {
     ]);
   });
 
-  it('lets the browser reach Supabase Auth, and no other Supabase API', () => {
+  it('lets the browser reach Supabase Auth and signed Storage links, and nothing else', () => {
     const policy = directives(buildCsp([], { supabaseUrl: 'https://abc.supabase.co/' }));
-    expect(policy.get('connect-src')).toEqual(["'self'", 'https://abc.supabase.co/auth/v1/']);
+    expect(policy.get('connect-src')).toEqual([
+      "'self'",
+      'https://abc.supabase.co/auth/v1/',
+      'https://abc.supabase.co/storage/v1/object/upload/sign/',
+      'https://abc.supabase.co/storage/v1/object/sign/',
+    ]);
   });
 
   it('keeps only the origin of the Supabase URL it is given', () => {
     const policy = directives(buildCsp([], { supabaseUrl: 'http://127.0.0.1:54321/rest/v1?x=1' }));
-    expect(policy.get('connect-src')).toEqual(["'self'", 'http://127.0.0.1:54321/auth/v1/']);
+    expect(policy.get('connect-src')).toEqual([
+      "'self'",
+      'http://127.0.0.1:54321/auth/v1/',
+      'http://127.0.0.1:54321/storage/v1/object/upload/sign/',
+      'http://127.0.0.1:54321/storage/v1/object/sign/',
+    ]);
   });
 
   it('allows only same-origin connections in a build without Supabase settings', () => {

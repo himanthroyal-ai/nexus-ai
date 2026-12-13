@@ -13,6 +13,7 @@ import {
   type FeedbackRequest,
   type MessageList,
   type ModelList,
+  type Regenerate,
   type SendMessage,
 } from '@nexus/shared';
 import { z } from 'zod';
@@ -121,8 +122,13 @@ export function regenerateAnswer(
   conversationId: string,
   messageId: string,
   signal: AbortSignal,
+  request: Regenerate = {},
 ): Promise<Response> {
-  return apiEventStream(`${messagePath(conversationId, messageId)}/regenerate`, { signal });
+  return apiEventStream(`${messagePath(conversationId, messageId)}/regenerate`, {
+    // Without Docs there is nothing to say.
+    body: request.documents ? request : undefined,
+    signal,
+  });
 }
 
 /** Stops the answer being written; resolves once what was written is saved. */

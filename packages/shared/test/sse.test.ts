@@ -41,6 +41,7 @@ const sampleEvents: StreamEvent[] = [
     arguments: { to: 'someone@example.com' },
   },
   { type: 'continue', runId: 'r1' },
+  { type: 'revised', content: 'The library opens at 9 am [1].' },
   {
     type: 'citations',
     citations: [
@@ -51,7 +52,9 @@ const sampleEvents: StreamEvent[] = [
         title: 'Report.pdf',
         documentId: 'd1',
         page: 3,
+        passage: 4,
         snippet: 'text',
+        verified: true,
       },
     ],
   },

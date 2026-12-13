@@ -75,6 +75,8 @@ const BLANK = {
   fallback: null,
   memories: [] as Message['memories'],
   forgottenMemories: 0,
+  citations: [] as Message['citations'],
+  checks: [] as Message['checks'],
 } as const;
 
 function update(
@@ -184,6 +186,31 @@ function onEvent(state: ChatState, event: StreamEvent, now: string): ChatState {
           memories: event.memories,
         })),
       };
+    case 'revised':
+      // The saved text: citations that matched no passage were taken out.
+      return {
+        ...state,
+        messages: update(state.messages, assistantId, (message) => ({
+          ...message,
+          content: event.content,
+        })),
+      };
+    case 'citations':
+      return {
+        ...state,
+        messages: update(state.messages, assistantId, (message) => ({
+          ...message,
+          citations: event.citations,
+        })),
+      };
+    case 'checks':
+      return {
+        ...state,
+        messages: update(state.messages, assistantId, (message) => ({
+          ...message,
+          checks: event.checks,
+        })),
+      };
     case 'error':
       return {
         ...state,
@@ -202,7 +229,7 @@ function onEvent(state: ChatState, event: StreamEvent, now: string): ChatState {
         })),
       };
     default:
-      // Titles are the screen's business; steps, citations and checks arrive in later phases.
+      // Titles are the screen's business; steps arrive in a later phase.
       return state;
   }
 }

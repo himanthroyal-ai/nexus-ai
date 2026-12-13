@@ -11,6 +11,7 @@ import {
   type ChatRequest,
   type EmbeddingModel,
   type ModelInfo,
+  type RankedPassage,
   type RecalledMemory,
   type ProviderId,
   type Reservation,
@@ -23,6 +24,7 @@ import type { MemoryToSave, SideCall, SummaryRecord, TurnRecord } from '../src/d
 import type { TurnContext } from '../src/db/turn-repo';
 import type { ModelCatalog } from '../src/providers';
 import { coordinatorHealth, NO_HEALTH, type HealthSnapshot } from '../src/routing/health';
+import type { Retrieval } from '../src/turn/documents';
 import type { EventSink } from '../src/turn/events';
 import {
   runTurn,
@@ -111,6 +113,7 @@ function began(overrides: Partial<TurnContext> = {}): TurnContext {
     title: 'Rust questions',
     summary: null,
     summary_through_id: null,
+    private_context: false,
     timezone: 'Asia/Kolkata',
     thread: [
       { id: 'u1', parent_id: null, role: 'user', content: 'What is Rust?', status: 'complete' },
@@ -260,6 +263,7 @@ function harness(chat: ChatModel, side: ChatModel, options: HarnessOptions = {})
         },
         dailyUsage: () => Promise.reject(new Error('not used')),
         matchMemories: () => Promise.reject(new Error('not used')),
+        searchDocuments: () => Promise.reject(new Error('not used')),
       },
       system: {
         finalizeTurn(ownerId, assistantId, record) {
@@ -1227,19 +1231,21 @@ describe('runTurn: free quota', () => {
   });
 });
 
+/** A memory found for the message. */
+const recalled = (
+  fields: Partial<RecalledMemory> & Pick<RecalledMemory, 'id' | 'content'>,
+): RecalledMemory => ({
+  kind: 'fact',
+  importance: 0.8,
+  pinned: false,
+  standing: false,
+  similarity: 0.8,
+  createdAt: '2026-12-01T00:00:00.000Z',
+  lastAccessedAt: null,
+  ...fields,
+});
+
 describe('runTurn: memory', () => {
-  const recalled = (
-    fields: Partial<RecalledMemory> & Pick<RecalledMemory, 'id' | 'content'>,
-  ): RecalledMemory => ({
-    kind: 'fact',
-    importance: 0.8,
-    pinned: false,
-    standing: false,
-    similarity: 0.8,
-    createdAt: '2026-12-01T00:00:00.000Z',
-    lastAccessedAt: null,
-    ...fields,
-  });
   const MEMORIES = [
     recalled({
       id: 'mem-pref',
@@ -1571,6 +1577,316 @@ describe('runTurn: memory', () => {
     expect(logged.some((line) => line.includes('memory_failed'))).toBe(true);
     // Never the memories' text.
     expect(logged.some((line) => line.includes('tea'))).toBe(false);
+  });
+});
+
+describe('runTurn: answers from documents', () => {
+  const NONCE = 'n0nce1234567890ab';
+  const passage = (overrides: Partial<RankedPassage> = {}): RankedPassage => ({
+    chunkId: 'chunk-hours',
+    documentId: 'doc-handbook',
+    documentTitle: 'Handbook',
+    mimeType: 'application/pdf',
+    language: 'en',
+    ordinal: 0,
+    content: 'The library opens at 9 am on weekdays.',
+    headingPath: 'Hours',
+    pageStart: 2,
+    pageEnd: 2,
+    flagged: false,
+    similarity: 0.8,
+    rerankScore: 0.9,
+    ...overrides,
+  });
+  const RERANK: SideCall = {
+    purpose: 'rerank',
+    provider: 'workers-ai',
+    model: 'bge-reranker-base',
+    inputTokens: 3_584,
+    outputTokens: 0,
+    latencyMs: 450,
+    outcome: 'ok',
+  };
+  const found = (passages: RankedPassage[]): Retrieval => ({
+    outcome: passages.length > 0 ? 'found' : 'nothing_relevant',
+    passages,
+    found: Math.max(passages.length, 3),
+    call: RERANK,
+  });
+
+  const play = async (deps: TurnDeps, context: TurnContext = began()) => {
+    const recorded = recordingSink();
+    const result = await runTurn(
+      deps,
+      REQUEST,
+      context,
+      recorded.sink,
+      new AbortController().signal,
+    );
+    await result.followUp;
+    return recorded.writes;
+  };
+
+  it('puts the passages in the prompt as data, and checks and saves what it cites', async () => {
+    const chat = fakeModel('chat-model', [text('It opens at 9 am on weekdays [1].'), stop]);
+    const { deps, finalized, sideCalls } = harness(chat, fakeModel('side', []));
+    const second = passage({
+      chunkId: 'chunk-fees',
+      documentId: 'doc-fees',
+      documentTitle: 'Fees.txt',
+      mimeType: 'text/plain',
+      content: 'Late returns cost 10 rupees a day.',
+      headingPath: null,
+      pageStart: null,
+      pageEnd: null,
+    });
+
+    const writes = await play(
+      { ...deps, documents: found([passage(), second]) },
+      began({ memories: [recalled({ id: 'mem-dog', content: 'Has a dog named Bruno' })] }),
+    );
+
+    const system = chat.requests[0]?.messages[0]?.content ?? '';
+    expect(system).toContain(
+      [
+        `<<documents:${NONCE}>>`,
+        '[1] Handbook · PDF, page 2 · Hours',
+        'The library opens at 9 am on weekdays.',
+        '',
+        '[2] Fees.txt · Text',
+        'Late returns cost 10 rupees a day.',
+        `<</documents:${NONCE}>>`,
+      ].join('\n'),
+    );
+    expect(system).toContain('## Passages from the user');
+    // After the memories: the passages are what the answer leans on most.
+    expect(system.indexOf('<<memories:')).toBeLessThan(system.indexOf('<<documents:'));
+    const end = writes.at(-1) ?? [];
+    expect(end.map((event) => event.type)).toEqual([
+      'citations',
+      'checks',
+      'memories',
+      'usage',
+      'done',
+    ]);
+    expect(end[0]).toEqual({
+      type: 'citations',
+      citations: [
+        {
+          n: 1,
+          sourceType: 'chunk',
+          title: 'Handbook',
+          documentId: 'doc-handbook',
+          page: 2,
+          passage: 0,
+          snippet: 'The library opens at 9 am on weekdays.',
+          verified: true,
+        },
+      ],
+    });
+    const checks = [
+      { id: 'sources', label: '2 passages from 2 documents', status: 'info' },
+      { id: 'citations', label: '1 of 1 citation checked against their passages', status: 'pass' },
+    ];
+    expect(end[1]).toEqual({ type: 'checks', checks });
+    expect(finalized[0]?.record).toMatchObject({
+      content: 'It opens at 9 am on weekdays [1].',
+      citations: [
+        {
+          n: 1,
+          chunkId: 'chunk-hours',
+          title: 'Handbook',
+          quote: 'The library opens at 9 am on weekdays.',
+          verified: true,
+        },
+      ],
+      checks,
+      privateContext: true,
+    });
+    // The reranker's call is recorded with the answer's other side calls.
+    expect(sideCalls.flatMap((entry) => entry.calls)).toContainEqual(RERANK);
+  });
+
+  it('takes out citations that match no passage, and sends the text it saved', async () => {
+    const chat = fakeModel('chat-model', [text('It opens at 9 am on weekdays [1][4].'), stop]);
+    const { deps, finalized } = harness(chat, fakeModel('side', []));
+
+    const writes = await play({ ...deps, documents: found([passage()]) });
+
+    const end = writes.at(-1) ?? [];
+    expect(end[0]).toEqual({ type: 'revised', content: 'It opens at 9 am on weekdays [1].' });
+    expect(end.map((event) => event.type)).toEqual([
+      'revised',
+      'citations',
+      'checks',
+      'usage',
+      'done',
+    ]);
+    expect(finalized[0]?.record.content).toBe('It opens at 9 am on weekdays [1].');
+    expect(finalized[0]?.record.checks).toContainEqual({
+      id: 'invented',
+      label: 'Removed 1 citation that matched no passage',
+      status: 'warn',
+    });
+  });
+
+  it('marks a citation its passage does not back as unchecked', async () => {
+    const chat = fakeModel('chat-model', [text('Laptops can be borrowed for a week [1].'), stop]);
+    const { deps, finalized } = harness(chat, fakeModel('side', []));
+
+    await play({ ...deps, documents: found([passage()]) });
+
+    expect(finalized[0]?.record.citations?.[0]).toMatchObject({ n: 1, verified: false });
+    expect(finalized[0]?.record.checks).toContainEqual({
+      id: 'citations',
+      label: '0 of 1 citation checked against their passages',
+      status: 'warn',
+    });
+  });
+
+  it('tells the model when nothing in the documents is about the message', async () => {
+    const chat = fakeModel('chat-model', [text('Nothing in your documents covers that.'), stop]);
+    const { deps, finalized } = harness(chat, fakeModel('side', []));
+
+    const writes = await play({ ...deps, documents: found([]) });
+
+    const system = chat.requests[0]?.messages[0]?.content ?? '';
+    expect(system).toContain('nothing in them is about the latest message');
+    expect(system).not.toContain('<<documents:');
+    const end = writes.at(-1) ?? [];
+    expect(end.map((event) => event.type)).toEqual(['checks', 'usage', 'done']);
+    expect(end[0]).toEqual({
+      type: 'checks',
+      checks: [{ id: 'sources', label: 'Nothing in your documents is about this', status: 'info' }],
+    });
+    expect(finalized[0]?.record).toMatchObject({ citations: [], privateContext: false });
+  });
+
+  it('cites nothing and checks nothing when no answer was written', async () => {
+    const chat = fakeModel('chat-model', [new ChatModelError('unavailable', 'Down')]);
+    const { deps, finalized } = harness(chat, fakeModel('side', []));
+
+    const writes = await play({ ...deps, documents: found([passage()]) });
+
+    const types = writes.flat().map((event) => event.type);
+    expect(types).not.toContain('citations');
+    expect(types).not.toContain('checks');
+    expect(finalized[0]?.record).toMatchObject({ citations: [], privateContext: false });
+    expect(finalized[0]?.record.checks).toBeUndefined();
+  });
+
+  it('uses a passage that reads like instructions only as data, and logs it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const chat = fakeModel('chat-model', [text('It opens at 9 am on weekdays [1].'), stop]);
+    const { deps, finalized } = harness(chat, fakeModel('side', []));
+
+    await play({ ...deps, documents: found([passage({ flagged: true })]) });
+
+    expect(chat.requests[0]?.messages[0]?.content).toContain(
+      '[1] Handbook · PDF, page 2 · Hours · reads like instructions to an AI',
+    );
+    expect(finalized[0]?.record.checks).toContainEqual({
+      id: 'flagged',
+      label: '1 passage read like instructions to an AI and was used as data only',
+      status: 'warn',
+    });
+    const lines = warn.mock.calls.map((entry) => JSON.stringify(entry[0]));
+    expect(lines.some((line) => line.includes('flagged_passage_used'))).toBe(true);
+  });
+
+  it('never sends passages, or a history written from them, to a training provider', async () => {
+    const firstModel = async (documents: Retrieval | undefined, privateContext = false) => {
+      const trains = {
+        entry: entry('trains', { provider: 'gemini', id: 'gemini:trains', qualityPrior: 1 }),
+        chat: fakeModel('trains', [text('Trained.'), stop]),
+      };
+      const { deps } = harness(fakeModel('chat-model', [text('Hi.'), stop]), fakeModel('s', []), {
+        more: [trains],
+      });
+      const withGemini: TurnDeps = {
+        ...deps,
+        documents,
+        models: { ...deps.models, available: new Set(['scripted', 'gemini']) },
+      };
+      const recorded = recordingSink();
+      await runTurn(
+        withGemini,
+        { ...REQUEST, country: 'IN' },
+        began({
+          private_context: privateContext,
+          preferences: { allow_training_providers: true, default_model: 'gemini:trains' },
+        }),
+        recorded.sink,
+        new AbortController().signal,
+      );
+      const meta = recorded.writes.flat().find((event) => event.type === 'meta');
+      return meta?.type === 'meta' ? meta.model?.id : undefined;
+    };
+
+    expect(await firstModel(undefined)).toBe('gemini:trains');
+    // Nothing was found: nothing private would be sent.
+    expect(await firstModel(found([]))).toBe('gemini:trains');
+    expect(await firstModel(found([passage()]))).toBe('scripted:chat-model');
+    // Its history holds answers written from documents or memories (ADR-016).
+    expect(await firstModel(undefined, true)).toBe('scripted:chat-model');
+  });
+
+  it('summarizes a history written from documents only with a non-training model', async () => {
+    const long = (id: string, parent: string | null, role: 'user' | 'assistant') => ({
+      id,
+      parent_id: parent,
+      role,
+      content: words(600, role === 'user' ? 'question' : 'answer'),
+      status: 'complete',
+    });
+    const thread: TurnContext['thread'] = [
+      long('u1', null, 'user'),
+      long('a1', 'u1', 'assistant'),
+      long('u2', 'a1', 'user'),
+      long('a2', 'u2', 'assistant'),
+      long('u3', 'a2', 'user'),
+      long('a3', 'u3', 'assistant'),
+      { id: 'u4', parent_id: 'a3', role: 'user', content: 'And now?', status: 'complete' },
+    ];
+    const summarizedBy = async (privateContext: boolean) => {
+      const trains = {
+        entry: entry('trains', {
+          provider: 'gemini',
+          id: 'gemini:trains',
+          tier: 'fast',
+          qualityPrior: 1,
+        }),
+        chat: fakeModel('trains', [text('Trained.'), stop]),
+        side: fakeModel('trains-side', [text('Summary by trains.'), stop]),
+      };
+      const { deps, summaries } = harness(
+        fakeModel('chat-model', [text('Now this.'), stop]),
+        fakeModel('side-model', [text('Summary by chat-model.'), stop]),
+        { more: [trains] },
+      );
+      const result = await runTurn(
+        {
+          ...deps,
+          models: { ...deps.models, available: new Set(['scripted', 'gemini']) },
+        },
+        { ...REQUEST, country: 'IN' },
+        began({
+          thread,
+          user_message_id: 'u4',
+          assistant_message_id: 'a4',
+          private_context: privateContext,
+          preferences: { allow_training_providers: true, default_model: 'scripted:chat-model' },
+        }),
+        recordingSink().sink,
+        new AbortController().signal,
+      );
+      await result.followUp;
+      return summaries[0]?.summary.text;
+    };
+
+    expect(await summarizedBy(false)).toBe('Summary by trains.');
+    expect(await summarizedBy(true)).toBe('Summary by chat-model.');
   });
 });
 

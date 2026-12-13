@@ -1,17 +1,20 @@
 'use client';
 
-import { Component, memo, type ReactNode } from 'react';
+import type { Citation } from '@nexus/shared';
+import { Component, memo, useMemo, type ReactNode } from 'react';
 import ReactMarkdown, { type Components, type Options } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
+import { remarkCitations } from '@/lib/chat/citations';
 import { CopyButton } from './copy-button';
+import { CitationMark, CitationsProvider, type OpenSource } from './sources';
 
 /** The parts of a syntax-tree node this file reads. */
 interface TreeNode {
   readonly type: string;
   readonly value?: string;
   readonly tagName?: string;
-  readonly properties?: { readonly className?: unknown };
+  readonly properties?: { readonly className?: unknown; readonly dataCitation?: unknown };
   readonly children?: readonly TreeNode[];
 }
 
@@ -69,6 +72,12 @@ const COMPONENTS: Components = {
       </div>
     );
   },
+  // A citation mark (see remarkCitations); any other <sup> stays one.
+  sup({ node, children }) {
+    const tree: TreeNode | undefined = node;
+    const n = Number(tree?.properties?.dataCitation);
+    return Number.isInteger(n) && n > 0 ? <CitationMark n={n} /> : <sup>{children}</sup>;
+  },
   table({ children }) {
     return (
       <div className="table-wrap" tabIndex={0}>
@@ -79,6 +88,7 @@ const COMPONENTS: Components = {
 };
 
 const REMARK_PLUGINS: Options['remarkPlugins'] = [remarkGfm];
+const NO_CITATIONS: readonly Citation[] = [];
 // Only code blocks that name their language are highlighted; `detect` stays off.
 const HIGHLIGHT: Options['rehypePlugins'] = [
   [rehypeHighlight, { plainText: ['txt', 'text', 'plaintext'] }],
@@ -92,6 +102,10 @@ interface MarkdownProps {
    * highlighted yet (highlighting reruns on every change).
    */
   readonly streaming?: boolean;
+  /** The answer's citations: its `[n]` marks become chips that preview their sources. */
+  readonly citations?: readonly Citation[];
+  /** Opens a cited document; keep it the same function between renders. */
+  readonly onOpenSource?: OpenSource | undefined;
 }
 
 /**
@@ -99,18 +113,37 @@ interface MarkdownProps {
  * never parsed, and link targets pass react-markdown's URL filter, so an answer can't run
  * script in this page.
  */
-export const Markdown = memo(function Markdown({ text, streaming = false }: MarkdownProps) {
+export const Markdown = memo(function Markdown({
+  text,
+  streaming = false,
+  citations = NO_CITATIONS,
+  onOpenSource,
+}: MarkdownProps) {
+  const cited = useMemo(() => {
+    const byNumber = new Map(citations.map((citation) => [citation.n, citation]));
+    const plugins: Options['remarkPlugins'] =
+      byNumber.size === 0
+        ? REMARK_PLUGINS
+        : [remarkGfm, [remarkCitations, { numbers: new Set(byNumber.keys()) }]];
+    return { byNumber, plugins };
+  }, [citations]);
+  const context = useMemo(
+    () => ({ byNumber: cited.byNumber, onOpen: onOpenSource }),
+    [cited.byNumber, onOpenSource],
+  );
   return (
     <MarkdownBoundary text={text} fallback={<p className="whitespace-pre-wrap">{text}</p>}>
-      <div className="markdown" data-streaming={streaming ? '' : undefined}>
-        <ReactMarkdown
-          remarkPlugins={REMARK_PLUGINS}
-          rehypePlugins={streaming ? NONE : HIGHLIGHT}
-          components={COMPONENTS}
-        >
-          {text}
-        </ReactMarkdown>
-      </div>
+      <CitationsProvider value={context}>
+        <div className="markdown" data-streaming={streaming ? '' : undefined}>
+          <ReactMarkdown
+            remarkPlugins={cited.plugins}
+            rehypePlugins={streaming ? NONE : HIGHLIGHT}
+            components={COMPONENTS}
+          >
+            {text}
+          </ReactMarkdown>
+        </div>
+      </CitationsProvider>
     </MarkdownBoundary>
   );
 });

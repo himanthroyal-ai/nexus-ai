@@ -102,6 +102,18 @@ describe('sendMessage and regenerateAnswer', () => {
     expect(header(calls[1], 'content-type')).toBeUndefined();
   });
 
+  it('send the documents to answer from only when Docs is on', async () => {
+    const calls = answerWith(eventStream, eventStream);
+    const documents = { scope: 'all' } as const;
+
+    await regenerateAnswer(CONVERSATION, ANSWER, new AbortController().signal, { documents });
+    await regenerateAnswer(CONVERSATION, ANSWER, new AbortController().signal, {});
+
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ documents });
+    expect(header(calls[0], 'content-type')).toBe('application/json');
+    expect(calls[1]?.init.body).toBeUndefined();
+  });
+
   it("throws the server's reason when it refuses to start an answer", async () => {
     answerWith(() => refusal(409, 'conflict', 'An answer is already being written.'));
 

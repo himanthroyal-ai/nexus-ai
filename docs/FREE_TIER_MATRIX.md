@@ -109,7 +109,7 @@ Google recommends **Gemini 4 Hydrogen** and **3.5 Flash-Lite** for new projects,
 |---|---|---|
 | `@cf/google/embeddinggemma-2` | **154 neurons/M tokens** (≈ 65M tokens/day) | **Standard embedding model**: 512 dims via `dimensions`/Matryoshka; multilingual; 8,192-token input |
 | `@cf/baai/bge-m3` | 1,075 neurons/M | Fallback embedding model (1024 dims; switching needs a full re-embed) |
-| `@cf/baai/bge-reranker-base` | 283 neurons/M | Reranker; **English and Chinese only** |
+| `@cf/baai/bge-reranker-base` | 283 neurons/M; each passage is billed with the question, as long as the call's longest, up to 512 tokens (M) | Reranker for answers from documents: **at most ≈ 3 neurons a turn** (20 passages × 512 tokens). Measured: 95 neurons for 47 questions × 14 passages, and 501 tokens for a live turn with 3 short passages (M, 2026-12-12). Its card says English and Chinese; we use it for every language, because the similarity floor catches what it misses: it was sure of Chinese and Hindi questions but blind to a Tamil and a Spanish one (ARCHITECTURE §9) |
 | `@cf/openai/whisper-large-v3-turbo` | 46.63 neurons/audio-min (≈ 214 min/day) | Speech-to-text fallback |
 | `@cf/myshell-ai/melotts` | 18.63 neurons/audio-min | Optional server TTS (browser speech is the default) |
 | `env.AI.toMarkdown()` | Free except image inputs | Server-side document conversion fallback (PDF, DOCX, XLSX, ODT, CSV…; not PPTX/DOC) |
@@ -250,7 +250,10 @@ Every provider's free quota is **shared by all users** (per project, organizatio
 | Worker API requests | 100,000 | No (≈ 3–5 per chat turn, including the usage meter's refresh) |
 | Durable Object requests | 100,000 | No (≈ 5–7 per chat turn: the turn runner; the model coordinator's read, one reservation per model call and one report; and the usage meter's read) |
 | Durable Object duration | 13,000 GB-s | No: an object is billed at 128 MB while active, so a 10-second streamed turn ≈ 1.25 GB-s, or ≈ 10,000 such turns a day (U, arithmetic) |
-| Supabase egress | ≈ 165 MB/day (5 GB/month) | No at this scale (≈ 50–100 KB per turn) |
+| Supabase egress | ≈ 165 MB/day (5 GB/month) | No at this scale (≈ 50–100 KB per turn; a turn with Docs on adds up to ≈ 65 KB, the 20 passages its search returns (U, arithmetic)). Opening a document's file counts too, so the viewer keeps opened files in the browser |
+| Document indexing (Workers AI embeddings) | At most ≈ 370 neurons per person a day (3,000 passages of up to 800 tokens); a 20-page document is about 40 passages, ≈ 3 neurons | No, though a heavy indexing day takes from chat's share |
+| Answers from documents (Workers AI rerank) | At most ≈ 3 neurons a turn with Docs on, so 100 such turns ≈ 290 neurons (M, 2026-12-12) | No, though it takes from chat's share |
+| Supabase Storage | 1 GB in all, not per day | Not soon: 50 MB per person, so about 20 people could fill it; most libraries are far smaller |
 | **Chat turns overall (without Gemini)** | **≈ 250–450/day** | |
 
 **What that means:** at about 15 messages per active user per day, NEXUS AI serves **roughly 15–30 daily active users** on shared free quota, and more with Gemini opt-ins. That fits a portfolio project, a team or a small community. It isn't enough for a public launch, and we never claim otherwise.
@@ -260,7 +263,7 @@ Every provider's free quota is **shared by all users** (per project, organizatio
 2. **Cheapest-capable models for side tasks** (titles, summaries, memory extraction): `granite-4.0-h-micro` or `gpt-oss-20b`.
 3. **Fewer model calls:** selective memory extraction, token-budgeted context, and caching repeated work.
 
-**Default fair-share caps** (admin-configurable): 40 messages, 15 web searches and 10 document uploads per user per day. Caps shrink automatically when remaining global quota is low.
+**Default fair-share caps** (admin-configurable): 40 messages, 15 web searches and 3,000 indexed document passages per user per day, with 25 documents and 50 MB of files per user. Caps shrink automatically when remaining global quota is low.
 
 ## 6. Open questions resolved by measurement (Phase 1 spike / later phases)
 

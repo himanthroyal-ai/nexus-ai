@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { DocumentScopeSchema } from './documents';
 import { UsedMemorySchema } from './memories';
-import { FallbackReasonSchema } from './sse';
+import { CheckSchema, CitationSchema, FallbackReasonSchema } from './sse';
 
 /**
  * The longest message a user may send, in characters. Whether it fits the model is decided by
@@ -79,6 +80,13 @@ export const MessageSchema = z.object({
   memories: z.array(UsedMemorySchema),
   /** How many memories it used that have since been forgotten. */
   forgottenMemories: z.number().int().nonnegative(),
+  /**
+   * The passages an answer from documents cites, by their [n]. A citation whose document was
+   * deleted since has no document id, title or snippet.
+   */
+  citations: z.array(CitationSchema),
+  /** What the server checked about the answer, for the trust strip. */
+  checks: z.array(CheckSchema),
 });
 export type Message = z.infer<typeof MessageSchema>;
 
@@ -98,8 +106,16 @@ export const SendMessageSchema = z.strictObject({
    * new text with the edited message's parent, which adds a sibling.
    */
   parentId: z.uuid().nullable(),
+  /** Docs on: answer from these documents, citing them. Absent: Docs off. */
+  documents: DocumentScopeSchema.optional(),
 });
 export type SendMessage = z.infer<typeof SendMessageSchema>;
+
+/** A new answer to the same question: with Docs on, from these documents. */
+export const RegenerateSchema = z.strictObject({
+  documents: DocumentScopeSchema.optional(),
+});
+export type Regenerate = z.infer<typeof RegenerateSchema>;
 
 export const StopResponseSchema = z.object({
   /** False when no answer was being written. */

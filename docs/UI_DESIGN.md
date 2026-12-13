@@ -30,7 +30,7 @@
 | `--on-accent` | `#111111` | Text/icons on accent fill |
 | `--success` / `--warning` / `--danger` / `--info` | `#34D399` / `#FB923C` / `#F87171` / `#60A5FA` | Status only |
 
-**Light theme:** `--bg #F7F7F5`, surfaces `#FFFFFF` / `#F1F1EF` / `#E8E8E5`, text `#18181B` / `#52525B` / `#6B6B73`. The accent stays `#FFD60A` **as a fill with dark text**; accent-coloured *text or icons* switch to `--accent-text #A16207` because yellow text on white fails contrast.
+**Light theme:** `--bg #F7F7F5`, surfaces `#FFFFFF` / `#F1F1EF` / `#E8E8E5`, text `#18181B` / `#52525B` / `#6B6B73`. The accent stays `#FFD60A` **as a fill with dark text**; accent-coloured *text or icons* switch to `--accent-text #935A06` because yellow text on white fails contrast. That amber is dark enough for 4.5:1 on every light surface and on the yellow tints behind chips and toggles (Phase 6: `#A16207` fell to 4.2:1 on a tinted button).
 
 ### Type, shape, motion
 

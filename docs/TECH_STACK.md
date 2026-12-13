@@ -24,7 +24,7 @@
 | File storage | **Supabase Storage** (private buckets, signed upload URLs) | 1 GB free, no card. R2 is avoided because it can bill. |
 | AI providers | **Groq**, **Workers AI**, **Gemini (opt-in)**, **Ollama (dev)** | See §2. |
 | Embeddings | **EmbeddingGemma 2** (Workers AI) → 512-dim `halfvec` | Multilingual, ~65M free tokens/day, no training on inputs, open weights. |
-| Reranking | **bge-reranker-base** (Workers AI) | Nearly free in neurons; English/Chinese only (other languages keep RRF order). |
+| Reranking | **bge-reranker-base** (Workers AI) | Nearly free in neurons (at most ≈ 3 a turn). Used in every language: a passage it scores low still reaches the answer when its embedding similarity is high, which covers the languages it doesn't know (measured: sure of Chinese and Hindi, blind to Tamil and Spanish; ARCHITECTURE §9). |
 | Web search | **Tavily → Exa → Firecrawl → Wikipedia** | All renew monthly with no card, so they stop rather than bill. |
 | Page extraction | **HTMLRewriter** (built in) → `toMarkdown()` (PDF/Office) → keyless Jina Reader (JS pages) | Fits the 10 ms CPU budget; no quota for the main path. |
 | Document parsing | **Browser**: pdfjs-dist (Apache-2.0), mammoth (BSD-2), papaparse (MIT); fallback `toMarkdown()` | Page-accurate citations, zero server CPU. |
@@ -54,7 +54,7 @@ Models are grouped into **logical families**. When the same open model is served
 | Service model | Provider | Notes |
 |---|---|---|
 | `embeddinggemma-2@512` | Workers AI | Standard embedding; the model id and dimension are stored on every vector |
-| `bge-reranker-base` | Workers AI | Top 20–30 candidates |
+| `bge-reranker-base` | Workers AI | The 20 passages a document search returns |
 | `whisper-large-v3-turbo` | Groq → Workers AI | Speech-to-text |
 | `gpt-oss-safeguard-20b` | Groq | Optional policy check on *flagged* content only (3 RPM) |
 
