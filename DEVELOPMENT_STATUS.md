@@ -236,6 +236,7 @@ _Last updated: 2026-12-13_
   - **Fixed on the way:**
     - Two of the new tests first failed because their sums were too small. The answer check reads numbers of three significant digits or more, by design, so "12*3 = 36" left nothing to check. They now use 12*34, and sums over 100.
     - The onboarding test with the real Turnstile check failed once in the full suite. Finishing onboarding asks Cloudflare over the network, and that took more than 5 seconds while every test ran at once. Run alone, it passed 6 times of 6, in 4.5 to 5.6 seconds. That step now waits up to 15 seconds.
+    - **CI's lint step ran out of memory.** ESLint checked the whole repository in one process, which holds the type information of every package at once: 2.4 GB with this phase's code, past the 2 GB that GitHub's runner lets Node use. `pnpm lint` now runs ESLint once for each package and once for the files outside them (`scripts/lint.mjs`). The largest run takes 1.1 GB, and the whole check passes here under GitHub's limit, in 36 seconds rather than 24.
   - **Live** (`pnpm e2e:live`, about 11 free requests): all 4 checks pass. Groq streams an answer and names the chat; the model chosen in the picker answers; a sum is worked out with the calculator; and a memory is saved once approved.
   - **Docs:** ARCHITECTURE (choosing tools, and the evaluation's held-out set), SECURITY (a claimed sender), the README (what `pnpm e2e` covers, and the agent evaluation) and this file.
   - **The gate:** all green; see "Test results" below.

@@ -11,7 +11,7 @@
     "dev": "pnpm --parallel --filter @nexus/web --filter @nexus/api dev",
     "build": "pnpm --filter @nexus/web build && pnpm --filter @nexus/api build",
     "typecheck": "pnpm -r --filter=!./spikes/** typecheck && tsc --noEmit -p tsconfig.json",
-    "lint": "eslint .",
+    "lint": "node scripts/lint.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "pnpm -r --filter=!./spikes/** test",
