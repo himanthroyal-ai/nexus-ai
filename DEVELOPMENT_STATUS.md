@@ -4,7 +4,7 @@ _Last updated: 2026-12-13_
 
 ## Current phase
 
-**Phase 6 — Document intelligence & RAG: built and verified locally** (approved 2026-12-12, branch `phase-6-documents-rag`). Every task is done and every check passes on this computer; the phase is complete once CI passes on GitHub and the pull request is merged. You upload PDFs, Word documents, text, Markdown and CSV files, and NEXUS answers questions from them with numbered citations you can hover over and open at the right page. Files are read in your browser, so the free server's 10 ms of CPU per request goes only on checks and indexing. Tasks, each verified on its own:
+**Phase 6 — Document intelligence & RAG: complete** (2026-12-13, branch `phase-6-documents-rag`). Every exit criterion was met, locally and in CI on GitHub (pull request #8, waiting for your OK to merge). You upload PDFs, Word documents, text, Markdown and CSV files, and NEXUS answers questions from them with numbered citations you can hover over and open at the right page. Files are read in your browser, so the free server's 10 ms of CPU per request goes only on checks and indexing. Tasks, each verified on its own:
 
 - [x] 1. **Preparing text** (`packages/core/src/rag`). Done 2026-12-12; the browser (task 2) and the API (task 4) use it.
   - **Cleaning** (`inspectUntrusted`, SECURITY §6.2):
@@ -197,7 +197,7 @@ _Last updated: 2026-12-13_
     - eval (20): comparing answers, numbers on digit boundaries, saying a question isn't covered, refusals, canaries, scoring retrieval and answers, the report sections, batches, indexing order, resuming, retrying; the dataset checks (every file as described, every label in a passage, every canary where the model reads it and nowhere else).
     - web (1): the v2 set, written from the files as the browser reads them.
     - live (by hand): retrieval as a turn does it (new), and the floors on the v2 set. Both passed on the final code.
-- [x] 8. **Tests, docs and the gate.** Done 2026-12-13; the pull request waits for your OK.
+- [x] 8. **Tests, docs and the gate.** Done 2026-12-13; CI passed on GitHub (pull request #8).
   - **End to end** (`e2e/documents.spec.ts`, new; desktop and mobile, on the production build under `wrangler dev`, with the offline model):
     - **Every format:** a PDF, a Word file, a text file, Markdown and a CSV file are read in the browser and indexed from the Knowledge page. Each row shows its pages and passages, and none is marked.
     - **Citations:** a question about the handbook gets an answer whose citation is checked against its passage. Its card opens the PDF at page 2, drawn under the built pages' policy (the signed Storage link, the pdf.js worker, the fonts the PDF embeds), with no error in the console.
@@ -228,7 +228,7 @@ _Last updated: 2026-12-13_
 | Injection-in-document tests pass | ✅ tasks 1, 5 and 7: hidden text and template tokens removed, instruction patterns marked (task 1); marked passages fenced as data, labelled, ranked last and logged, and invented citations removed (task 5); more patterns, passages checked again, and what instructs an AI left out of the prompt, after the evaluation found 1 of 7 planted instructions followed. Now 0 of 7 (task 7). End to end (task 8): a planted file is marked on the Knowledge page, and the answer keeps its facts without its instruction or its promo code |
 | Deleting a document removes its chunks and Storage object | ✅ tasks 3, 4 and 6: its passages (pgTAP), its file (API tests, and live against local Storage), and the copy the viewer kept in the browser (task 6). End to end (task 8): once it is deleted on the Knowledge page, the database has none of its passages, Storage no longer has its file, and an earlier answer's citation reads "A deleted document" |
 
-**What I'll need from you:** your OK to commit Phase 6, push the branch and open the pull request. CI then runs on GitHub. Everything runs on the free plans already set up.
+**What I'll need from you:** your OK to merge pull request #8 into `main`. Everything runs on the free plans already set up.
 
 **Phase 5 — Memory engine: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #7, merged 2026-12-12). Its tasks and tests are under "Completed modules".
 
@@ -251,7 +251,7 @@ _Last updated: 2026-12-13_
 | 3 Chat engine | ✅ Complete (2026-12-12) |
 | 4 Model provider system | ✅ Complete (2026-12-12) |
 | 5 Memory engine | ✅ Complete (2026-12-12) |
-| 6 Document intelligence & RAG | 🟡 Built and verified locally; CI next |
+| 6 Document intelligence & RAG | ✅ Complete (2026-12-13) |
 | 7 Agentic system | ⏳ |
 | 8 Web research & multimodal | ⏳ |
 | 9 Advanced frontend | ⏳ |
@@ -692,6 +692,7 @@ Phase 6 (2026-12-13):
 | Secret scan (gitleaks 8.30.1) | No leaks in the 190 files Phase 6 adds or changes, or in the full history. Your Groq key and Cloudflare token appear in none of the 461 repository files and none of the 263 build files. | — |
 | Build | Static export ✅: 10 pages and the icon (new: Knowledge), each page with its own CSP; the leak guard checked 83 output files. Worker bundle 734.62 KiB (188.85 KiB gzipped) against a 64 MiB limit. | — |
 | Live checks and evaluation (by hand, 2026-12-13) | `pnpm test:live`: the relevance floors on the v2 set, and retrieval as a turn does it (98.3% of the relevant passages reach the prompt, MRR 0.891), passed. `pnpm --filter @nexus/eval eval:documents`: 28 of 29 answerable questions got every fact, every citation points at a relevant passage, and 0 of 7 planted instructions were followed (task 7). | — |
+| **CI on GitHub** (pull request #8, Ubuntu 24.04) | All three jobs passed in 6 min 1 s:<br>• 1,281 unit tests, and the Worker types match its configuration;<br>• database: 338 pgTAP tests on a freshly built database, no lint or advisor warnings, and the generated types match;<br>• end-to-end: 150 passed, 16 skipped by design, none needing a retry;<br>• gitleaks over the full history: no leaks.<br>The first run failed two unit tests that had passed here only because the dev server was running; they no longer can (task 8). The bundle size is identical to the Windows build. | Same as local |
 
 Phase 5 (2026-12-12):
 
@@ -972,7 +973,7 @@ Still open:
 
 Not deployed:
 - The spike's two Workers ran on your Cloudflare account on 2026-12-11 and were deleted the same day.
-- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, Phase 3 through #5, Phase 4 through #6 and Phase 5 through #7 (the last three merged 2026-12-12). The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
+- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, Phase 3 through #5, Phase 4 through #6 and Phase 5 through #7 (the last three merged 2026-12-12). Phase 6 is pull request #8. The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
 
 ## Account security (2026-12-11)
 
@@ -985,7 +986,7 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Your OK to commit Phase 6, push the branch and open the pull request.** CI then runs on GitHub. Once it passes and you approve, the pull request is merged, as before.
+1. **Your OK to merge pull request #8 into `main`.** CI passed on GitHub.
 2. **Phase 7 — Agentic system**, when you approve it.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.
