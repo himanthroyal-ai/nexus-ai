@@ -77,12 +77,24 @@ export function remarkCitations(options: { readonly numbers: ReadonlySet<number>
   };
 }
 
-/** "handbook, page 3" — or what is left of a source whose document was deleted. */
+/** "handbook, page 3", a web page's title — or what is left of a source whose document was deleted. */
 export function sourceName(citation: Citation): string {
   if (deletedSource(citation)) return 'A deleted document';
+  if (citation.sourceType === 'web')
+    return citation.title === '' ? webSite(citation) : citation.title;
   return citation.page === undefined
     ? citation.title
     : `${citation.title}, page ${String(citation.page)}`;
+}
+
+/** A web page's site, as people name it: "en.wikipedia.org". Empty for other sources. */
+export function webSite(citation: Citation): string {
+  if (citation.url === undefined) return '';
+  try {
+    return new URL(citation.url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
 }
 
 /** The document a citation came from was deleted: its title and words went with it. */
@@ -90,8 +102,16 @@ export function deletedSource(citation: Citation): boolean {
   return citation.sourceType === 'chunk' && citation.documentId === undefined;
 }
 
-/** What the server found when it checked the cited passage. */
+/**
+ * What the server found when it checked the cited passage: for a web page, against what was
+ * read of it (the search's quote, and the parts read).
+ */
 export function verifiedText(citation: Citation): string | null {
   if (citation.verified === undefined) return null;
+  if (citation.sourceType === 'web') {
+    return citation.verified
+      ? 'Checked against what was read of the page'
+      : 'Couldn’t be confirmed in what was read of the page';
+  }
   return citation.verified ? 'Checked against the passage' : 'Couldn’t be confirmed in the passage';
 }

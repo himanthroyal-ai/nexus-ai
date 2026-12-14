@@ -1,8 +1,11 @@
 import { exports } from 'cloudflare:workers';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { WARM_UP_MS, warmUp } from './helpers/worker';
 
 const URL_ = 'https://nexus.example/api/v1/health';
 const TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
+
+beforeAll(warmUp, WARM_UP_MS);
 
 describe('tracing and access logs', () => {
   it('continues an incoming W3C trace', async () => {

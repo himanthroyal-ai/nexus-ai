@@ -5,7 +5,7 @@ built to run entirely on free tiers. The UI is a static Next.js export served by
 Cloudflare Worker, which also serves the API under `/api/*`. Accounts, sign-in and data live
 in Supabase (Postgres with Row Level Security).
 
-**Status:** Phase 7 (agents) is complete; Phase 8 (web research and multimodal) is next. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)
+**Status:** Phase 7 (agents) is complete; Phase 8 (web research and multimodal) is in progress. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)
 for progress and [docs/](docs/) for the architecture, stack, free-tier limits, database
 design, security model, UI design and roadmap.
 
@@ -73,6 +73,12 @@ the model was shown; an offline embedder finds memories that share words with a 
 With Docs on, the offline embedder and reranker find the passages that share words with the
 question, and the model answers with the first passage's opening sentence, citing it as [1];
 `[[passages]]` makes it repeat the passages as its prompt held them, to show what reached it.
+With Web on, the preview searches offline too (`WEB_SEARCH=scripted`): every search finds the
+same two pages on example.org, and reading one serves its fixed text to the real page reader
+(`apps/api/src/web/scripted.ts`). The model answers with the first sentence of the last page it
+was shown, citing it. With **Research** chosen in the Web menu, it plans two searches (the
+question, and the question with "facts") and answers with the first sentence of each source,
+citing each.
 
 ### Real answers locally (Groq)
 
@@ -87,11 +93,15 @@ of billing.
    restart `pnpm dev`.
 
 `pnpm e2e:live` then checks the whole chain against the real providers. It runs the
-production build on port 8788 and sends about eleven small requests: with Groq, a streamed
+production build on port 8788 and sends about nineteen small requests: with Groq, a streamed
 answer, its title, and a follow-up that needs the history; then, through the model picker, an
 answer from a model other than Auto's first choice (Workers AI when it is on); then two tasks,
 one with the calculator and one that saves a memory once approved (Workers AI must be on for
-that one). It checks what was streamed, saved and shown. It is run by hand, never in CI.
+that one); then, with Web on, a question it answers from Wikipedia, citing it. That answer
+often carries on in a second request, which Workers AI may take. Last, with Research, a
+question in two parts: it plans its searches, reads several pages and cites them. It checks what was streamed,
+saved and shown, that every web address cited is one a search or a read showed, and that no
+notes of the model's are glued to the answer. It is run by hand, never in CI.
 
 The key stays in the Worker: the browser never sees it. If it is ever exposed, delete it in
 the Groq console and create a new one.
@@ -114,9 +124,19 @@ payment method:
   3.3 GB), set the `OLLAMA_BASE_URL` environment variable to `http://localhost:11434/v1`, then
   run `pnpm dev:env`. A deployed Worker refuses it.
 
+Web search tries Tavily, Exa and Firecrawl in that order, then Wikipedia, which needs no key.
+Each of the three needs its own free account with no payment method (FREE_TIER_MATRIX §3):
+store its key as the `TAVILY_API_KEY`, `EXA_API_KEY` or `FIRECRAWL_API_KEY` environment
+variable, then run `pnpm dev:env`. Without them, searches use Wikipedia alone. Searching
+happens only when the message box's Web menu is set to **Search** or **Research**, and each
+person has 15 searches a day: an answer with Search makes as many as the model asks for, and
+one with Research makes up to four.
+
 `pnpm --filter @nexus/api test:live` checks each provider that is set up against the real
-service, and skips the rest. Its checks of answers from documents also need the local stack
-(`pnpm db:start`): they index the fixture corpus as a test user, then delete it.
+service, and skips the rest. It also checks that Workers AI still sends the token ids that
+keep gpt-oss's notes out of its answers, and reads five public web pages. Its checks of
+answers from documents also need the local stack (`pnpm db:start`): they index the fixture
+corpus as a test user, then delete it.
 
 ### Signing in locally
 
@@ -144,8 +164,8 @@ always passes and says it is for testing only.
 | `pnpm test:coverage` | Unit tests with coverage (API tests run inside workerd) |
 | `pnpm build` | Static export (with per-page CSP) + Worker dry-run bundle |
 | `pnpm e2e` | Playwright against the production build on desktop and mobile, with axe accessibility checks (needs the local stack). Documents are added from the evaluation's fixture files, through the Knowledge page. Tasks that call tools run on the offline model: approving and denying, carrying on, stopping, a reload while a card waits, and the most steps a task may take |
-| `pnpm e2e:live` | The live check against the real providers: Groq, the model picker with the models set up here, and tasks that call tools (needs your `GROQ_API_KEY`; by hand only, about eleven free requests a run) |
-| `pnpm --filter @nexus/api test:live` | Each provider that is set up, against the real service; the memory and document relevance floors with the app's own embedder and reranker; and retrieval from documents over the indexed fixture corpus (by hand only; about 1,000 free Workers AI neurons). The reports are printed, for `packages/eval/reports` |
+| `pnpm e2e:live` | The live check against the real providers: Groq, the model picker with the models set up here, tasks that call tools, an answer that searches the real web with Web on, and one that researches it (needs your `GROQ_API_KEY`; by hand only, about nineteen free requests a run) |
+| `pnpm --filter @nexus/api test:live` | Each model and search provider that is set up, against the real service; reading five public web pages; a research plan from each model; the memory and document relevance floors with the app's own embedder and reranker; and retrieval from documents over the indexed fixture corpus (by hand only; about 1,000 free Workers AI neurons). The reports are printed, for `packages/eval/reports` |
 | `pnpm --filter @nexus/eval eval:memory` | The memory extraction evaluation: precision and recall with the app's prompt, parser and memory policy. By hand only: about 40 free Groq requests. The report lands in `packages/eval/reports` |
 | `pnpm --filter @nexus/eval eval:documents` | Real answers from documents, from the running app (`pnpm dev`): the facts found, the citations, questions the documents can't answer, and instructions planted in documents. By hand only: about 40 free Groq answers, paced over half an hour. The report lands in `packages/eval/reports`. `EVAL_ONLY=injection` asks only about the planted files (7 answers, a few minutes); `EVAL_RESCORE=reports/<name>.json` scores a saved run again after the labels change, asking nothing |
 | `pnpm --filter @nexus/eval eval:agent` | The agent: labelled tasks sent to the running app (`pnpm dev`): one tool, several steps, approval, no tool, instructions planted in what the tools read, and follow-ups. Each is scored on success, tool choice, steps and cost. It also measures offline which tools the classifier offers for labelled messages, on the set its patterns were tuned on and on a held-out set. By hand only: about 46 messages, mostly to Groq's free plan, paced over about half an hour. The reports land in `packages/eval/reports`. `EVAL_ONLY=<kinds or task ids>` runs some of the tasks; `EVAL_RESCORE=reports/<name>.json` scores a saved run again, asking nothing |

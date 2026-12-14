@@ -4,6 +4,8 @@ import { calculatorTool } from '../src/agent/calculator';
 import {
   AGENT_LIMITS,
   AgentError,
+  FOUND_RESULTS_LEAD,
+  foundMessages,
   readAgentState,
   runAgent,
   type AgentInput,
@@ -368,9 +370,14 @@ describe('runAgent: checking calls', () => {
     ]);
     const outcome = await runAgent(input([echoTool()]), ports(model));
 
-    const sent = requests[1]?.messages[0];
-    expect(sent?.role === 'assistant' && sent.toolCalls?.length).toBe(16);
-    expect(requests[1]?.messages).toHaveLength(17);
+    // The run keeps its calls and their results; the answer, with tools off, sees the results.
+    const kept = outcome.state.messages[0];
+    expect(kept?.role === 'assistant' && kept.toolCalls?.length).toBe(16);
+    expect(outcome.state.messages).toHaveLength(17);
+    const [results, ...more] = requests[1]?.messages ?? [];
+    expect(more).toEqual([]);
+    expect(results?.role).toBe('user');
+    expect(results?.content.startsWith(`${FOUND_RESULTS_LEAD}\n\n`)).toBe(true);
     expect(outcome.steps).toHaveLength(16);
     // A call that named no tool is still named in the trace, which has no id for it.
     expect(outcome.steps[0]).toMatchObject({ tool: 'unnamed', errorCode: 'unknown_tool' });
@@ -609,8 +616,8 @@ describe('runAgent: ceilings', () => {
       ports(model),
     );
     expect(runs).toEqual(['1', '2']);
-    expect(requests[1]?.messages.at(-1)?.content).toBe(
-      'Not run: this task has made all the tool calls it may.',
+    expect(requests[1]?.messages.at(-1)?.content).toMatch(
+      /Not run: this task has made all the tool calls it may\.$/,
     );
     expect(requests[1]).toMatchObject({ tools: [], toolChoice: 'none' });
     expect(requests[1]?.note).toContain('the most tool calls a task may make, so tools are off');
@@ -711,7 +718,7 @@ describe('runAgent: ceilings', () => {
     const outcome = await runAgent(input([page], { roomTokens: 2_000 }), ports(model));
 
     // The two results share the room, each cut and fenced whole.
-    const results = requests[1]?.messages.slice(1).map((message) => message.content) ?? [];
+    const results = outcome.state.messages.slice(1).map((message) => message.content);
     expect(results).toHaveLength(2);
     for (const result of results) {
       expect(result).toContain('[Cut here: the rest was too long to show.]');
@@ -720,6 +727,10 @@ describe('runAgent: ceilings', () => {
     }
     expect(outcome.limit).toBe('room');
     expect(requests[1]).toMatchObject({ tools: [], toolChoice: 'none' });
+    // With tools off, the answer is given both results, in one message.
+    expect(requests[1]?.messages).toEqual([
+      { role: 'user', content: `${FOUND_RESULTS_LEAD}\n\n${results.join('\n\n')}` },
+    ]);
     expect(outcome.checks).toEqual([
       {
         id: 'limit',
@@ -737,10 +748,32 @@ describe('runAgent: ceilings', () => {
     ]);
     const outcome = await runAgent(input([echoTool(runs)], { roomTokens: 1_200 }), ports(model));
     expect(runs).toEqual([]);
-    expect(requests[1]?.messages.at(-1)?.content).toBe(
-      'Not run: there is no room left in this conversation for more results.',
+    expect(requests[1]?.messages.at(-1)?.content).toMatch(
+      /Not run: there is no room left in this conversation for more results\.$/,
     );
     expect(outcome.limit).toBe('room');
+  });
+
+  it('shows an answer with tools off its results alone, in one message from the app', () => {
+    // Shown its own calls with no tools on offer, a model may call again, and the call is lost.
+    const shown = foundMessages([
+      { role: 'assistant', content: 'Let me look.', toolCalls: [call('a', 'echo', { text: '1' })] },
+      { role: 'tool', toolCallId: 'a', content: 'First result' },
+      { role: 'assistant', content: '', toolCalls: [call('b', 'echo', { text: '2' })] },
+      { role: 'tool', toolCallId: 'b', content: 'Second result' },
+      { role: 'user', content: 'Automatic check by the app.' },
+      { role: 'assistant', content: 'A first answer.' },
+      { role: 'assistant', content: '', toolCalls: [call('c', 'echo', { text: '3' })] },
+      { role: 'tool', toolCallId: 'c', content: 'Third result' },
+    ]);
+    expect(shown).toEqual([
+      { role: 'assistant', content: 'Let me look.' },
+      { role: 'user', content: `${FOUND_RESULTS_LEAD}\n\nFirst result\n\nSecond result` },
+      { role: 'user', content: 'Automatic check by the app.' },
+      { role: 'assistant', content: 'A first answer.' },
+      { role: 'user', content: `${FOUND_RESULTS_LEAD}\n\nThird result` },
+    ]);
+    expect(foundMessages([])).toEqual([]);
   });
 });
 

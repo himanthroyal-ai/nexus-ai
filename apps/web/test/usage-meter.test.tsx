@@ -7,7 +7,9 @@ import { UsageMeter } from '@/components/usage/usage-meter';
 const api = vi.hoisted(() => ({ fetchUsage: vi.fn() }));
 vi.mock('@/lib/api', () => api);
 
-const USAGE = { messages: 12, cap: 40, fullCap: 40, resetsAt: '2026-12-13T00:00:00.000Z' };
+/** An hour ahead, so the reset is never past: "at …", or late at night "tomorrow at …". */
+const SOON = new Date(Date.now() + 3_600_000).toISOString();
+const USAGE = { messages: 12, cap: 40, fullCap: 40, resetsAt: SOON };
 
 /** Stands in for the chat screen, which loads the count again after each answer. */
 function AfterAnswer() {

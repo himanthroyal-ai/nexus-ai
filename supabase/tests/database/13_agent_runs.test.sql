@@ -403,8 +403,10 @@ select results_eq(
             ('date_time', 'read_only', false, true),
             ('explain_code', 'read_only', false, true),
             ('query_csv', 'read_only', false, true),
+            ('read_web_page', 'external_read', false, true),
             ('save_memory', 'consequential', true, true),
             ('search_documents', 'read_only', false, true),
+            ('search_web', 'external_read', false, true),
             ('summarize_document', 'read_only', false, true) $$,
   'the tools mirror the code''s, and those that change things ask first');
 

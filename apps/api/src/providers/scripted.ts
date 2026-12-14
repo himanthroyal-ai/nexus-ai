@@ -1,5 +1,9 @@
 import {
   ChatModelError,
+  FOUND_RESULTS_LEAD,
+  RESEARCH_NO_SOURCES_LEAD,
+  RESEARCH_PLAN_LEAD,
+  RESEARCH_RESULTS_LEAD,
   type ChatChunk,
   type ChatMessage,
   type ChatModel,
@@ -30,7 +34,13 @@ import {
  *
  * When the request offers tools, `[[tool:<name> <json arguments>]]` makes a tool call: one marker
  * a step, in order, or all at once with `[[parallel]]`. The arguments go out as written, so a
- * test can send broken ones. Once every marked call has its result, the answer repeats them.
+ * test can send broken ones. Once every marked call has its result, the answer repeats them; after
+ * a web search or a page read, it is the first sentence of the last one's first page instead,
+ * citing the page by its number.
+ *
+ * Asked to plan research, it plans two searches: the message, and the message with "facts".
+ * Given the research's sources, the answer is the first sentence of each of the first three,
+ * each citing its source.
  */
 export interface ScriptedModelOptions {
   /** `side` answers with the first words of the last message, as a title or summary. */
@@ -88,6 +98,12 @@ const MARKER =
 const TOOL_MARKER = /\[\[tool:([A-Za-z0-9_-]+)(?:\s+(\{[\s\S]*?\}))?\]\]/g;
 /** How the memory extraction prompt starts (packages/core/src/memory/extraction.ts). */
 const EXTRACTION_PROMPT = "You keep a user's long-term memory";
+/**
+ * A web tool's fenced result (packages/core/src/agent/web.ts): the first page's `[n]` header,
+ * its address, then its text.
+ */
+const WEB_RESULT = /<<web:[A-Za-z0-9]+>>\n\[(\d+)\][^\n]*\n\S+\n([\s\S]*?)\n?<<\/web:/;
+const WEB_RESULTS = new RegExp(WEB_RESULT.source, 'g');
 /** The fenced passages in an answer's prompt (packages/core/src/rag/retrieval.ts). */
 const DOCUMENTS = /<<documents:[A-Za-z0-9]+>>\n([\s\S]*?)\n<<\/documents:[A-Za-z0-9]+>>/;
 
@@ -125,7 +141,8 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
     },
 
     async *stream(request: ChatRequest, signal: AbortSignal): AsyncGenerator<ChatChunk> {
-      const asked = request.messages.findLastIndex((m) => m.role === 'user');
+      // The user's message: not the app's, which gives results, or asks for a research plan.
+      const asked = request.messages.findLastIndex((m) => m.role === 'user' && !fromApp(m));
       const last = request.messages[asked]?.content ?? '';
       const markers = new Set([...last.matchAll(MARKER)].map((match) => match[1]));
       const text = withoutMarkers(last);
@@ -154,22 +171,25 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
       const system = request.messages.find((m) => m.role === 'system')?.content ?? '';
       const passages = promptPassages(system);
       const answer =
-        role === 'side' && system.startsWith(EXTRACTION_PROMPT)
-          ? scriptedMemories(last)
-          : role === 'side'
-            ? firstWords(text, 6)
-            : markers.has('markdown')
-              ? MARKDOWN_ANSWER
-              : markers.has('long')
-                ? longAnswer()
-                : markers.has('passages')
-                  ? passages.join('\n\n') || 'No passages were in the prompt.'
-                  : (fromTools(turn) ??
-                    (passages[0] !== undefined
-                      ? fromDocuments(passages[0])
-                      : `You said: “${text.slice(0, 120)}”. This is the offline test model, so ` +
-                        `no AI provider was called. It received ` +
-                        `${String(request.messages.length)} messages.`));
+        role === 'chat' && asksForPlan(request.messages.at(-1))
+          ? researchPlan(text)
+          : role === 'side' && system.startsWith(EXTRACTION_PROMPT)
+            ? scriptedMemories(last)
+            : role === 'side'
+              ? firstWords(text, 6)
+              : markers.has('markdown')
+                ? MARKDOWN_ANSWER
+                : markers.has('long')
+                  ? longAnswer()
+                  : markers.has('passages')
+                    ? passages.join('\n\n') || 'No passages were in the prompt.'
+                    : (fromResearch(turn) ??
+                      fromTools(turn) ??
+                      (passages[0] !== undefined
+                        ? fromDocuments(passages[0])
+                        : `You said: “${text.slice(0, 120)}”. This is the offline test model, so ` +
+                          `no AI provider was called. It received ` +
+                          `${String(request.messages.length)} messages.`));
 
       const cutAfter = markers.has('cut') ? 2 : Infinity;
       for (const [index, piece] of (answer.match(PIECE) ?? []).entries()) {
@@ -213,8 +233,97 @@ function nextCalls(
   return marked.slice(made, made + 1);
 }
 
+/**
+ * An answer from the last web page a tool showed in this turn: its first sentence, cited. None
+ * when no web tool showed one.
+ */
+function fromWeb(turn: readonly ChatMessage[]): string | undefined {
+  for (const message of [...turn].reverse()) {
+    const match = webResultOf(message);
+    // The first page's text ends where the next page's header starts.
+    const line = match?.[2]
+      ?.split(/\n\n(?=\[\d+\] )/u)[0]
+      ?.split('\n')
+      .map((part) => part.trim())
+      .find((part) => part !== '' && !part.startsWith('(Section:') && part !== '…');
+    if (match && line !== undefined) {
+      const sentence = /^.*?[.!?](?=\s|$)/u.exec(line)?.[0] ?? line;
+      return `From the web: ${sentence.replace(/[.!?]+$/u, '')} [${match[1] ?? '1'}].`;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The app's message with the results of an answer with tools off (core's foundMessages), or
+ * with a research run's sources.
+ */
+function isFound(message: ChatMessage): boolean {
+  return (
+    message.role === 'user' &&
+    (message.content.startsWith(FOUND_RESULTS_LEAD) ||
+      message.content.startsWith(RESEARCH_RESULTS_LEAD))
+  );
+}
+
+/** A message from the app, not the user: results, or a research run's request or sources. */
+function fromApp(message: ChatMessage): boolean {
+  return (
+    isFound(message) ||
+    (message.role === 'user' &&
+      (message.content.startsWith(RESEARCH_PLAN_LEAD) ||
+        message.content.startsWith(RESEARCH_NO_SOURCES_LEAD)))
+  );
+}
+
+/** Whether the app's last message asks for a research plan. */
+function asksForPlan(message: ChatMessage | undefined): boolean {
+  return message?.role === 'user' && message.content.startsWith(RESEARCH_PLAN_LEAD);
+}
+
+/** A research plan for the message: it, and it with "facts". */
+function researchPlan(message: string): string {
+  const query = message.replace(/\s+/g, ' ').trim().slice(0, 100);
+  return JSON.stringify({ searches: [{ query }, { query: `${query} facts` }] });
+}
+
+/** The research's sources in the app's message: each "[n] header", its address, then its text. */
+const RESEARCH_SOURCES = /<<web:[A-Za-z0-9]+>>\n([\s\S]*?)\n<<\/web:[A-Za-z0-9]+>>/;
+
+/** An answer from a research run's sources: the first sentence of each of the first three. */
+function fromResearch(turn: readonly ChatMessage[]): string | undefined {
+  const message = turn.find(
+    (one) => one.role === 'user' && one.content.startsWith(RESEARCH_RESULTS_LEAD),
+  );
+  const fenced = message && RESEARCH_SOURCES.exec(message.content)?.[1];
+  if (fenced === undefined) return undefined;
+  const sentences = fenced
+    .split(/\n\n(?=\[\d+\] [^\n]*\n\S+\n)/u)
+    .slice(0, 3)
+    .flatMap((block) => {
+      const [header = '', , ...text] = block.split('\n');
+      const n = /^\[(\d+)\]/u.exec(header)?.[1];
+      const line = text
+        .map((part) => part.trim())
+        .find((part) => part !== '' && !part.startsWith('(Section:') && part !== '…');
+      if (n === undefined || line === undefined) return [];
+      const sentence = /^.*?[.!?](?=\s|$)/u.exec(line)?.[0] ?? line;
+      return [`${sentence.replace(/[.!?]+$/u, '')} [${n}].`];
+    });
+  return sentences.length > 0 ? `From the research: ${sentences.join(' ')}` : undefined;
+}
+
+/** The web page a message shows: a tool's first, or the last of an answer's results. */
+function webResultOf(message: ChatMessage): RegExpMatchArray | null {
+  if (message.role === 'tool') return WEB_RESULT.exec(message.content);
+  if (!isFound(message)) return null;
+  return [...message.content.matchAll(WEB_RESULTS)].at(-1) ?? null;
+}
+
 /** An answer from the tool results in this turn: each tool's name and what it returned. */
 function fromTools(turn: readonly ChatMessage[]): string | undefined {
+  const web = fromWeb(turn);
+  if (web !== undefined) return web;
   const names = new Map<string, string>();
   const results: string[] = [];
   for (const message of turn) {
@@ -224,6 +333,9 @@ function fromTools(turn: readonly ChatMessage[]): string | undefined {
       const name = names.get(message.toolCallId) ?? 'an unknown tool';
       const content = message.content.replace(/\s+/g, ' ').trim().slice(0, 200);
       results.push(`${name} returned ${content}`);
+    } else if (isFound(message)) {
+      const content = message.content.slice(FOUND_RESULTS_LEAD.length);
+      results.push(`the tools returned ${content.replace(/\s+/g, ' ').trim().slice(0, 200)}`);
     }
   }
   return results.length > 0 ? `From the tools: ${results.join('; ')}.` : undefined;

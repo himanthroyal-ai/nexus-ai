@@ -34,7 +34,7 @@ import { BEARER, NOT_FOUND, RUN_REFUSALS, SIGNED_IN_ERRORS, TURN_REFUSALS } from
 // One literal string, so postgrest-js can infer the row type from it. The rating is the
 // caller's own: Row Level Security shows nobody else's.
 const MESSAGE_COLUMNS =
-  'id, parent_id, role, content, status, error_code, model, provider, input_tokens, output_tokens, latency_ms, created_at, fallback_from, fallback_reason, checks, message_feedback(rating, reason), message_citations(ordinal, source_type, title, quote, verified, document_chunks(document_id, page_start, ordinal), memory_items(id, kind, content)), agent_runs(id, status, created_at, tool_executions(step, kind, tool_id, tool_name, status, summary, action, input, output, error, latency_ms))';
+  'id, parent_id, role, content, status, error_code, model, provider, input_tokens, output_tokens, latency_ms, created_at, fallback_from, fallback_reason, checks, message_feedback(rating, reason), message_citations(ordinal, source_type, url, title, quote, verified, document_chunks(document_id, page_start, ordinal), memory_items(id, kind, content)), agent_runs(id, status, created_at, tool_executions(step, kind, tool_id, tool_name, status, summary, action, input, output, error, latency_ms))';
 /** The newest messages a conversation shows. Older ones stay saved. */
 const MAX_MESSAGES = 500;
 
@@ -63,7 +63,7 @@ type MessageRow = Pick<
    */
   message_citations: (Pick<
     Tables<'message_citations'>,
-    'ordinal' | 'source_type' | 'title' | 'quote' | 'verified'
+    'ordinal' | 'source_type' | 'url' | 'title' | 'quote' | 'verified'
   > & {
     document_chunks: Pick<
       Tables<'document_chunks'>,
@@ -92,23 +92,34 @@ type RunRow = Pick<Tables<'agent_runs'>, 'id' | 'status' | 'created_at'> & {
   >[];
 };
 
-/** The passages an answer cites, by their [n] (ARCHITECTURE §9). */
+/** The passages and web pages an answer cites, by their [n] (ARCHITECTURE §9). */
 function citationsOf(row: MessageRow): Citation[] {
   return row.message_citations
-    .filter((citation) => citation.source_type === 'chunk')
+    .filter((citation) => citation.source_type !== 'memory')
     .sort((a, b) => a.ordinal - b.ordinal)
-    .map(({ ordinal, title, quote, verified, document_chunks: passage }) => ({
-      n: ordinal,
-      sourceType: 'chunk',
-      title: title ?? '',
-      ...(passage && {
-        documentId: passage.document_id,
-        ...(passage.page_start !== null && { page: passage.page_start }),
-        passage: passage.ordinal,
-      }),
-      snippet: quote ?? '',
-      verified,
-    }));
+    .map(({ ordinal, source_type, url, title, quote, verified, document_chunks: passage }) =>
+      source_type === 'web' && url !== null
+        ? {
+            n: ordinal,
+            sourceType: 'web',
+            title: title ?? '',
+            url,
+            snippet: quote ?? '',
+            verified,
+          }
+        : {
+            n: ordinal,
+            sourceType: 'chunk',
+            title: title ?? '',
+            ...(passage && {
+              documentId: passage.document_id,
+              ...(passage.page_start !== null && { page: passage.page_start }),
+              passage: passage.ordinal,
+            }),
+            snippet: quote ?? '',
+            verified,
+          },
+    );
 }
 
 const SavedChecksSchema = z.object({ items: z.array(CheckSchema) });
@@ -328,7 +339,10 @@ export const sendMessageRoute = createRoute({
   description:
     'Saves the message and streams the answer. To edit a message, send the new text with the ' +
     'edited message’s parent: it becomes a new branch beside the old one. With `documents`, ' +
-    'the answer comes from the chosen documents (Docs in the message box), with citations.',
+    'the answer comes from the chosen documents (Docs in the message box), with citations. ' +
+    'With `web: true` (Web in the message box), it may search the web and read pages, citing ' +
+    'them: each search counts against a daily share. With `research: true` (Web, Research), ' +
+    'the answer is researched: a few searches, and the best pages they find read and cited.',
   security: BEARER,
   request: {
     params: IdParams,
@@ -344,7 +358,8 @@ export const regenerateRoute = createRoute({
   summary: 'Write a new answer to the same question',
   description:
     'Streams a new answer beside the given one, which stays in its branch. The body is ' +
-    'optional: with `documents`, the new answer comes from the chosen documents.',
+    'optional: with `documents`, the new answer comes from the chosen documents; with ' +
+    '`web: true`, it may search the web; with `research: true`, it is researched.',
   security: BEARER,
   request: {
     params: MessageParams,
@@ -456,23 +471,27 @@ export function registerMessageRoutes(app: OpenAPIHono<AuthedEnv>): void {
 
   app.openapi(sendMessageRoute, (c) => {
     const { id } = c.req.valid('param');
-    const { content, parentId, documents } = c.req.valid('json');
+    const { content, parentId, documents, web, research } = c.req.valid('json');
     return startTurn(c.env, c.var.user, c.var.traceId, c.req.raw, id, {
       kind: 'send',
       content,
       parentId,
       documents,
+      web,
+      research,
     });
   });
 
   app.openapi(regenerateRoute, (c) => {
     const { id, messageId } = c.req.valid('param');
     // Without a body: an empty object, not checked against the schema.
-    const { documents } = RegenerateSchema.parse(c.req.valid('json'));
+    const { documents, web, research } = RegenerateSchema.parse(c.req.valid('json'));
     return startTurn(c.env, c.var.user, c.var.traceId, c.req.raw, id, {
       kind: 'regenerate',
       assistantId: messageId,
       documents,
+      web,
+      research,
     });
   });
 

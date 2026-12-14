@@ -4,9 +4,10 @@ import {
   MESSAGE_TOO_LONG,
   messageFits,
   toErrorEnvelope,
+  type WebPort,
 } from '@nexus/core';
 import { DurableObject } from 'cloudflare:workers';
-import { documentFiles, systemRepo } from '../db/system-repo';
+import { documentFiles, systemRepo, type SystemRepo } from '../db/system-repo';
 import { turnRepo, type TurnContext } from '../db/turn-repo';
 import { userDb } from '../db/user-db';
 import { log, serializeError } from '../log';
@@ -14,6 +15,7 @@ import { largestLimits, modelCatalog } from '../providers';
 import { embedderFor } from '../providers/embeddings';
 import { rerankerFor } from '../providers/reranker';
 import { modelHealth } from '../routing/health';
+import { coordinatorSearchState, webAccess, webPort } from '../web';
 import { findPassages, judgePassages, SEARCH_COUNT, type Retrieval } from './documents';
 import { eventStream, SSE_HEADERS } from './events';
 import {
@@ -79,9 +81,9 @@ export class TurnRunner extends DurableObject {
       const health = modelHealth(this.env);
       const { action } = request;
       // Refuse a message that no model can hold before anything is saved. The prompt here is
-      // the longest a turn sends (with memory off), less the user's time zone and style, which
-      // change its length by a few tokens at most.
-      const prompt = chatSystemPrompt({ now: new Date(), memoryOff: true });
+      // the longest a turn sends (with memory off and Web on), less the user's time zone and
+      // style, which change its length by a few tokens at most.
+      const prompt = chatSystemPrompt({ now: new Date(), memoryOff: true, web: true });
       const largest = largestLimits(models);
       if (!largest) {
         throw new AppError('provider_unavailable', 'No AI model is set up on this server yet.');
@@ -180,6 +182,12 @@ export class TurnRunner extends DurableObject {
         embedder,
         queryEmbedding: recall,
         documents,
+        // Research implies Web on: it searches and reads too.
+        web:
+          action.web === true || action.research === true
+            ? this.webFor(request, system)
+            : undefined,
+        reranker,
       };
       const settled = runTurn(deps, request, began, sink, turn.controller.signal);
       this.ctx.waitUntil(this.settle(turn, settled, request.traceId, sink));
@@ -217,6 +225,7 @@ export class TurnRunner extends DurableObject {
       const db = userDb(this.env, request.accessToken);
       const turns = turnRepo(db);
       const embedder = embedderFor(this.env);
+      const reranker = rerankerFor(this.env);
       const { body, sink } = eventStream(() => {
         turn.controller.abort();
       });
@@ -232,10 +241,13 @@ export class TurnRunner extends DurableObject {
           turns,
           system,
           embedder,
-          reranker: rerankerFor(this.env),
+          reranker,
         }),
         now: () => Date.now(),
         embedder,
+        // Used only when the run had Web on: its saved state says so.
+        web: this.webFor(request, system),
+        reranker,
       };
       const settled = resumeTurn(deps, request, resumed, sink, turn.controller.signal);
       this.ctx.waitUntil(this.settle(turn, settled, request.traceId, sink));
@@ -263,6 +275,21 @@ export class TurnRunner extends DurableObject {
         traceId: request.traceId,
         now: () => Date.now(),
       });
+  }
+
+  /**
+   * Where a turn's web tools search and read, with Web on: each search counts against the
+   * user's daily share (`claim_web_search`) before it starts.
+   */
+  private webFor(request: TurnCaller, system: SystemRepo): WebPort {
+    const { providers, fetcher } = webAccess(this.env);
+    return webPort({
+      providers,
+      fetcher,
+      state: coordinatorSearchState(this.env),
+      claim: (capacityLeft) => system.claimWebSearch(request.userId, capacityLeft),
+      traceId: request.traceId,
+    });
   }
 
   /** Ends the turn once its answer is saved; the work after it runs off the answer's path. */

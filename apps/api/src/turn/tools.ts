@@ -16,6 +16,9 @@ import {
   type RankedPassage,
   type Reranker,
   type ToolSet,
+  type WebPort,
+  type WebSources,
+  webSources,
 } from '@nexus/core';
 import { DOCUMENT_LIMITS, KNOWLEDGE_BASE_LIMIT, type DocumentScope } from '@nexus/shared';
 import Papa from 'papaparse';
@@ -62,10 +65,15 @@ export interface TurnToolsInput {
   readonly numbers: PassageNumbers;
   /** A run carried on: the tools it was offered, which it keeps. */
   readonly names?: readonly string[] | undefined;
+  /** With Web on: where the web tools search and read, and the run's web pages. */
+  readonly web?: { readonly port: WebPort; readonly sources: WebSources } | undefined;
 }
 
 /** Tools that read nothing of the user's but the turn: they need no stores. */
 const SELF_CONTAINED: ReadonlySet<string> = new Set(['calculator', 'date_time', 'explain_code']);
+
+/** Tools that read the web, and nothing of the user's: they need the web, and Web on. */
+const WEB_TOOLS: ReadonlySet<string> = new Set(['search_web', 'read_web_page']);
 
 /** Stores for a turn without any: never called, as their tools aren't offered. */
 const NO_STORES: ToolStores = {
@@ -80,13 +88,16 @@ function unavailable(): Promise<never> {
   return Promise.reject(new Error('This tool has nowhere to read or write here'));
 }
 
+/** The web for a turn without Web on: never called, as the web tools aren't offered. */
+const NO_WEB: WebPort = { search: unavailable, read: unavailable };
+
 /**
  * The tools a turn offers (`chooseTools`): none for most messages, which are answered directly.
- * The document tools come with Docs on, and saving a memory only with memory on. A run carried
- * on keeps the tools it was offered.
+ * The document tools come with Docs on, the web tools with Web on, and saving a memory only with
+ * memory on. A run carried on keeps the tools it was offered.
  */
 export function turnTools(input: TurnToolsInput): ToolSet {
-  const { stores } = input;
+  const { stores, web } = input;
   const chosen = input.names
     ? new Set(input.names)
     : chooseTools({
@@ -94,6 +105,7 @@ export function turnTools(input: TurnToolsInput): ToolSet {
         lastAnswer: input.lastAnswer,
         documents: input.documents,
         memory: input.memory,
+        web: web !== undefined,
       });
   const catalog = toolCatalog({
     message: input.message,
@@ -101,20 +113,29 @@ export function turnTools(input: TurnToolsInput): ToolSet {
     timeZone: input.timeZone,
     ...(stores ?? NO_STORES),
     numbers: input.numbers,
+    web: web?.port ?? NO_WEB,
+    webSources: web?.sources ?? webSources({ numbers: input.numbers }),
   });
-  return toolSet(
-    catalog.filter(
-      (tool) => chosen.has(tool.name) && (stores !== undefined || SELF_CONTAINED.has(tool.name)),
-    ),
-  );
+  const usable = (name: string) =>
+    WEB_TOOLS.has(name) ? web !== undefined : stores !== undefined || SELF_CONTAINED.has(name);
+  return toolSet(catalog.filter((tool) => chosen.has(tool.name) && usable(tool.name)));
 }
 
 /**
  * Whether the tools read the user's documents or knowledge bases: the run's prompts then hold
- * private context (ADR-016), whatever its first prompt held. Saving a memory reads nothing.
+ * private context (ADR-016), whatever its first prompt held. Saving a memory reads nothing, and
+ * the web tools read only public pages.
  */
 export function readsUserData(tools: ToolSet): boolean {
-  return tools.tools.some((tool) => !SELF_CONTAINED.has(tool.name) && tool.name !== 'save_memory');
+  return tools.tools.some(
+    (tool) =>
+      !SELF_CONTAINED.has(tool.name) && !WEB_TOOLS.has(tool.name) && tool.name !== 'save_memory',
+  );
+}
+
+/** Whether the tools reach the web: the turn's model is then one suited to research. */
+export function readsWeb(tools: ToolSet): boolean {
+  return tools.tools.some((tool) => WEB_TOOLS.has(tool.name));
 }
 
 // ── The stores ──────────────────────────────────────────────────────────────────────────────

@@ -1,10 +1,161 @@
 # NEXUS AI — Development Status
 
-_Last updated: 2026-12-13_
+_Last updated: 2026-12-15_
 
 ## Current phase
 
-**Phase 7 — Agentic system: complete** (2026-12-13, branch `phase-7-agentic-system`). Every exit criterion was met, locally and in CI on GitHub (pull request #9, which you approved merging into `main` once CI passed). NEXUS starts using tools: exact arithmetic, dates and times, searching your documents, a summary of a whole document, questions about every row of a CSV file, and explaining code. A question that needs no tool is answered as before, with one model call. A task with several steps shows its steps as they run, with a plan when the model makes one, and has its answer checked against what the tools found. Anything that would change your data waits for your approval, showing exactly what it would do. Limits on steps, tool calls, requests and time keep every run inside the free tiers. Tasks, each verified on its own:
+**Phase 8 — Web research & multimodal: in progress** (approved 2026-12-13, branch `phase-8-web-research-multimodal`). NEXUS learns to search the web and read pages safely, to research a question across several sources and answer with checked citations, to take images and speech, to read answers aloud, and, if you switch it on, to run code in your browser. Everything stays on free plans. Tasks, each to be verified on its own:
+
+**Whole-project check (2026-12-14, after task 3):** everything from Phases 1–7 still works with Phase 8's changes. `main` here and on GitHub are the same (bb4746a), and this branch starts from it. All 1,888 unit tests and the 407 database tests pass. All 172 end-to-end tests pass on desktop and mobile, with the 16 skipped by design that Phase 7 had; the server logged no errors. All 5 live checks pass against the real providers: Groq's answer and title, the model picker, the calculator task, saving a memory once approved, and the web answer.
+
+- [ ] 1. **Web search providers** (`packages/core/src/web`, `apps/api/src/web`): one interface for Tavily, Exa, Firecrawl and Wikipedia, tried in that order (FREE_TIER_MATRIX §3).
+  - Each provider's monthly free allowance is counted, so the chain moves on before one runs dry, and a provider that fails rests for a while.
+  - Results are cleaned, their addresses made canonical, and duplicates dropped.
+  - **Built; the live check waits for your three keys.** 68 tests run against stand-in providers. They cover what each provider is asked, how its answers are read, how a used-up allowance, a rate limit, a refused key and an outage are told apart, and how the chain moves on. Wikipedia answered for real, in English and in Hindi. Tavily, Exa and Firecrawl get the same live check once their keys are set (`apps/api/test-live/web-search.live.test.ts`).
+  - Only the cheapest kind of search is asked for: Tavily's basic search (1 credit), never its automatic settings, which may pick the 2-credit kind; Exa's Lite search with highlights; Firecrawl's search without page scraping, which costs extra. Pages are read by our own fetch (task 2).
+  - Each provider's state is kept by the `ModelCoordinator`, next to the models'. A search reads it just before it starts and reports its tries when it ends. It is not part of every turn's reading, since most turns never search.
+- [x] 2. **Reading web pages safely** (`packages/core/src/web`, `apps/api/src/web/page.ts`): built, and checked on real pages.
+  - The fetch reaches only public web addresses (SECURITY §7): `http` and `https` on ports 80 and 443; no private, loopback, link-local or cloud-metadata addresses, and no internal host names; every redirect checked again, at most 3; at most 2 MB, only HTML, plain text and Markdown, and 10 seconds a page.
+  - **The SSRF suite** (115 tests) refuses such an address however it is written:
+    - loopback as `127.1`, `0x7f000001`, `2130706433`, in octal, percent-encoded or in full-width digits;
+    - private networks, the metadata services of AWS, Google, Azure and Alibaba, and the documentation, multicast and reserved ranges;
+    - in IPv6: loopback, link-local and unique-local addresses, and IPv4 hidden inside IPv6 (mapped, NAT64, 6to4, Teredo);
+    - other schemes (`file:`, `javascript:`, `data:`), other ports, and addresses that carry a user name;
+    - names such as `localhost`, `metadata.google.internal`, `printer.local` or a bare `intranet`, and names that spell out a private address for services that resolve them to it (`127.0.0.1.nip.io`).
+
+    The page reader's own tests (18) check that a redirect to such an address is never followed, that a fourth redirect stops, and that nothing is sent for a refused address.
+  - **Reading:** the Worker's built-in HTML parser (`HTMLRewriter`) takes the text as the page streams in, and stops reading, and downloading, once it has 60,000 characters.
+    - It keeps the article's headings, paragraphs, lists, tables and code, and the page's title, description, language and date.
+    - It leaves out what isn't the article: menus, footers, scripts, buttons and form fields, Wikipedia's edit links and reference marks, and text a browser keeps hidden (`hidden`, `aria-hidden`, `display: none`). Hidden text is where words meant only for an AI tend to sit.
+    - Many pages leave out end tags. It closes them where a browser would, so hidden text never shows and visible text isn't lost.
+  - The text is then cleaned like a document's (Phase 6): hidden characters removed, chat-template tokens defused, and passages that read like instructions to an AI marked.
+  - **Cost:** no library is loaded; the parser is the Worker's own. A page gets at most 50,000 parser steps, which holds the hostile pages of the tests to about 0.4 s on this laptop. The 2 MB Wikipedia article on the Moon takes about 120 ms, and its first 150 KB about 35 ms. Pages will be read during turns (task 3), in the `TurnRunner`, whose CPU limit is far above a Worker's 10 ms.
+  - **Live** (`apps/api/test-live/web-page.live.test.ts`): five real pages read cleanly. They were Wikipedia in English (the Moon, and the 2027 eclipse) and in Hindi, an MDN page reached through its redirect, and GOV.UK's bank holidays, whose tables came through row by row. None had the site's menus or links in its text.
+  - **Sources are scored** (`sources.ts`, ARCHITECTURE §9) by three things:
+    - the kind of site: official, academic, reference, news, other, forum or social;
+    - the date: newer scores higher, and more so when the search asked for recent results;
+    - agreement: how many other organizations' pages share its figures and names. Two pages of one site count as one voice, and figures match in any script (Hindi digits too).
+
+    11 tests. Research (task 4) uses it.
+- [x] 3. **Web tools in a turn, and the Web switch** (`packages/core/src/agent/web.ts`, `apps/api/src/web/port.ts`; the switch became the Web menu in task 4, `apps/web/components/chat/web-menu.tsx`): built, and checked live.
+  - **The Web switch** sits in the message box, beside Docs. With it on, the answer is offered `search_web` and `read_web_page`, and its prompt says it may search with them. With it off, neither is offered and nothing is searched. They only read, so they need no approval. Like Docs, the choice lasts while the page is open: a reload starts again from your "search the web by default" preference, which is off until settings can change it (Phase 9).
+  - **Citations:** each page a search finds or a read shows gets one number for the whole answer, `[n]`, beside any document passages. Its card shows the page's title and site, links to the page in a new tab, and says whether the quote was found in what was read of it. A title loses a trailing site name: "Moon - Wikipedia" shows as "Moon", with wikipedia.org beneath.
+  - **Only real addresses:** a page can be read only if a search in this answer found it or your message gave it. Any other address gets "That address can't be read here", so a made-up address is never read or cited.
+  - **Each person's share** (`claim_web_search`): 15 searches a day, and fewer (at least 3) when the providers' monthly allowances run low. A search claims one before any provider is asked. A failed search still counts, so retries can't drain the allowance. With the share used, the model is told so and answers without searching.
+  - **Privacy:** web pages are public, so citing one doesn't make an answer private. A search sends the providers only its query. The logs name the provider, the site and the counts, never the query or the address. A page that leads to a private address is logged as a warning.
+  - **Routing:** an answer with the web tools is routed as research.
+  - **Across requests:** a request has room for a search, a read and the answer. When the model wants more, the answer pauses, and the app carries it on in the next request at once (as tasks do, Phase 7), with its pages and their numbers.
+  - **Offline stand-ins:** `WEB_SEARCH=scripted` gives the end-to-end tests two fixed pages on example.org, read by the real reader. It is refused outside development and tests.
+  - **Found by the live check, and fixed:**
+    - **Empty answers from Workers AI.** An answer that carried on often went to Workers AI's gpt-oss-120b, because the first request had used Groq's 8,000 tokens a minute. Out of room for more results, the run then asked for the answer with tools off, and got nothing back in 3 runs of 4. Replaying that exact request showed why. Shown its own earlier calls with no tools on offer, the model calls a tool anyway, and Workers AI drops the call: 11 empty replies in 12. An answer with tools off is now given its results alone, in one message from the app, and told plainly that no more tools can run. Replayed so, it answered every time, cleanly (`agent.rules@3`, ARCHITECTURE §5.3).
+    - **A reply with nothing in it** now goes to the next model the router listed, rather than to the same model again. It is logged as `model_empty_reply`, with the model, how the reply finished and its token counts, and no text.
+    - **The model's notes in the answer.** The second live run passed its checks, but its answer began with the model's notes to itself: "We need to find year… We don't have tool now… Search snippet?Canberra was formally established…". gpt-oss writes such notes as *preambles*, on a channel meant for words before a tool call, and Workers AI streams them as if they were the answer. Replaying the request showed it 4 times in 12, and rewording the prompt didn't stop it. Workers AI now sends each chunk's token ids, which show the channel of each message, and the adapter leaves the preambles out; tool calls are unchanged (ARCHITECTURE §5.3). Replayed through the adapter, a reply with a preamble showed only the answer. The live check now also fails on an answer with notes glued to it, and `pnpm test:live` checks that Workers AI still sends the ids.
+    - **The prompt said "You can't browse the web"** even with Web on. With Web on, it now says the answer may search the web and read pages with the tools it is offered (`chat.system@3`).
+    - **The live check itself** stopped at the first request of an answer that carried on. It now carries the answer on, as the app does.
+    - **Two web app tests broke with the date.** The model picker's and the usage meter's tests had a reset time of 13 December, which is now past. They now use a time an hour ahead.
+  - **Tests:**
+    - 26 in core: the two tools, which addresses may be read, one number per page, the share left, titles, the answer with tools off, and the prompt.
+    - 25 in the Worker: the search port (one claim per search, the share shrinking, logs without queries, cached reads, refused addresses), whole turns with Web on, empty replies, preambles left out, the routes and the offline model.
+    - 17 in the database (pgTAP): who may claim, the share, and the day's count.
+    - 7 in the web app.
+    - 2 end to end, on desktop and mobile: with Web on, an answer cites a page and keeps it after a reload; with Web off, nothing goes to the web.
+    - Everything passes (2026-12-14): shared 25, core 922, eval 48, web app 339, API 554 and database 407 tests, with typecheck, lint and format clean. With the offline model, the web, task and chat end-to-end specs: 47 passed and 1 skipped by design, with no error-level server logs.
+  - **Live** (`e2e/web.live.ts`, 2026-12-14): asked "In which year did Canberra become the capital of Australia?", Groq's gpt-oss-120b searched Wikipedia (5 pages) and read the article on Canberra. The answer carried on in a second request, where Workers AI's gpt-oss-120b read another Wikipedia page and answered "1913", citing the Canberra article. The citation was checked against what was read. Every address it cited was one a search or a read had shown, the saved citations matched those streamed, and the search counted against the day's share. It took about six free model requests and three Wikipedia requests. It passed three times in a row after the fixes above. The second run's answer began with the model's notes, which the check didn't look for yet; the third, with the notes left out and the check looking for them, answered cleanly. `pnpm test:live` passed too: 12 checks, with Gemini and Ollama skipped as not set up, and both gpt-oss models on Workers AI sending their token ids.
+- [x] 4. **Research mode** (`packages/core/src/research`, `apps/api/src/turn/research.ts`, `apps/web/components/chat/web-menu.tsx`): built, and checked live. ARCHITECTURE §9 describes it in full.
+  - **The Web menu** replaces the Web switch: **Off**, **Search** (the model searches with its tools, as in task 3) or **Research**. It stays as chosen for the conversation, and a regenerated answer can choose too.
+  - **How a research answer is made:** the model plans 1 to 4 searches, without showing it; the app runs them together, judges what they found, reads the best 4 pages (4 at a time), ranks their passages and gives the model the best that fit, each page numbered for citing. The model gets no tools: it only plans and writes. The citations are checked against what it was shown, as in task 3.
+  - **Within the free limits:** a research answer uses up to 4 of your 15 searches a day, two model replies, and at most about 5 Workers AI neurons for the reranker. When a request runs out of room it carries on in the next at once, as tasks do. A run stops at 4 searches, 6 reads and 3 minutes.
+  - **When something runs short** (the day's searches are used up, no search service answers, or time runs out), the answer says what was missed, and the trust strip warns that the research is shorter than planned. With no sources at all, the answer says so and that it isn't from the web.
+  - **On screen:** the timeline shows the plan ("Planned 2 searches", with the searches when opened), each search and each page read; the trust strip says "Researched the web: 2 searches, 4 pages read".
+  - **Privacy:** the searches carry only what the model wrote, and it is told never to put personal details in them. The logs name the mode and counts, never the searches or the addresses.
+  - **Found by the live checks, and fixed:**
+    - **Models ignored the plan request** when there was conversation before the question: asked at the end of the system prompt, all five models answered instead, or wrote nothing. Asked in a message of the app's own after your message, all five plan, and name what "each of them" meant in their searches. The answer's instructions moved there too.
+    - **A stale year in searches:** gpt-oss-20b added "2024" to its searches. The plan request now says to add a year only when you ask about one.
+    - **Reading the wrong pages:** Wikipedia's search found a rugby club, an airport and a list of buildings first for "Canberra became capital of Australia date", and the run read them, so the answer cited nothing. Now the reranker judges each page found by its title and quote against your question and all the searches, and the run reads the best of all of them. A run that couldn't judge (no reranker) now gives every search a page before any gets a second: before, one search could take three of the four reads when every page was on one site. The same question then read Parliament House and the Australian Capital Territory and answered both dates, citing them.
+    - **Notes and references filled the room:** a Wikipedia page's reference list matches your question's words as well as the article does. The reader now leaves out Wikipedia's notes, reference lists, "This article is about…" lines, notices, categories and sister-project boxes (in every language), and any site's endnotes and bibliography.
+    - **Follow-up questions and the reranker:** it judged passages against your message alone, which for "How tall is each of them now?" says nothing. It now judges against your message and the searches.
+  - **Tests** (all new):
+    - 44 in core: the plan, its request and its reading; merging what searches found; choosing pages (each search's turn, organizations, the reranker's view); what is kept of a page; the passages chosen for the reranker; fitting the sources to the room, measured (Chinese text too); saving and resuming a run; and every shortfall. Plus the reader's new rules.
+    - 19 in the Worker: the room, the costs, counting each search's and read's subrequests, the reranker's calls, the saved state, and 7 whole turns: a full run, one carried on in a second request, the day's share used up, a long conversation, a plan that fails partway, a conversation too long to research, and Research without the web.
+    - 1 in the web app (the menu replaces the switch's tests); 1 end to end, on desktop and mobile: Research plans, searches, reads, cites each source and keeps them after a reload.
+    - Breaking the new code on purpose: every break was caught, except ones that change nothing.
+    - Everything passes (2026-12-15): shared 25, core 966, eval 48, web app 340, API 573 and database 407 tests, with typecheck, lint and format clean. All 174 offline end-to-end tests pass on desktop and mobile (16 skipped by design).
+  - **Two test fixes on the way:**
+    - **Slow first requests in the Worker's tests.** The four test files that call the Worker's front door timed out at 20 seconds in 3 of 4 full runs: loading the Worker took that long with every file starting at once (2 seconds alone). They now load it before their tests, with time of its own; the slowest test then took 0.4 seconds, in three full runs in a row.
+    - **An accessibility check measured a button mid-fade.** The approval card's button fades in as it is enabled, and one run measured its contrast half faded. The checks now wait for such transitions; 90 runs passed.
+  - **Live** (2026-12-14 and 15): every set-up model plans with conversation before the question (Groq's two gpt-oss models and Workers AI's three; Gemini and Ollama aren't set up). All five passed in three runs; in two others Gemma on Workers AI took over 20 seconds to reply. The live end-to-end research answer passed 4 times in 5, on Groq and Workers AI; the failure is the wrong-pages one above. Its last two runs, with the fixes, read 4 Wikipedia pages and answered when Canberra became the capital and when Parliament first sat there, with every address cited one it had read. `pnpm test:live` passed apart from three replies (two of Gemma's too slow, one of Groq's empty), which passed when run again; an empty reply in the app goes to the next model (task 3).
+- [ ] 5. **Images:** attach an image in the message box. It is stored privately and answered by a model that can see (Gemma 4 on Workers AI). Images count as private, so they never go to a provider that may train on them.
+- [ ] 6. **Voice:** a microphone button turns speech into text you can check before sending (Whisper on Groq, with Workers AI's as the fallback). Answers can be read aloud with your browser's own voices.
+- [ ] 7. **Running code in your browser** (opt-in): a Run button on Python and JavaScript code, and analysis of CSV files, in a sandbox in your browser with no network access and a time limit. Nothing runs on the server.
+- [ ] 8. **Evaluation:** labelled research questions, to measure made-up addresses (the exit criterion is none), how citations hold up, and what poisoned web pages manage; smoke tests of images and speech on the real providers.
+- [ ] 9. **Tests, docs and the gate.**
+
+**Phase 8 exit criteria** (from the roadmap)
+
+| Criterion | Status |
+|---|---|
+| The SSRF suite passes | ✅ locally (task 2): 115 tests of addresses refused however they are written, and the page reader's tests of redirects, refused addresses and limits. CI confirms it at the gate |
+| The research evaluation shows zero made-up URLs | ⏳ (task 8). The live web answer of task 3 and the live research answers of task 4 cited only pages they had been shown. |
+| Multimodal smoke tests pass on real providers | ⏳ |
+
+**What I'll need from you:** three free accounts for the web search chain: Tavily, Exa and Firecrawl. None asks for a card. Their keys go in Windows user variables, never in the chat or in a file in the repository. The work goes on without them until a live check needs them.
+
+**Phase 7 — Agentic system: complete** (2026-12-13). Every exit criterion was met, locally and in CI on GitHub (pull request #9, merged 2026-12-13). Its tasks and tests are under "Completed modules".
+
+**Phase 6 — Document intelligence & RAG: complete** (2026-12-13). Every exit criterion was met, locally and in CI on GitHub (pull request #8, merged 2026-12-13). Its tasks and tests are under "Completed modules".
+
+**Phase 5 — Memory engine: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #7, merged 2026-12-12). Its tasks and tests are under "Completed modules".
+
+**Phase 4 — Model provider system: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #6, merged 2026-12-12). Its tasks and tests are under "Completed modules". Still open from Phase 4, whenever you like:
+
+- **A free Gemini key** from Google AI Studio, in a project with no billing. Linking billing would end its free quota.
+- **Optional:** downloading Qwen 3.5 4B (about 3.3 GB) for Ollama's live check. Ollama itself is already installed and running on this computer (checked 2026-12-12), with only `qwen2.5-coder:3b` downloaded.
+
+**Phase 3 — Chat engine: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #5, merged 2026-12-12). Its tasks and tests are under "Completed modules".
+
+**Phase 2 — Database & authentication: complete** (2026-12-11). Every exit criterion was met, locally and in CI on GitHub (pull request #4), and a real GitHub sign-in worked from start to finish.
+
+## Phases
+
+| Phase | Status |
+|---|---|
+| 0 Research & planning | ✅ Complete |
+| 1 Project foundation | ✅ Complete (2026-12-11) |
+| 2 Database & authentication | ✅ Complete (2026-12-11) |
+| 3 Chat engine | ✅ Complete (2026-12-12) |
+| 4 Model provider system | ✅ Complete (2026-12-12) |
+| 5 Memory engine | ✅ Complete (2026-12-12) |
+| 6 Document intelligence & RAG | ✅ Complete (2026-12-13) |
+| 7 Agentic system | ✅ Complete (2026-12-13) |
+| 8 Web research & multimodal | 🟡 In progress |
+| 9 Advanced frontend | ⏳ |
+| 10 Testing & security | ⏳ |
+| 11 Free deployment | ⏳ |
+| 12 Optimization | ⏳ |
+
+## Phase 2 exit criteria
+
+| Criterion | Status |
+|---|---|
+| Migrations apply to a fresh database | ✅ `pnpm db:reset` rebuilt the local database from all 9 migrations and the seed without errors. CI starts from an empty database on every run. |
+| The RLS suite passes for all tables (two-user tests) | ✅ 114 pgTAP tests pass. All 21 tables have Row Level Security switched on, and every one of them is covered by the tests. |
+| Auth end-to-end tests pass | ✅ 12 sign-in tests and 10 account API tests pass on desktop and mobile, whether or not a sign-in provider is switched on. They simulate GitHub's side.<br>**A real GitHub sign-in also worked** on 2026-12-11, with your OAuth app "NEXUS AI (local)": GitHub, back to the app, the set-up page, then the app, with no failed request on the server. The account was saved as onboarded, with the terms version and your choices. |
+| The API rejects missing, expired and forged tokens | ✅ Tested in Cloudflare's runtime: no token, a malformed header, an expired token, an unsigned one (`alg: none`), HS256 algorithm confusion, an untrusted key, an unknown key id, another issuer or audience, the `anon` and `service_role` roles, anonymous users and a subject that isn't a user id. If the signing keys can't be fetched, the API answers 503 and lets no request through. |
+
+## Completed modules
+
+### Phase 7 (2026-12-13)
+
+In short:
+
+- **Database:** two migrations (`agent_runs`, `agent_resume`). Runs and their steps that only the Worker writes, approval decided once and only by the run's owner, runs carried on across requests, citations that keep their numbers, and the hourly cleanup of runs left behind ([DATABASE_DESIGN §12](docs/DATABASE_DESIGN.md)).
+- **Worker (`apps/api`):** tool calls for every provider, agent runs in a turn (choosing tools, approval, carrying on), where the tools read and write, the route that carries a run on, and the `agent_run` log.
+- **`packages/core`:** the tool registry and its tools (calculator, dates, searching and reading documents, CSV queries, code, memories, knowledge bases), the agent loop, the answer check, the tool classifier and the JSON fallback.
+- **Web (`apps/web`):** the agent timeline, approval cards, carrying on after `continue`, and tasks rebuilt after a reload.
+- **`packages/eval`:** 37 labelled agent tasks, 129 labelled messages for the tool classifier (57 of them held out), two planted files, and the agent evaluation.
+- **Docs:** ARCHITECTURE (§5, §6, §10), DATABASE_DESIGN (§12), SECURITY (§6), the README and this file.
+
+Phase 7 tasks (approved 2026-12-13, branch `phase-7-agentic-system`), each verified on its own:
 
 - [x] 1. **Tool calls in the model layer** (`packages/core/src/chat-model.ts` and `json-tool-calls.ts`, `apps/api/src/providers`). Done 2026-12-13.
   - **The contract:** a request can offer tools (each a name, a description and a JSON Schema for its arguments) and say whether the model may, must or must not call one. A stream returns each call whole, before a finish that says `tool_calls`. A conversation carries the calls and, for each, a `tool` message with its result.
@@ -248,50 +399,6 @@ _Last updated: 2026-12-13_
 | An agent task eval set reports a success rate, and the baseline is recorded | ✅ 37 labelled tasks (task 7): 29 of 37 (78.4%) at the baseline, 34 of 37 (91.9%) after the fixes it led to. The tool classifier is measured offline, on a held-out set too |
 | Ceiling and approval tests pass | ✅ the loop's (task 4) and the turn's (task 5) unit tests pass, and approval works live (task 5, and `pnpm e2e:live` again in task 8). In the browser, end to end (task 8): approve, deny, a reload while a card waits, carrying on, stopping, and the most steps a task may take |
 | Trace records exist for every step | ✅ every step is saved with its run, which keeps the turn's trace id, and each request of a run logs an `agent_run` line (task 5). The live check read them back. |
-
-**What I'll need from you:** nothing more for Phase 7: you approved merging pull request #9 into `main` once CI passed. Everything runs on the free plans already set up.
-
-**Phase 6 — Document intelligence & RAG: complete** (2026-12-13). Every exit criterion was met, locally and in CI on GitHub (pull request #8, merged 2026-12-13). Its tasks and tests are under "Completed modules".
-
-**Phase 5 — Memory engine: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #7, merged 2026-12-12). Its tasks and tests are under "Completed modules".
-
-**Phase 4 — Model provider system: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #6, merged 2026-12-12). Its tasks and tests are under "Completed modules". Still open from Phase 4, whenever you like:
-
-- **A free Gemini key** from Google AI Studio, in a project with no billing. Linking billing would end its free quota.
-- **Optional:** downloading Qwen 3.5 4B (about 3.3 GB) for Ollama's live check. Ollama itself is already installed and running on this computer (checked 2026-12-12), with only `qwen2.5-coder:3b` downloaded.
-
-**Phase 3 — Chat engine: complete** (2026-12-12). Every exit criterion was met, locally and in CI on GitHub (pull request #5, merged 2026-12-12). Its tasks and tests are under "Completed modules".
-
-**Phase 2 — Database & authentication: complete** (2026-12-11). Every exit criterion was met, locally and in CI on GitHub (pull request #4), and a real GitHub sign-in worked from start to finish.
-
-## Phases
-
-| Phase | Status |
-|---|---|
-| 0 Research & planning | ✅ Complete |
-| 1 Project foundation | ✅ Complete (2026-12-11) |
-| 2 Database & authentication | ✅ Complete (2026-12-11) |
-| 3 Chat engine | ✅ Complete (2026-12-12) |
-| 4 Model provider system | ✅ Complete (2026-12-12) |
-| 5 Memory engine | ✅ Complete (2026-12-12) |
-| 6 Document intelligence & RAG | ✅ Complete (2026-12-13) |
-| 7 Agentic system | ✅ Complete (2026-12-13) |
-| 8 Web research & multimodal | ⏳ |
-| 9 Advanced frontend | ⏳ |
-| 10 Testing & security | ⏳ |
-| 11 Free deployment | ⏳ |
-| 12 Optimization | ⏳ |
-
-## Phase 2 exit criteria
-
-| Criterion | Status |
-|---|---|
-| Migrations apply to a fresh database | ✅ `pnpm db:reset` rebuilt the local database from all 9 migrations and the seed without errors. CI starts from an empty database on every run. |
-| The RLS suite passes for all tables (two-user tests) | ✅ 114 pgTAP tests pass. All 21 tables have Row Level Security switched on, and every one of them is covered by the tests. |
-| Auth end-to-end tests pass | ✅ 12 sign-in tests and 10 account API tests pass on desktop and mobile, whether or not a sign-in provider is switched on. They simulate GitHub's side.<br>**A real GitHub sign-in also worked** on 2026-12-11, with your OAuth app "NEXUS AI (local)": GitHub, back to the app, the set-up page, then the app, with no failed request on the server. The account was saved as onboarded, with the terms version and your choices. |
-| The API rejects missing, expired and forged tokens | ✅ Tested in Cloudflare's runtime: no token, a malformed header, an expired token, an unsigned one (`alg: none`), HS256 algorithm confusion, an untrusted key, an unknown key id, another issuer or audience, the `anon` and `service_role` roles, anonymous users and a subject that isn't a user id. If the signing keys can't be fetched, the API answers 503 and lets no request through. |
-
-## Completed modules
 
 ### Phase 6 (2026-12-13)
 
@@ -1187,7 +1294,7 @@ Phase 7:
   - Stop goes through the `TurnRunner`, which saves the answer as stopped itself, so a normal stop never reaches this case.
   - When something else closed the answer first (a chat deleted mid-answer, or a stop written straight to the database), the runner logs `turn_already_closed` as a warning, not an error.
   - The stream then says the answer couldn't be saved, which is true: what it showed wasn't kept.
-- **Phase 4:** the quota and limiter objects add Durable Object requests to every turn. The free allowance (100k requests and 13,000 GB-s a day) still covers about 10,000 ten-second turns a day (FREE_TIER_MATRIX §5). Duration runs out first, so keep turns short and don't hold objects open. _So far:_ the `ModelCoordinator` adds 3 to 5 short requests per turn: one read, one reservation per model call (the answer, and a title or summary when one is made), and one report. The usage meter adds one Worker request and one coordinator read after each answer; the model picker, one of each when its menu opens.
+- **Phase 4:** the quota and limiter objects add Durable Object requests to every turn. The free allowance (100k requests and 13,000 GB-s a day) still covers about 10,000 ten-second turns a day (FREE_TIER_MATRIX §5). Duration runs out first, so keep turns short and don't hold objects open. _So far:_ the `ModelCoordinator` adds 3 to 5 short requests per turn: one read, one reservation per model call (the answer, and a title or summary when one is made), and one report. The usage meter adds one Worker request and one coordinator read after each answer; the model picker, one of each when its menu opens. Each web search adds two short coordinator requests: a read of the providers' state before it, and a report after it (Phase 8).
 - **Phase 9 (accessibility):** scan the sidebar's chat menu and the account menu while open. Radix menus are modal by default, and an open modal menu hides the page from screen readers while its buttons stay focusable (axe: aria-hidden-focus). The model picker is non-modal for this reason.
 - **Phase 9 (accessibility, known issue 14):** make focus rings in the light theme reach 3:1, with the ring at full strength or an outline. axe doesn't check this, so measure it.
 - **Phase 9 (settings):** the default model (the API already accepts and checks it) and the Gemini opt-in. So far only onboarding sets the opt-in, though it promises "You can change this later". Once settings can, the picker's "you haven't opted in" should link there.
@@ -1217,6 +1324,10 @@ Phase 7:
 - **After Phase 7 (unchecked numbers):** an answer's numbers are checked only after a tool worked them out. When the calculator was offered and the model didn't use it (the bill split in task 7, right that time), nothing checks them. Consider checking then too, after measuring how often it would flag a number that is fine (a fact the model knows, such as 150 minutes of exercise a week).
 - **Phase 12 (tool classifier):** fix the held-out set's misses (task 7), and write a new held-out set before measuring the fixes, so it stays fair. Patterns for other languages belong with known issue 11.
 - **Phase 7 (Gemini and Ollama tool calls):** untested until a Gemini key or the Qwen model is set up. Then run `pnpm test:live tool-calls`.
+- **Phase 8, tasks 4 and 8 (PDFs, and pages built by JavaScript):** the reader takes HTML, plain text and Markdown. A linked PDF is refused as a type it can't read, and a page that builds its text with JavaScript gives no text, so research moves on to its next source. The architecture plans `toMarkdown()` for PDFs and the keyless Jina Reader for such pages (ARCHITECTURE §9). Add them if the research evaluation shows good sources lost this way. Jina would see the address, so give it only addresses from search results, never one from your message, which may be a private link.
+- **Phase 8, task 3 (citations of web pages):** a page's title often ends with its site's name ("Moon - Wikipedia"). The citation shows the site anyway, so drop a trailing site name if it reads better. _Done (task 3):_ a trailing part is dropped when it names the site ("Moon - Wikipedia" shows as "Moon"), and kept when it doesn't ("Home | BBC News" stays whole).
+- **Phase 8, task 4 (room for research):** _Done (task 4):_ a research run gives its sources a room of their own, the same in every request (75% of what the route's models leave, 2,000 to 8,000 tokens), and fits the best passages of all its pages to it. Before: with Groq in a run's plan, the run has about 2,800 tokens of room for results, because Groq's 8,000 tokens a minute cap each request. So a read shows only the start of a page, and a second read or search often leaves no room. The live answer of task 3 stopped there, and its checks said "Stopped when the conversation had no room for more results". Research reads several pages: give a research run the room of the models that can hold it (Workers AI's gpt-oss has 128,000 tokens), and if a smaller model must take over, give it only the best passages.
+- **Phase 8, task 4 (requests in a request):** _Done (task 4):_ the web counts the requests each search and read really made, and a run is charged those once they end. Before: each tool call is charged the most requests its tool may make: 7 for a search (the share's claim, the providers' state, up to four providers, the report) and 4 for a read (the page and up to three redirects). A fresh request has 18 for its run, and one carried on 27. Charge a call what it used once it ends, so a request fits more before it carries on. The run's ceiling of 30 allows about three searches and two reads.
 - **Phase 9 (citations across languages, known issue 13):** show a citation whose passage is in another language than the answer as "not checked", not as unconfirmed.
 - **Phase 9 (settings):** the memory switches live on the Memory page; settings should link there rather than repeat them.
 - **Phase 10:** consider recording consent changes in the audit log.
@@ -1229,6 +1340,9 @@ Phase 7:
   - Use real Turnstile keys: the site key in the web build, the secret as a Worker secret.
   - Add email/password sign-in only if a free SMTP provider checks out.
   - Review the Terms and Privacy drafts.
+  - Name the app's public address in the User-Agent its web searches send. Wikimedia asks every client for a way to reach its maker; until there is a public address, it names only what the app is, with no personal details.
+  - Check from the deployed Worker that a public host name pointing at a private or loopback address reaches nothing. The page fetch refuses private addresses written in a link, and internal host names (SECURITY §7), but a Worker can't see what a public name resolves to before it fetches.
+  - Measure a page read's CPU time in production: about 35 ms on this laptop for the first 150 KB of a Wikipedia article, and at most about 0.4 s for the hostile test pages.
 
 ## Open questions
 
@@ -1262,7 +1376,7 @@ Still open:
 
 Not deployed:
 - The spike's two Workers ran on your Cloudflare account on 2026-12-11 and were deleted the same day.
-- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, Phase 3 through #5, Phase 4 through #6, Phase 5 through #7 (the last three merged 2026-12-12) and Phase 6 through #8 (merged 2026-12-13). Phase 7 is pull request #9. The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
+- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, Phase 3 through #5, Phase 4 through #6, Phase 5 through #7 (the last three merged 2026-12-12), Phase 6 through #8 and Phase 7 through #9 (both merged 2026-12-13). The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
 
 ## Account security (2026-12-11)
 
@@ -1275,6 +1389,7 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Phase 8 — Web research & multimodal**, when you approve it.
+1. **Phase 8, task 5: images** (tasks 2 to 4 are done; task 1 waits only for its live check). Then the other tasks in order.
+2. **Your three free search accounts** (Tavily, Exa and Firecrawl), for task 1's live check.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.

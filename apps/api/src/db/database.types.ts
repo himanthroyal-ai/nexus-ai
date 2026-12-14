@@ -1162,6 +1162,7 @@ export type Database = {
         Args: { p_document_id: string; p_ordinals: number[]; p_owner_id: string };
         Returns: Json;
       };
+      claim_web_search: { Args: { p_capacity_left?: number; p_owner_id: string }; Returns: number };
       complete_onboarding: {
         Args: {
           p_display_name?: string;

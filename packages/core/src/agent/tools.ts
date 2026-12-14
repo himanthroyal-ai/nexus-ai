@@ -405,11 +405,18 @@ function cutText(text: string, maxChars: number): string {
 class TimeLimit extends Error {}
 class Cancelled extends Error {}
 
+/** Why `withinTime` stopped waiting, if it did: the time was up, or the caller aborted. */
+export function stoppedBy(error: unknown): 'timeout' | 'cancelled' | undefined {
+  if (error instanceof TimeLimit) return 'timeout';
+  if (error instanceof Cancelled) return 'cancelled';
+  return undefined;
+}
+
 /**
  * Runs `work` with a signal that aborts when the time is up or the caller aborts, and stops
- * waiting then even if the work doesn't stop.
+ * waiting then even if the work doesn't stop (`stoppedBy` says which).
  */
-async function withinTime<T>(
+export async function withinTime<T>(
   ms: number,
   parent: AbortSignal,
   work: (signal: AbortSignal) => Promise<T>,

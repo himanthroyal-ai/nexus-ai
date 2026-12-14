@@ -27,10 +27,26 @@ export interface FoundPassage {
   readonly similarity: number | null;
 }
 
+/** Where a web page is (Phase 8). */
+export interface WebPlace {
+  /** The address its text came from, canonical (web/url.ts). */
+  readonly url: string;
+  /** "example.com". */
+  readonly site: string;
+  /** The day it says it was published, `YYYY-MM-DD`. */
+  readonly publishedAt?: string | undefined;
+}
+
 /** A relevant passage, as the answer may use it. */
 export interface RankedPassage extends FoundPassage {
   /** The reranker's score, from 0 to 1; null when it didn't run. */
   readonly rerankScore: number | null;
+  /**
+   * For a web page a run found or read (agent/web.ts): where it is. Its `content` is what the
+   * model was shown of it, and its `chunkId` its id among the run's passages. Absent for a
+   * passage of the user's documents.
+   */
+  readonly web?: WebPlace | undefined;
 }
 
 /** What searching the documents came to. */

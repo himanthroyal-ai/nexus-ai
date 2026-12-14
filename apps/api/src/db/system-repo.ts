@@ -68,8 +68,11 @@ export interface TurnRecord {
 export interface CitationToSave {
   /** Its [n] in the answer. */
   readonly n: number;
-  readonly chunkId: string;
-  /** Its document's title. */
+  /** A passage of the user's documents: its id. */
+  readonly chunkId?: string | undefined;
+  /** A web page: its address. */
+  readonly url?: string | undefined;
+  /** Its document's title, or the page's. */
   readonly title: string;
   /** The words of the passage that back the answer. */
   readonly quote: string;
@@ -531,6 +534,13 @@ export interface SystemRepo {
     runId: string,
     decision?: 'approve' | 'deny',
   ): Promise<ResumedRun>;
+  /**
+   * Counts a web search against the owner's share for today as it starts (claim_web_search):
+   * the searches left after it, or `limit` when none was left, and then nothing is counted.
+   * `capacityLeft`: how the month's search allowance is holding up (core searchCapacityLeft);
+   * null keeps the full share.
+   */
+  claimWebSearch(ownerId: string, capacityLeft: number | null): Promise<number | 'limit'>;
 }
 
 export function systemRepo(env: Cloudflare.Env): SystemRepo {
@@ -556,14 +566,25 @@ export function systemRepo(env: Cloudflare.Env): SystemRepo {
         p_content: record.content,
         p_status: record.status,
         p_citations: [
-          ...(record.citations ?? []).map((citation) => ({
-            source_type: 'chunk',
-            chunk_id: citation.chunkId,
-            ordinal: citation.n,
-            title: citation.title,
-            quote: citation.quote,
-            verified: citation.verified,
-          })),
+          ...(record.citations ?? []).map((citation) =>
+            citation.url === undefined
+              ? {
+                  source_type: 'chunk',
+                  chunk_id: citation.chunkId,
+                  ordinal: citation.n,
+                  title: citation.title,
+                  quote: citation.quote,
+                  verified: citation.verified,
+                }
+              : {
+                  source_type: 'web',
+                  url: citation.url,
+                  ordinal: citation.n,
+                  title: citation.title,
+                  quote: citation.quote,
+                  verified: citation.verified,
+                },
+          ),
           ...(record.memoryIds ?? []).map((id, index) => ({
             source_type: 'memory',
             memory_id: id,
@@ -842,6 +863,16 @@ export function systemRepo(env: Cloudflare.Env): SystemRepo {
         );
       }
       return ResumedRunSchema.parse(data);
+    },
+
+    async claimWebSearch(ownerId, capacityLeft) {
+      const { data, error, status } = await db.rpc('claim_web_search', {
+        p_owner_id: ownerId,
+        ...(capacityLeft !== null && { p_capacity_left: capacityLeft }),
+      });
+      if (error?.message === 'web_search_limit_reached') return 'limit';
+      if (error) throw dbFailure(error, status);
+      return data;
     },
   };
 }

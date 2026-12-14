@@ -8,9 +8,12 @@ import {
   toolSet,
   type ToolDefinitionRow,
   type ToolPorts,
+  webSources,
 } from '../src';
 
 const never = () => Promise.reject(new Error('Not called in this test'));
+
+const numbers = passageNumbers();
 
 const PORTS: ToolPorts = {
   message: '',
@@ -18,7 +21,9 @@ const PORTS: ToolPorts = {
   csv: { list: never, read: never },
   memories: { save: never },
   knowledgeBases: { documents: never, knowledgeBases: never, add: never },
-  numbers: passageNumbers(),
+  numbers,
+  web: { search: never, read: never },
+  webSources: webSources({ numbers }),
 };
 
 const MIGRATIONS = fileURLToPath(new URL('../../../supabase/migrations/', import.meta.url));
@@ -73,6 +78,8 @@ describe('the tool catalog', () => {
       'date_time',
       'search_documents',
       'summarize_document',
+      'search_web',
+      'read_web_page',
       'query_csv',
       'explain_code',
       'save_memory',

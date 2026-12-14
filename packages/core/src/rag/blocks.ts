@@ -1,3 +1,5 @@
+import { decodeHtmlEntities } from './entities';
+
 /**
  * Documents as blocks (ARCHITECTURE §5.2). Every parser turns its format into the same few kinds
  * of block, so one chunker serves all of them and each passage knows its pages and headings.
@@ -207,31 +209,6 @@ export function markdownBlocks(text: string): DocumentBlock[] {
   return blocks;
 }
 
-const ENTITIES: Readonly<Record<string, string>> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' ',
-};
-
-/** Text with HTML character references decoded. */
-function decodeEntities(text: string): string {
-  return text.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (whole, name: string) => {
-    if (name.startsWith('#')) {
-      const code =
-        name[1] === 'x' || name[1] === 'X'
-          ? Number.parseInt(name.slice(2), 16)
-          : Number.parseInt(name.slice(1), 10);
-      return Number.isInteger(code) && code > 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : whole;
-    }
-    return ENTITIES[name.toLowerCase()] ?? whole;
-  });
-}
-
 /**
  * Blocks of the HTML that mammoth makes from a Word file: headings, paragraphs, list items,
  * tables and preformatted text. Inline markup is dropped; images, scripts and styles too.
@@ -271,7 +248,7 @@ export function htmlBlocks(html: string): DocumentBlock[] {
   for (const match of source.matchAll(tags)) {
     const [, closing, rawName, , content] = match;
     if (content !== undefined) {
-      const decoded = decodeEntities(content);
+      const decoded = decodeHtmlEntities(content);
       if (cell !== undefined) cell += decoded;
       else text += decoded;
       continue;

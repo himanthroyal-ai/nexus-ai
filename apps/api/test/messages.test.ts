@@ -195,6 +195,10 @@ interface Backend {
   readonly checkpoint?: (request: RecordedRequest) => Response;
   /** What carrying a run on returns. */
   readonly resume?: (request: RecordedRequest) => Response;
+  /** What counting a web search against the user's daily share returns. */
+  readonly claim?: (request: RecordedRequest) => Response;
+  /** The web outside the project and Groq: search providers and pages. */
+  readonly web?: (request: RecordedRequest) => Response;
 }
 
 function backend(conversationId: string, options: Backend = {}) {
@@ -216,6 +220,8 @@ function backend(conversationId: string, options: Backend = {}) {
           );
         case '/rest/v1/rpc/resume_agent_run':
           return options.resume?.(request) ?? unexpected(request);
+        case '/rest/v1/rpc/claim_web_search':
+          return options.claim?.(request) ?? unexpected(request);
         case '/rest/v1/rpc/finalize_turn':
         case '/rest/v1/rpc/save_summary':
         case '/rest/v1/rpc/record_usage':
@@ -233,7 +239,7 @@ function backend(conversationId: string, options: Backend = {}) {
         groqAnswer([delta('Hello'), delta(' there.'), finish, usage(100, 5), DONE], request)
       );
     }
-    return unexpected(request);
+    return options.web?.(request) ?? unexpected(request);
   };
 }
 
@@ -749,6 +755,172 @@ describe('answers from documents (Docs in the message box)', () => {
   });
 });
 
+describe('answers from the web (Web in the message box)', () => {
+  const WIKIPEDIA_SEARCH = 'https://en.wikipedia.org/w/rest.php/v1/search/page';
+  const online = (conversationId: string, content: string, web: unknown = true) =>
+    call(`/${conversationId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ content, parentId: null, web }),
+    });
+  /** Wikipedia's page search, as it answers: the matching words marked in the excerpt. */
+  const wikipedia = (request: RecordedRequest): Response =>
+    `${request.url.origin}${request.url.pathname}` === WIKIPEDIA_SEARCH
+      ? json({
+          pages: [
+            {
+              key: 'Moon',
+              title: 'Moon',
+              description: 'Natural satellite of Earth',
+              excerpt:
+                'The <span class="searchmatch">Moon</span> is Earth’s only natural satellite.',
+            },
+          ],
+        })
+      : unexpected(request);
+  const offered = (request: RecordedRequest | undefined): string[] =>
+    ((bodyOf(request).tools ?? []) as { function: { name: string } }[]).map(
+      (tool) => tool.function.name,
+    );
+  const answers = (requests: readonly RecordedRequest[]) =>
+    requests.filter((request) => request.url.href === GROQ_URL && !isTitleRequest(request));
+
+  it('searches the web, counting the search, and saves the pages the answer cites', async () => {
+    const conversationId = crypto.randomUUID();
+    const message = 'Does Earth have more than one moon?';
+    let replies = 0;
+    const requests = interceptFetch(
+      backend(conversationId, {
+        begin: () =>
+          json(
+            turnContext({
+              thread: [
+                {
+                  id: USER_MESSAGE_ID,
+                  parent_id: null,
+                  role: 'user',
+                  content: message,
+                  status: 'complete',
+                },
+              ],
+            }),
+          ),
+        answer: (request) => {
+          replies += 1;
+          return replies === 1
+            ? groqAnswer(
+                [toolCall('call_1', 'search_web', { query: 'moons of Earth' }), callsFinish, DONE],
+                request,
+              )
+            : groqAnswer(
+                [delta('No: the Moon is Earth’s only natural satellite [1].'), finish, DONE],
+                request,
+              );
+        },
+        claim: () => json(14),
+        web: wikipedia,
+      }),
+    );
+
+    const list = await events(await online(conversationId, message)).rest();
+
+    expect(list.at(-1)).toEqual({ type: 'done', status: 'complete' });
+    expect(offered(answers(requests)[0])).toEqual(
+      expect.arrayContaining(['search_web', 'read_web_page']),
+    );
+    // The search counted against the verified user's share first, with the secret key.
+    const [claim] = rpc(requests, 'claim_web_search');
+    expect(claim?.headers.get('apikey')).toBe('sb_secret_test');
+    expect(bodyOf(claim)).toEqual({ p_owner_id: USER_ID });
+    // Then Wikipedia, asked as an anonymous client, with only the model's query.
+    const search = requests.find(
+      (request) => `${request.url.origin}${request.url.pathname}` === WIKIPEDIA_SEARCH,
+    );
+    expect(search?.url.searchParams.get('q')).toBe('moons of Earth');
+    expect(search?.headers.get('user-agent')).not.toContain('nexus');
+    expect(search?.headers.get('authorization')).toBeNull();
+    expect(requests.indexOf(claim ?? requests[0]!)).toBeLessThan(
+      requests.indexOf(search ?? requests[0]!),
+    );
+    // The page cited is saved by its address, checked; web pages are no private context.
+    expect(bodyOf(rpc(requests, 'finalize_turn')[0])).toMatchObject({
+      p_citations: [
+        {
+          source_type: 'web',
+          url: 'https://en.wikipedia.org/wiki/Moon',
+          ordinal: 1,
+          title: 'Moon',
+          verified: true,
+        },
+      ],
+      p_private_context: false,
+    });
+    expect(list.find((event) => event.type === 'citations')).toMatchObject({
+      citations: [{ n: 1, sourceType: 'web', url: 'https://en.wikipedia.org/wiki/Moon' }],
+    });
+  });
+
+  it('tells the model when the user’s searches for today are used up', async () => {
+    const conversationId = crypto.randomUUID();
+    let replies = 0;
+    const requests = interceptFetch(
+      backend(conversationId, {
+        answer: (request) => {
+          replies += 1;
+          return replies === 1
+            ? groqAnswer(
+                [toolCall('call_1', 'search_web', { query: 'moons of Earth' }), callsFinish, DONE],
+                request,
+              )
+            : groqAnswer([delta('Web search is back tomorrow.'), finish, DONE], request);
+        },
+        claim: () =>
+          json(
+            { code: 'P0001', message: 'web_search_limit_reached', details: null, hint: null },
+            { status: 400 },
+          ),
+      }),
+    );
+
+    const list = await events(await online(conversationId, 'Does Earth have two moons?')).rest();
+
+    expect(list.at(-1)).toEqual({ type: 'done', status: 'complete' });
+    // Nothing was searched, and the model was told why.
+    expect(
+      requests.filter((request) => request.url.hostname.endsWith('wikipedia.org')),
+    ).toHaveLength(0);
+    expect(JSON.stringify(bodyOf(answers(requests)[1]).messages)).toContain(
+      'web searches for today are used up',
+    );
+  });
+
+  it('offers no web tool without Web, and refuses a Web switch that is not one', async () => {
+    const conversationId = crypto.randomUUID();
+    const requests = interceptFetch(backend(conversationId));
+
+    await events(await send(conversationId, 'What is the latest news about the Moon?')).rest();
+    const odd = await online(conversationId, 'Hello', 'yes');
+
+    expect(offered(answers(requests)[0])).not.toContain('search_web');
+    expect(odd.status).toBe(400);
+    expect(rpc(requests, 'claim_web_search')).toHaveLength(0);
+  });
+
+  it('writes a new answer with Web on when asked', async () => {
+    const conversationId = crypto.randomUUID();
+    const requests = interceptFetch(backend(conversationId));
+
+    const response = await call(`/${conversationId}/messages/${OLD_ANSWER_ID}/regenerate`, {
+      method: 'POST',
+      body: JSON.stringify({ web: true }),
+    });
+
+    expect((await events(response).rest()).at(-1)).toEqual({ type: 'done', status: 'complete' });
+    expect(offered(answers(requests)[0])).toEqual(
+      expect.arrayContaining(['search_web', 'read_web_page']),
+    );
+  });
+});
+
 describe('POST /api/v1/conversations/{id}/messages/{messageId}/regenerate', () => {
   it('writes a new answer to the same question', async () => {
     const conversationId = crypto.randomUUID();
@@ -839,6 +1011,7 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
     citations: {
       ordinal: number;
       source_type: string;
+      url?: string | null;
       title?: string | null;
       quote?: string | null;
       verified?: boolean;
@@ -868,6 +1041,7 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
     checks,
     message_feedback: feedback,
     message_citations: citations.map((citation) => ({
+      url: null,
       title: null,
       quote: null,
       verified: false,
@@ -934,6 +1108,15 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
                 memory_items: null,
               },
               { ordinal: 103, source_type: 'memory', memory_items: null },
+              {
+                ordinal: 4,
+                source_type: 'web',
+                url: 'https://en.wikipedia.org/wiki/Moon',
+                title: 'Moon',
+                quote: 'The Moon is Earth’s only natural satellite.',
+                verified: true,
+                memory_items: null,
+              },
             ],
             { items: checks },
           ),
@@ -1007,6 +1190,15 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
         verified: false,
       },
       { n: 3, sourceType: 'chunk', title: '', snippet: '', verified: false },
+      // A web page, by its address.
+      {
+        n: 4,
+        sourceType: 'web',
+        title: 'Moon',
+        url: 'https://en.wikipedia.org/wiki/Moon',
+        snippet: 'The Moon is Earth’s only natural satellite.',
+        verified: true,
+      },
     ]);
     expect(list.messages[2]?.checks).toEqual(checks);
     expect(list.messages[1]).toMatchObject({ citations: [], checks: [] });
@@ -1018,7 +1210,7 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
     expect(query?.url.searchParams.get('limit')).toBe('500');
     expect(query?.url.searchParams.get('select')).toContain('message_feedback(rating,reason)');
     expect(query?.url.searchParams.get('select')).toContain(
-      'message_citations(ordinal,source_type,title,quote,verified,' +
+      'message_citations(ordinal,source_type,url,title,quote,verified,' +
         'document_chunks(document_id,page_start,ordinal),memory_items(id,kind,content))',
     );
     expect(query?.headers.get('authorization')).toBe(`Bearer ${token}`);

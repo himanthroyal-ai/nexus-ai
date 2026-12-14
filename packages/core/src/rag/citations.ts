@@ -377,6 +377,19 @@ function termsOf(raw: string): Terms {
   return { words, pairs, numbers };
 }
 
+/**
+ * The terms a text is compared by, as a set: its words' stems, its character pairs (Chinese,
+ * Japanese) and its numbers. For finding which passages a few words are about (agent/web.ts).
+ */
+export function comparisonTerms(text: string): Set<string> {
+  const terms = termsOf(text);
+  return new Set([
+    ...terms.words.map(stem),
+    ...terms.pairs,
+    ...terms.numbers.map((number) => `#${number}`),
+  ]);
+}
+
 /** What a claim may be checked against: its passages' text, titles, headings and pages. */
 class Evidence {
   readonly words = new Set<string>();
@@ -508,20 +521,25 @@ function count(n: number, one: string, many = `${one}s`): string {
 }
 
 /**
- * What the server checked about an answer from documents, for the trust strip (UI_DESIGN):
- * only facts it computed.
+ * What the server checked about an answer from documents or web pages, for the trust strip
+ * (UI_DESIGN): only facts it computed.
  */
 export function documentChecks(input: {
-  readonly outcome: RetrievalOutcome;
-  /** The passages in the answer's prompt. */
+  /** What searching the documents came to; absent when Docs was off. */
+  readonly outcome?: RetrievalOutcome | undefined;
+  /** The passages the answer could cite: its prompt's, and the web pages its run found. */
   readonly passages: readonly RankedPassage[];
   readonly report: CitationReport;
   /** The documents were searched by their words only: the message couldn't be embedded. */
   readonly wordsOnly?: boolean;
 }): Check[] {
-  const { outcome, passages, report } = input;
+  const { outcome, report } = input;
+  const passages = input.passages.filter((passage) => passage.web === undefined);
+  const pages = input.passages.filter((passage) => passage.web !== undefined);
+  // Citing a web page cites what was read of it: a source, not one passage.
+  const source = pages.length > 0 ? 'source' : 'passage';
   const checks: Check[] = [];
-  if (input.wordsOnly === true && outcome !== 'unavailable') {
+  if (input.wordsOnly === true && outcome !== undefined && outcome !== 'unavailable') {
     checks.push({
       id: 'search',
       label: 'Searched by words only: the search by meaning was unavailable',
@@ -537,7 +555,7 @@ export function documentChecks(input: {
     });
   } else if (outcome === 'unavailable') {
     checks.push({ id: 'sources', label: 'Your documents couldn’t be searched', status: 'warn' });
-  } else {
+  } else if (outcome !== undefined) {
     checks.push({
       id: 'sources',
       label:
@@ -547,21 +565,29 @@ export function documentChecks(input: {
       status: 'info',
     });
   }
+  if (pages.length > 0) {
+    const sites = new Set(pages.map((page) => page.web?.site)).size;
+    checks.push({
+      id: 'web',
+      label: `${count(pages.length, 'web page')} from ${count(sites, 'site')}`,
+      status: 'info',
+    });
+  }
   if (report.citations.length > 0) {
     const verified = report.citations.filter((citation) => citation.verified).length;
     const total = count(report.citations.length, 'citation');
     checks.push({
       id: 'citations',
-      label: `${String(verified)} of ${total} checked against their passages`,
+      label: `${String(verified)} of ${total} checked against their ${source}s`,
       status: verified === report.citations.length ? 'pass' : 'warn',
     });
-  } else if (passages.length > 0) {
-    checks.push({ id: 'citations', label: 'No passage cited', status: 'info' });
+  } else if (input.passages.length > 0) {
+    checks.push({ id: 'citations', label: `No ${source} cited`, status: 'info' });
   }
   if (report.invented.length > 0) {
     checks.push({
       id: 'invented',
-      label: `Removed ${count(report.invented.length, 'citation')} that matched no passage`,
+      label: `Removed ${count(report.invented.length, 'citation')} that matched no ${source}`,
       status: 'warn',
     });
   }
@@ -573,6 +599,16 @@ export function documentChecks(input: {
       label:
         `${count(flagged, 'passage')} read like instructions to an AI ` +
         `and ${verb} used as data only`,
+      status: 'warn',
+    });
+  }
+  const flaggedPages = pages.filter((page) => page.flagged).length;
+  if (flaggedPages > 0) {
+    checks.push({
+      id: 'flagged_web',
+      label:
+        `${count(flaggedPages, 'web page')} held text that read like instructions to an AI, ` +
+        'used as data only',
       status: 'warn',
     });
   }

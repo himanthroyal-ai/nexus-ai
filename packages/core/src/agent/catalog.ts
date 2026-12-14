@@ -8,6 +8,7 @@ import { saveMemoryTool, type MemoryStore } from './save-memory';
 import { searchDocumentsTool } from './search';
 import { summarizeDocumentTool } from './summary';
 import type { Tool, ToolPermission } from './tools';
+import { readWebPageTool, searchWebTool, type WebPort, type WebSources } from './web';
 
 /** What a turn's tools read and write through, and what they know of the turn. */
 export interface ToolPorts extends CodeSources {
@@ -19,6 +20,10 @@ export interface ToolPorts extends CodeSources {
   readonly knowledgeBases: KnowledgeBaseStore;
   /** The run's numbered passages, which its answer cites. */
   readonly numbers: PassageNumbers;
+  /** Where the web tools search and read. */
+  readonly web: WebPort;
+  /** The run's web pages, numbered with its passages. */
+  readonly webSources: WebSources;
 }
 
 /**
@@ -31,6 +36,8 @@ export function toolCatalog(ports: ToolPorts): readonly Tool[] {
     dateTimeTool({ timeZone: ports.timeZone }),
     searchDocumentsTool(ports.documents, ports.numbers),
     summarizeDocumentTool(ports.documents, ports.numbers),
+    searchWebTool(ports.web, ports.webSources),
+    readWebPageTool(ports.web, ports.webSources),
     queryCsvTool(ports.csv),
     explainCodeTool(ports),
     saveMemoryTool(ports.memories),

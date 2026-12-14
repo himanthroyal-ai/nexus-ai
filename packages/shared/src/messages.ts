@@ -109,7 +109,7 @@ export const MessageSchema = z.object({
   /** How many memories it used that have since been forgotten. */
   forgottenMemories: z.number().int().nonnegative(),
   /**
-   * The passages an answer from documents cites, by their [n]. A citation whose document was
+   * The passages and web pages an answer cites, by their [n]. A citation whose document was
    * deleted since has no document id, title or snippet.
    */
   citations: z.array(CitationSchema),
@@ -138,12 +138,24 @@ export const SendMessageSchema = z.strictObject({
   parentId: z.uuid().nullable(),
   /** Docs on: answer from these documents, citing them. Absent: Docs off. */
   documents: DocumentScopeSchema.optional(),
+  /** Web on: the answer may search the web and read pages, citing them. Absent: Web off. */
+  web: z.boolean().optional(),
+  /**
+   * Research on (the Web menu's Research): the answer is researched on the web, from a few
+   * searches and the best pages they find, citing them. It implies Web on.
+   */
+  research: z.boolean().optional(),
 });
 export type SendMessage = z.infer<typeof SendMessageSchema>;
 
-/** A new answer to the same question: with Docs on, from these documents. */
+/**
+ * A new answer to the same question: with Docs on, from these documents; with Web on, from the
+ * web too; with Research on, researched.
+ */
 export const RegenerateSchema = z.strictObject({
   documents: DocumentScopeSchema.optional(),
+  web: z.boolean().optional(),
+  research: z.boolean().optional(),
 });
 export type Regenerate = z.infer<typeof RegenerateSchema>;
 

@@ -15,6 +15,8 @@ export const AGENT_TOOLS = [
   'date_time',
   'search_documents',
   'summarize_document',
+  'search_web',
+  'read_web_page',
   'query_csv',
   'explain_code',
   'save_memory',

@@ -2,6 +2,7 @@ export * from './blocks';
 export * from './chunk';
 export * from './citations';
 export * from './csv';
+export * from './entities';
 export * from './files';
 export * from './language';
 export * from './normalize';

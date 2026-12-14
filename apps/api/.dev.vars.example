@@ -21,6 +21,18 @@ GEMINI_API_KEY=
 # Ollama on this computer, e.g. http://localhost:11434/v1. Development only: production
 # refuses it. `pnpm dev:env` copies it from your OLLAMA_BASE_URL environment variable.
 OLLAMA_BASE_URL=
+# Web search keys, free tiers that need no card (FREE_TIER_MATRIX §3), tried in this order;
+# Wikipedia needs no key and comes last. `pnpm dev:env` copies each from your environment
+# variable of the same name when one is set.
+# Tavily (tvly-…): 1,000 credits a month, one per search.
+TAVILY_API_KEY=
+# Exa: $10 of credit a month, about a cent per search.
+EXA_API_KEY=
+# Firecrawl (fc-…): 1,000 credits a month, two per search.
+FIRECRAWL_API_KEY=
 # "scripted" swaps in the offline test model (no key, predictable answers). Development and
 # tests only: production refuses it.
 CHAT_MODEL=
+# "scripted" swaps in offline stand-ins for web search and the pages it finds (no network, the
+# same pages every time). Development and tests only: production refuses it.
+WEB_SEARCH=

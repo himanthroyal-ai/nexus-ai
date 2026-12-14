@@ -1,5 +1,6 @@
 import {
   applyCalls,
+  applySearchAttempts,
   applyUsage,
   dailyCapacityLeft,
   EMPTY_USAGE,
@@ -7,6 +8,8 @@ import {
   MODELS,
   readHealth,
   readQuota,
+  readSearchProvider,
+  SEARCH_PROVIDER_IDS,
   type CallResult,
   type ModelHealth,
   type ModelQuota,
@@ -14,6 +17,8 @@ import {
   type PoolRecord,
   type ProviderId,
   type Reservation,
+  type SearchProviderReading,
+  type SearchUsageRecord,
   type Settlement,
   type UsageRecord,
 } from '@nexus/core';
@@ -49,6 +54,9 @@ export const COORDINATOR_NAME = 'models';
 const HEALTH_PREFIX = 'model:';
 const USAGE_PREFIX = 'usage:';
 const POOL_PREFIX = 'pool:';
+/** Search providers' health, and their use of this month's allowance (core web/providers.ts). */
+const SEARCH_HEALTH_PREFIX = 'search:';
+const SEARCH_USAGE_PREFIX = 'search-usage:';
 
 /** The most calls one report may carry: a turn makes at most four, its side tasks a few more. */
 const MAX_REPORTED_CALLS = 16;
@@ -77,6 +85,19 @@ const ReportSchema = z.object({
   settlements: z.array(z.unknown()).optional(),
 });
 
+/** A longer wait is garbage: the search adapters take a Retry-After as a day at most. */
+const MONTH_MS = 31 * 86_400_000;
+
+/** One search's tries: one per provider, at most. */
+const SearchAttemptSchema = z.object({
+  provider: z.enum(SEARCH_PROVIDER_IDS),
+  outcome: z.enum(['ok', 'failed', 'rate_limited', 'exhausted', 'refused']),
+  at: z.number().int().nonnegative(),
+  // No search costs anywhere near a month's allowance: a larger figure is garbage.
+  cost: z.number().nonnegative().max(1_000).optional(),
+  retryAfterMs: z.number().nonnegative().max(MONTH_MS).optional(),
+});
+
 /** The items of `items` that parse; the rest are dropped. */
 function valid<T>(schema: z.ZodType<T>, items: readonly unknown[] | undefined): T[] {
   const parsed: T[] = [];
@@ -88,11 +109,12 @@ function valid<T>(schema: z.ZodType<T>, items: readonly unknown[] | undefined): 
 }
 
 /**
- * Keeps every model's circuit breaker, recent health and free quota (ARCHITECTURE §7). There
- * is one object, named `models`: a route needs every model's state at once, and the traffic of
- * free tiers is far below what one object serves. A turn reads it once; each model call reserves
- * what it may use as it starts; and the turn reports its calls once its answer has been sent.
- * Only the API reaches it, through its binding.
+ * Keeps every model's circuit breaker, recent health and free quota (ARCHITECTURE §7), and the
+ * same for the web search providers (§9). There is one object, named `models`: a route needs
+ * every model's state at once, and the traffic of free tiers is far below what one object
+ * serves. A turn reads it once; each model call reserves what it may use as it starts; and the
+ * turn reports its calls once its answer has been sent. A search reads the providers' state as
+ * it starts and reports its tries as it ends. Only the API reaches it, through its binding.
  */
 export class ModelCoordinator extends DurableObject {
   /**
@@ -148,6 +170,44 @@ export class ModelCoordinator extends DurableObject {
       }
     }
     this.applyUsage([], valid(SettlementSchema, parsed.data.settlements));
+  }
+
+  /**
+   * Every search provider with a record, as one search sees it now: read just before the search,
+   * not with the turn's snapshot, since most turns never search. A breaker ready for its probe
+   * hands it to this reading.
+   */
+  searchSnapshot(): SearchProviderReading[] {
+    const now = Date.now();
+    const kv = this.ctx.storage.kv;
+    const health = this.records<ModelRecord>(SEARCH_HEALTH_PREFIX);
+    const usage = this.records<SearchUsageRecord>(SEARCH_USAGE_PREFIX);
+    const readings: SearchProviderReading[] = [];
+    for (const id of SEARCH_PROVIDER_IDS) {
+      const kept = health.get(id);
+      if (!kept && !usage.has(id)) continue;
+      const { reading, record } = readSearchProvider(id, kept, usage.get(id), now);
+      if (record && record !== kept) kv.put(`${SEARCH_HEALTH_PREFIX}${id}`, record);
+      readings.push(reading);
+    }
+    return readings;
+  }
+
+  /** Records what one search's tries did and used. Tries it can't read are dropped. */
+  reportSearch(attempts: unknown): void {
+    if (!Array.isArray(attempts)) return;
+    const parsed = valid(SearchAttemptSchema, attempts);
+    if (parsed.length === 0) return;
+    const kv = this.ctx.storage.kv;
+    const changed = applySearchAttempts(
+      {
+        health: this.records(SEARCH_HEALTH_PREFIX),
+        usage: this.records(SEARCH_USAGE_PREFIX),
+      },
+      parsed,
+    );
+    for (const [id, record] of changed.health) kv.put(`${SEARCH_HEALTH_PREFIX}${id}`, record);
+    for (const [id, record] of changed.usage) kv.put(`${SEARCH_USAGE_PREFIX}${id}`, record);
   }
 
   private applyUsage(reservations: Reservation[], settlements: Settlement[]): void {

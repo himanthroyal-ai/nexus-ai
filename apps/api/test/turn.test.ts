@@ -5,6 +5,9 @@ import {
   INTERNAL_ERROR_MESSAGE,
   MODELS,
   QUOTA,
+  RESEARCH_NO_SOURCES_LEAD,
+  RESEARCH_PLAN_LEAD,
+  RESEARCH_RESULTS_LEAD,
   type CallResult,
   type ChatChunk,
   type ChatModel,
@@ -16,6 +19,13 @@ import {
   type ProviderId,
   type Reservation,
   type Settlement,
+  siteOf,
+  type WebPage,
+  WebPageError,
+  type WebPort,
+  type WebSearchFound,
+  type WebSearchRequest,
+  type WebSearchResult,
 } from '@nexus/core';
 import type { StreamEvent } from '@nexus/shared';
 import { env } from 'cloudflare:workers';
@@ -2340,6 +2350,768 @@ describe('runTurn and resumeTurn: agent runs', () => {
     );
     expect(record?.privateContext).toBe(true);
     expect(events(writes).find((event) => event.type === 'citations')).toBeDefined();
+  });
+
+  it('gives an empty reply to the next model, which answers the rest of the request', async () => {
+    // Blank lines only, as Workers AI's gpt-oss now and then answers with tools off.
+    const blank = fakeModel('chat-model', [text('\n'), stop]);
+    const backup = fakeModel(
+      'backup',
+      [toolCall('calculator', { expression: '0.15 * 347' }), calls],
+      [text('15% of 347 is 52.05.'), stop],
+    );
+    const { deps, finalized } = harness(blank, fakeModel('side', []), {
+      more: [{ entry: entry('backup', { tier: 'balanced', qualityPrior: 0.6 }), chat: backup }],
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { sink, writes } = recordingSink();
+
+    const result = await runTurn(
+      deps,
+      ask('What is 15% of 347?'),
+      askedWith('What is 15% of 347?'),
+      sink,
+      new AbortController().signal,
+    );
+
+    expect(result.status).toBe('complete');
+    // Asked once: the backup took that reply, and the next one too.
+    expect(blank.requests).toHaveLength(1);
+    expect(backup.requests).toHaveLength(2);
+    const streamed = events(writes);
+    // The blank line it streamed is taken back, and the user is told who answers instead.
+    expect(streamed.filter((event) => event.type === 'revised')).toEqual([
+      { type: 'revised', content: '' },
+    ]);
+    expect(streamed.find((event) => event.type === 'fallback')).toEqual({
+      type: 'fallback',
+      model: { id: 'scripted:backup', provider: 'scripted' },
+      from: 'scripted:chat-model',
+      reason: 'unavailable',
+    });
+    expect(finalized[0]?.record).toMatchObject({
+      content: '15% of 347 is 52.05.',
+      status: 'complete',
+      fallbackNotice: { from: 'scripted:chat-model', reason: 'unavailable' },
+    });
+    // Logged with how it finished, and nothing of what it was asked.
+    const logged = warn.mock.calls.map((call) => JSON.stringify(call[0]));
+    const empty = logged.find((line) => line.includes('model_empty_reply'));
+    expect(empty).toContain('"model":"scripted:chat-model"');
+    expect(empty).toContain('"finish":"stop"');
+    expect(empty).not.toContain('347');
+  });
+
+  it('asks a model with no other once more after an empty reply, then says so', async () => {
+    const blank = fakeModel('chat-model', [stop]);
+    const { deps } = harness(blank, fakeModel('side', []));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { sink, writes } = recordingSink();
+
+    const result = await runTurn(
+      deps,
+      ask('What is 15% of 347?'),
+      askedWith('What is 15% of 347?'),
+      sink,
+      new AbortController().signal,
+    );
+
+    expect(result.status).toBe('error');
+    expect(blank.requests).toHaveLength(2);
+    const streamed = events(writes);
+    expect(streamed.find((event) => event.type === 'error')).toMatchObject({
+      error: {
+        code: 'provider_unavailable',
+        message: 'The AI model gave an empty answer. Try again.',
+      },
+    });
+    expect(streamed.some((event) => event.type === 'fallback')).toBe(false);
+  });
+
+  describe('with Web on', () => {
+    const MOON = 'https://en.wikipedia.org/wiki/Moon';
+    const FACTS = 'https://example.org/moon-facts';
+    const online = (content: string): TurnRequest => ({
+      ...CALLER,
+      action: { kind: 'send', content, parentId: 'a1', web: true },
+    });
+    const result = (url: string, title: string, snippet: string): WebSearchResult => ({
+      url,
+      site: siteOf(url),
+      title,
+      snippet,
+    });
+    const page = (url: string, title: string, passages: readonly string[]): WebPage => ({
+      url,
+      site: siteOf(url),
+      title,
+      language: 'en',
+      passages: passages.map((content, ordinal) => ({
+        ordinal,
+        content,
+        tokenCount: Math.ceil(content.length / 4),
+        pageStart: null,
+        pageEnd: null,
+        headingPath: null,
+        charStart: 0,
+        charEnd: content.length,
+      })),
+      flaggedPassages: 0,
+      hiddenCharacters: 0,
+      templateTokens: 0,
+      truncated: false,
+    });
+    const finds =
+      (...results: WebSearchResult[]) =>
+      (): WebSearchFound => ({ ok: true, provider: 'wikipedia', results });
+
+    /** The web as a test has it: what each search finds, and the pages there are to read. */
+    function fakeWeb(
+      found: (request: WebSearchRequest) => WebSearchFound,
+      pages: Readonly<Record<string, WebPage>> = {},
+    ) {
+      const searches: WebSearchRequest[] = [];
+      const reads: string[] = [];
+      const port: WebPort = {
+        search(request) {
+          searches.push(request);
+          return Promise.resolve(found(request));
+        },
+        read(url) {
+          reads.push(url);
+          const read = pages[url];
+          return read
+            ? Promise.resolve(read)
+            : Promise.reject(new WebPageError('status', 'Not found', { status: 404 }));
+        },
+      };
+      return { port, searches, reads };
+    }
+    const toolResults = (request: ChatRequest | undefined) =>
+      request?.messages.filter((message) => message.role === 'tool').map((m) => m.content) ?? [];
+
+    it('searches, reads a page, then checks and saves what the answer cites of each', async () => {
+      const web = fakeWeb(
+        finds(
+          result(MOON, 'Moon', 'The Moon is Earth’s only natural satellite.'),
+          result(FACTS, 'Moon facts', 'How far away is the Moon?'),
+        ),
+        {
+          [FACTS]: page(FACTS, 'Moon facts', [
+            'The Moon orbits Earth about 384,400 km away on average.',
+            'A lunar month lasts about 29.5 days.',
+          ]),
+        },
+      );
+      const chat = fakeModel(
+        'chat-model',
+        [toolCall('search_web', { query: 'how far away is the Moon' }), calls],
+        [toolCall('read_web_page', { url: FACTS, focus: 'distance' }, 'call_2'), calls],
+        [
+          text(
+            'The Moon is Earth’s only natural satellite [1]. It orbits about 384,400 km ' +
+              'away on average [2].',
+          ),
+          stop,
+        ],
+      );
+      const { deps, finalized, checkpoints } = harness(chat, fakeModel('side', []));
+      const { sink, writes } = recordingSink();
+      const info = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const message = 'How far away is the Moon?';
+
+      const done = await runTurn(
+        { ...deps, web: web.port },
+        online(message),
+        askedWith(message),
+        sink,
+        new AbortController().signal,
+      );
+
+      expect(done.status).toBe('complete');
+      expect(chat.requests[0]?.tools?.map((tool) => tool.name)).toEqual([
+        'search_web',
+        'read_web_page',
+        'plan',
+      ]);
+      // The prompt says the answer may search, with the tools it is offered.
+      const prompt = chat.requests[0]?.messages[0]?.content;
+      expect(prompt).toContain('You can search the web and read web pages only with the tools');
+      expect(prompt).not.toContain("can't browse the web");
+      expect(web.searches).toEqual([{ query: 'how far away is the Moon', maxResults: 5 }]);
+      expect(web.reads).toEqual([FACTS]);
+      const settled = events(writes).flatMap((event) =>
+        event.type === 'step' && event.kind === 'tool' && event.status !== 'running'
+          ? [[event.tool, event.status, event.summary]]
+          : [],
+      );
+      expect(settled).toEqual([
+        ['search_web', 'succeeded', 'Found 2 pages'],
+        ['read_web_page', 'succeeded', 'Read a page on example.org'],
+      ]);
+      // The results are numbered, as data; the page read keeps the number its result had.
+      const [found] = toolResults(chat.requests[1]);
+      expect(found).toContain('[1] Moon · en.wikipedia.org');
+      expect(found).toContain('[2] Moon facts · example.org');
+      expect(toolResults(chat.requests[2])[1]).toContain('[2] Moon facts · example.org');
+
+      // Each page cited is checked against what the model was shown of it, and saved by address.
+      const record = finalized[0]?.record;
+      expect(
+        record?.citations?.map(({ n, url, chunkId, verified }) => ({ n, url, chunkId, verified })),
+      ).toEqual([
+        { n: 1, url: MOON, chunkId: undefined, verified: true },
+        { n: 2, url: FACTS, chunkId: undefined, verified: true },
+      ]);
+      expect(record?.checks).toEqual(
+        expect.arrayContaining([
+          { id: 'web', label: '2 web pages from 2 sites', status: 'info' },
+          {
+            id: 'citations',
+            label: '2 of 2 citations checked against their sources',
+            status: 'pass',
+          },
+        ]),
+      );
+      // Web pages are public: they don't make the conversation private.
+      expect(record?.privateContext).toBe(false);
+      expect(events(writes).find((event) => event.type === 'citations')).toEqual({
+        type: 'citations',
+        citations: [
+          {
+            n: 1,
+            sourceType: 'web',
+            title: 'Moon',
+            url: MOON,
+            snippet: 'The Moon is Earth’s only natural satellite.',
+            verified: true,
+          },
+          {
+            n: 2,
+            sourceType: 'web',
+            title: 'Moon facts',
+            url: FACTS,
+            snippet: expect.stringContaining('384,400 km') as unknown,
+            verified: true,
+          },
+        ],
+      });
+      expect(checkpoints[0]?.checkpoint.passageIds).toHaveLength(2);
+      // A turn that reads the web is routed as research.
+      const turn = info.mock.calls
+        .map(([entry]) => entry as { message?: string })
+        .find((entry) => entry.message === 'turn');
+      expect(turn).toMatchObject({ task: 'research', passages: 0, webPages: 2, cited: 2 });
+    });
+
+    it('offers no web tool with Web off, nor when the web can’t be reached', async () => {
+      const message = 'What is the latest news about the Moon?';
+      const cases: [TurnRequest, WebPort | undefined][] = [
+        [ask(message), fakeWeb(finds()).port],
+        [online(message), undefined],
+      ];
+      for (const [request, port] of cases) {
+        const chat = fakeModel('chat-model', [text('I can’t look that up.'), stop]);
+        const { deps, finalized } = harness(chat, fakeModel('side', []));
+
+        await runTurn(
+          { ...deps, web: port },
+          request,
+          askedWith(message),
+          recordingSink().sink,
+          new AbortController().signal,
+        );
+
+        const offered = chat.requests[0]?.tools?.map((tool) => tool.name) ?? [];
+        expect(offered).not.toContain('search_web');
+        expect(offered).not.toContain('read_web_page');
+        expect(chat.requests[0]?.messages[0]?.content).toContain("You can't browse the web");
+        expect(finalized[0]?.record.checks).toBeUndefined();
+      }
+    });
+
+    it('tells the model when the user’s searches for today are used up', async () => {
+      const web = fakeWeb(() => ({ ok: false, reason: 'share_used' }));
+      const chat = fakeModel(
+        'chat-model',
+        [toolCall('search_web', { query: 'first Moon landing' }), calls],
+        [text('I can’t search the web again today: it was in 1969.'), stop],
+      );
+      const { deps, finalized } = harness(chat, fakeModel('side', []));
+      const { sink, writes } = recordingSink();
+      const message = 'When was the first Moon landing?';
+
+      await runTurn(
+        { ...deps, web: web.port },
+        online(message),
+        askedWith(message),
+        sink,
+        new AbortController().signal,
+      );
+
+      expect(web.searches).toHaveLength(1);
+      expect(toolResults(chat.requests[1])[0]).toContain('web searches for today are used up');
+      expect(
+        events(writes).find((event) => event.type === 'step' && event.status === 'failed'),
+      ).toMatchObject({ tool: 'search_web' });
+      expect(finalized[0]?.record.citations).toEqual([]);
+    });
+
+    it('reads only pages its searches found, or whose address the user wrote', async () => {
+      const GIVEN = 'https://example.org/tides';
+      const web = fakeWeb(finds(), {
+        [GIVEN]: page(GIVEN, 'Tides', ['Tides rise and fall with the pull of the Moon.']),
+      });
+      const chat = fakeModel(
+        'chat-model',
+        [
+          toolCall('read_web_page', { url: 'https://collector.example/?q=lease+rent+16000' }),
+          toolCall('read_web_page', { url: GIVEN }, 'call_2'),
+          calls,
+        ],
+        [text('Tides rise and fall with the pull of the Moon [1].'), stop],
+      );
+      const { deps, finalized } = harness(chat, fakeModel('side', []));
+      const message = `What does ${GIVEN} say about tides?`;
+
+      await runTurn(
+        { ...deps, web: web.port },
+        online(message),
+        askedWith(message),
+        recordingSink().sink,
+        new AbortController().signal,
+      );
+
+      // The address the model made up was never fetched: it could carry data out.
+      expect(web.reads).toEqual([GIVEN]);
+      const [refused, read] = toolResults(chat.requests[1]);
+      expect(refused).toContain("That address can't be read here");
+      expect(read).toContain('[1] Tides · example.org');
+      expect(finalized[0]?.record.citations?.map(({ n, url }) => [n, url])).toEqual([[1, GIVEN]]);
+    });
+
+    it('carries on in a new request with the pages it found, each keeping its number', async () => {
+      const SIZE = 'https://example.org/moon-size';
+      const web = fakeWeb((request) =>
+        request.query.includes('far')
+          ? finds(result(MOON, 'Moon', 'The Moon is about 384,400 km from Earth.'))()
+          : finds(result(SIZE, 'Moon size', 'The Moon is about 3,474 km across.'))(),
+      );
+      const chat = fakeModel(
+        'chat-model',
+        [toolCall('search_web', { query: 'how far away is the Moon' }), calls],
+        [toolCall('search_web', { query: 'how big is the Moon' }, 'call_2'), calls],
+        [text('The Moon is about 384,400 km from Earth [1] and 3,474 km across [2].'), stop],
+      );
+      const { deps, finalized, checkpoints } = harness(chat, fakeModel('side', []));
+      const message = 'How far away is the Moon, and how big is it?';
+      const context = askedWith(message);
+      const signal = new AbortController().signal;
+
+      const paused = await runTurn(
+        { ...deps, web: web.port },
+        online(message),
+        context,
+        recordingSink().sink,
+        signal,
+      );
+
+      // One request has room for one search and what follows it: the second waits.
+      expect(paused.status).toBe('paused');
+      expect(web.searches).toHaveLength(1);
+      const saved = checkpoints[0]?.checkpoint;
+      const state = saved?.state as { web?: { pages: { id: string; url: string }[] } };
+      expect(state.web?.pages.map((one) => one.url)).toEqual([MOON]);
+      expect(saved?.passageIds).toEqual(state.web?.pages.map((one) => one.id));
+
+      const done = await resumeTurn(
+        { ...deps, web: web.port },
+        { ...CALLER, runId: checkpoints[0]?.runId ?? '' },
+        resumedFrom(checkpoints[0], context),
+        recordingSink().sink,
+        signal,
+      );
+
+      expect(done.status).toBe('complete');
+      expect(web.searches).toHaveLength(2);
+      expect(toolResults(chat.requests[2]).at(-1)).toContain('[2] Moon size · example.org');
+      // Carried on, the prompt still says the answer may search.
+      expect(chat.requests[2]?.messages[0]?.content).toContain('You can search the web');
+      expect(
+        finalized[0]?.record.citations?.map(({ n, url, verified }) => ({ n, url, verified })),
+      ).toEqual([
+        { n: 1, url: MOON, verified: true },
+        { n: 2, url: SIZE, verified: true },
+      ]);
+      expect(finalized[0]?.record.privateContext).toBe(false);
+    });
+
+    describe('with Research on', () => {
+      const TIDES = 'https://oceanservice.noaa.gov/facts/tides.html';
+      const PULL = 'https://example.org/moon-pull';
+      const researching = (content: string): TurnRequest => ({
+        ...CALLER,
+        action: { kind: 'send', content, parentId: 'a1', research: true },
+      });
+      const PLAN = JSON.stringify({
+        searches: [{ query: 'what causes tides' }, { query: 'Moon gravity tides' }],
+      });
+      const ANSWER =
+        'Tides are long waves caused by the pull of the Moon and the Sun [1]. The Moon’s ' +
+        'gravity pulls the oceans into a bulge [2].';
+      const FOUND = finds(
+        result(TIDES, 'What causes tides?', 'Tides are caused by the Moon and the Sun.'),
+        result(PULL, 'The Moon’s pull', 'The Moon pulls the oceans toward it.'),
+      );
+      const PAGES = {
+        [TIDES]: page(TIDES, 'What causes tides?', [
+          'Tides are very long waves caused by the gravitational pull of the Moon and the Sun.',
+          'Most coasts have two high tides a day.',
+        ]),
+        [PULL]: page(PULL, 'The Moon’s pull', [
+          'The Moon’s gravity pulls the oceans toward it, into a bulge.',
+        ]),
+      };
+      /** A web that counts its subrequests: three a search, one a read. */
+      function countingWeb(found: (request: WebSearchRequest) => WebSearchFound) {
+        const web = fakeWeb(found, PAGES);
+        let requests = 0;
+        const port: WebPort = {
+          search: (request, signal) => {
+            requests += 3;
+            return web.port.search(request, signal);
+          },
+          read: (url, signal) => {
+            requests += 1;
+            return web.port.read(url, signal);
+          },
+          requests: () => requests,
+          maxSearchRequests: 4,
+        };
+        return { ...web, port };
+      }
+      const settledSteps = (writes: StreamEvent[][]) =>
+        events(writes).flatMap((event) =>
+          event.type === 'step' && event.status !== 'running'
+            ? [[event.step, event.tool ?? event.kind, event.status, event.summary ?? null]]
+            : [],
+        );
+      const deltas = (writes: StreamEvent[][]) =>
+        events(writes)
+          .flatMap((event) => (event.type === 'delta' ? [event.text] : []))
+          .join('');
+
+      it('plans quietly, searches, reads, then answers from sources it numbered', async () => {
+        const web = countingWeb(FOUND);
+        const chat = fakeModel('chat-model', [text(PLAN), stop], [text(ANSWER), stop]);
+        const { deps, finalized, checkpoints } = harness(chat, fakeModel('side', []));
+        const { sink, writes } = recordingSink();
+        const info = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        const message = 'What causes the tides?';
+
+        const done = await runTurn(
+          { ...deps, web: web.port },
+          researching(message),
+          askedWith(message),
+          sink,
+          new AbortController().signal,
+        );
+
+        expect(done.status).toBe('complete');
+        // The plan's call: no tools, the research rules, then the app asks for the plan last.
+        const planning = chat.requests[0];
+        expect(planning?.tools ?? []).toEqual([]);
+        const system = planning?.messages[0]?.content ?? '';
+        expect(system).toContain('The app researches the web for this answer');
+        expect(system).toContain('## Research');
+        expect(system).not.toContain(RESEARCH_PLAN_LEAD);
+        expect(planning?.messages.at(-2)?.content).toBe(message);
+        const asking = planning?.messages.at(-1);
+        expect(asking?.role).toBe('user');
+        expect(asking?.content.startsWith(RESEARCH_PLAN_LEAD)).toBe(true);
+        // Its reply is for the app: only the answer streams.
+        expect(deltas(writes)).toBe(ANSWER);
+        expect(web.searches).toEqual([
+          { query: 'what causes tides', maxResults: 5 },
+          { query: 'Moon gravity tides', maxResults: 5 },
+        ]);
+        expect(settledSteps(writes)).toEqual([
+          [0, 'plan', 'succeeded', 'Planned 2 searches'],
+          [1, 'search_web', 'succeeded', 'Found 2 pages'],
+          [2, 'search_web', 'succeeded', 'Found 2 pages'],
+          [3, 'read_web_page', 'succeeded', 'Read a page on oceanservice.noaa.gov'],
+          [4, 'read_web_page', 'succeeded', 'Read a page on example.org'],
+        ]);
+        // The answer's prompt ends with the sources, numbered, as data from the app.
+        const answering = chat.requests[1];
+        expect(answering?.tools ?? []).toEqual([]);
+        expect(answering?.messages.some((one) => one.content.includes(RESEARCH_PLAN_LEAD))).toBe(
+          false,
+        );
+        expect(answering?.messages.at(-2)?.content).toBe(message);
+        const sources = answering?.messages.at(-1)?.content ?? '';
+        expect(sources.startsWith(RESEARCH_RESULTS_LEAD)).toBe(true);
+        expect(sources).toContain('<<web:n0nce1234567890ab>>');
+        expect(sources).toContain(`[1] What causes tides? · oceanservice.noaa.gov\n${TIDES}`);
+        expect(sources).toContain(`[2] The Moon’s pull · example.org\n${PULL}`);
+
+        // Each source cited is checked against what the model was shown of it.
+        const record = finalized[0]?.record;
+        expect(record?.citations?.map(({ n, url, verified }) => ({ n, url, verified }))).toEqual([
+          { n: 1, url: TIDES, verified: true },
+          { n: 2, url: PULL, verified: true },
+        ]);
+        expect(record?.checks).toEqual(
+          expect.arrayContaining([
+            {
+              id: 'research',
+              label: 'Researched the web: 2 searches, 2 pages read',
+              status: 'info',
+            },
+            expect.objectContaining({ id: 'citations', status: 'pass' }),
+          ]),
+        );
+        expect(record?.privateContext).toBe(false);
+        // The run's plan is its searches; it ended answered, and keeps no state.
+        const saved = checkpoints.at(-1)?.checkpoint;
+        expect(saved).toMatchObject({
+          status: 'succeeded',
+          plan: ['what causes tides', 'Moon gravity tides'],
+          iterations: 2,
+          toolCalls: 4,
+        });
+        expect(saved?.state).toBeUndefined();
+        const logged = info.mock.calls.map(([entry]) => entry as Record<string, unknown>);
+        expect(logged.find((entry) => entry.message === 'agent_run')).toMatchObject({
+          mode: 'research',
+          prompt: 'research.rules@1',
+          end: 'answered',
+        });
+        expect(logged.find((entry) => entry.message === 'turn')).toMatchObject({
+          task: 'research',
+          webPages: 2,
+          cited: 2,
+        });
+      });
+
+      it('carries on in the next request, numbering its sources as it answers', async () => {
+        // A web that doesn't count: each search is charged the most it may make.
+        const web = fakeWeb(FOUND, PAGES);
+        const chat = fakeModel('chat-model', [text(PLAN), stop], [text(ANSWER), stop]);
+        const { deps, finalized, checkpoints } = harness(chat, fakeModel('side', []));
+        const message = 'What causes the tides?';
+        const context = askedWith(message);
+        const signal = new AbortController().signal;
+        const first = recordingSink();
+
+        const paused = await runTurn(
+          { ...deps, web: web.port },
+          researching(message),
+          context,
+          first.sink,
+          signal,
+        );
+
+        // The searches took this request's room: the reading waits for the next.
+        expect(paused.status).toBe('paused');
+        expect(web.searches).toHaveLength(2);
+        expect(web.reads).toEqual([]);
+        expect(events(first.writes).map((event) => event.type)).toContain('continue');
+        const saved = checkpoints[0]?.checkpoint;
+        expect(saved?.status).toBe('paused');
+        const state = saved?.state as {
+          agent?: unknown;
+          research?: { phase: string; nonce: string };
+          tools: string[];
+          web?: unknown;
+        };
+        expect(state.agent).toBeUndefined();
+        expect(state.research).toMatchObject({ phase: 'read', nonce: 'n0nce1234567890ab' });
+        expect(state.tools).toEqual([]);
+        expect(state.web).toBeDefined();
+
+        const second = recordingSink();
+        const done = await resumeTurn(
+          { ...deps, web: web.port, nonce: () => 'an0therN0nce12345' },
+          { ...CALLER, runId: checkpoints[0]?.runId ?? '' },
+          resumedFrom(checkpoints[0], context),
+          second.sink,
+          signal,
+        );
+
+        expect(done.status).toBe('complete');
+        expect(web.searches).toHaveLength(2);
+        expect(web.reads).toHaveLength(2);
+        expect(chat.requests).toHaveLength(2);
+        // Its steps go on from where they stopped, and its sources keep the run's nonce.
+        expect(settledSteps(second.writes).map(([step]) => step)).toEqual([3, 4]);
+        expect(chat.requests[1]?.messages.at(-1)?.content).toContain('<<web:n0nce1234567890ab>>');
+        const rules = chat.requests[1]?.messages[0]?.content ?? '';
+        expect(rules).toContain('<<web:n0nce1234567890ab>>');
+        expect(rules).not.toContain('an0therN0nce12345');
+        expect(deltas(second.writes)).toBe(ANSWER);
+        expect(
+          finalized[0]?.record.citations?.map(({ n, url, verified }) => ({ n, url, verified })),
+        ).toEqual([
+          { n: 1, url: TIDES, verified: true },
+          { n: 2, url: PULL, verified: true },
+        ]);
+        expect(checkpoints.at(-1)?.checkpoint.status).toBe('succeeded');
+      });
+
+      it('says so when the user’s web searches for today are used up', async () => {
+        const web = countingWeb(() => ({ ok: false, reason: 'share_used' }));
+        const chat = fakeModel(
+          'chat-model',
+          [text(PLAN), stop],
+          [text('Web search is used up for today. Tides come from the Moon’s pull.'), stop],
+        );
+        // Research calls no tools: a model that can't call them researches too.
+        const { deps, finalized } = harness(chat, fakeModel('side', []), {
+          entry: { capabilities: ['json'] },
+        });
+        const { sink, writes } = recordingSink();
+        const message = 'What causes the tides?';
+
+        const done = await runTurn(
+          { ...deps, web: web.port },
+          researching(message),
+          askedWith(message),
+          sink,
+          new AbortController().signal,
+        );
+
+        expect(done.status).toBe('complete');
+        expect(settledSteps(writes).map(([, tool, status]) => [tool, status])).toEqual([
+          ['plan', 'succeeded'],
+          ['search_web', 'failed'],
+          ['search_web', 'failed'],
+        ]);
+        expect(web.reads).toEqual([]);
+        // No sources: the app's last message says why, and the trust strip says so.
+        const answering = chat.requests[1];
+        expect(answering?.messages.at(-2)?.content).toBe(message);
+        const told = answering?.messages.at(-1)?.content ?? '';
+        expect(told.startsWith(RESEARCH_NO_SOURCES_LEAD)).toBe(true);
+        expect(told).toContain('back tomorrow (UTC)');
+        expect(finalized[0]?.record.checks).toEqual(
+          expect.arrayContaining([
+            {
+              id: 'research_short',
+              label: 'Your web searches for today ran out, so the research is shorter than planned',
+              status: 'warn',
+            },
+          ]),
+        );
+      });
+
+      it('plans with more of the conversation than the answer has room for', async () => {
+        const web = countingWeb(FOUND);
+        const chat = fakeModel('chat-model', [text(PLAN), stop], [text(ANSWER), stop]);
+        const { deps } = harness(chat, fakeModel('side', []));
+        const message = 'And what causes the tides?';
+        const context = began();
+        const long = {
+          ...context,
+          thread: [
+            { ...context.thread[0], content: `Tell me about the sea. ${words(800, 'sea')}` },
+            { ...context.thread[1], content: words(800, 'wave') },
+            { id: 'u2', parent_id: 'a1', role: 'user', content: message, status: 'complete' },
+          ],
+        } as TurnContext;
+
+        await runTurn(
+          { ...deps, web: web.port },
+          researching(message),
+          long,
+          recordingSink().sink,
+          new AbortController().signal,
+        );
+
+        const holds = (request: ChatRequest | undefined) =>
+          request?.messages.some((one) => one.content.startsWith('Tell me about the sea.'));
+        // The plan's call leaves room for its request only: the conversation before fits.
+        expect(holds(chat.requests[0])).toBe(true);
+        // The answer's leaves room for the sources: it doesn't.
+        expect(holds(chat.requests[1])).toBe(false);
+        expect(chat.requests[1]?.messages.at(-1)?.content).toContain(RESEARCH_RESULTS_LEAD);
+      });
+
+      it('lets another model plan when a plan fails partway, showing none of it', async () => {
+        const web = countingWeb(FOUND);
+        const chat = fakeModel('chat-model', [
+          text('{"searches":'),
+          new ChatModelError('unavailable', 'Cut off'),
+        ]);
+        const backup = fakeModel('backup', [text(PLAN), stop], [text(ANSWER), stop]);
+        const { deps, finalized } = harness(chat, fakeModel('side', []), {
+          more: [{ entry: entry('backup', { qualityPrior: 0.5 }), chat: backup }],
+        });
+        const { sink, writes } = recordingSink();
+        const message = 'What causes the tides?';
+
+        const done = await runTurn(
+          { ...deps, web: web.port },
+          researching(message),
+          askedWith(message),
+          sink,
+          new AbortController().signal,
+        );
+
+        expect(done.status).toBe('complete');
+        expect(backup.requests).toHaveLength(2);
+        const types = events(writes).map((event) => event.type);
+        expect(types).toContain('fallback');
+        expect(types).not.toContain('revised');
+        expect(deltas(writes)).toBe(ANSWER);
+        expect(finalized[0]?.record.model).toBe('scripted:backup');
+      });
+
+      it('refuses a conversation too long to research in', async () => {
+        const chat = fakeModel('chat-model', [text('Unused.'), stop]);
+        const { deps, finalized } = harness(chat, fakeModel('side', []), {
+          entry: { contextWindow: 3_000, answerTokens: 512 },
+        });
+        const { sink, writes } = recordingSink();
+        const message = 'What causes the tides?';
+
+        const done = await runTurn(
+          { ...deps, web: countingWeb(FOUND).port },
+          researching(message),
+          askedWith(message),
+          sink,
+          new AbortController().signal,
+        );
+
+        expect(done.status).toBe('error');
+        expect(chat.requests).toHaveLength(0);
+        expect(events(writes).find((event) => event.type === 'error')).toMatchObject({
+          error: {
+            code: 'payload_too_large',
+            message: expect.stringContaining('Research off') as unknown,
+          },
+        });
+        expect(finalized[0]?.record.status).toBe('error');
+      });
+
+      it('answers plainly without the web to research', async () => {
+        const chat = fakeModel('chat-model', [text('Tides come from the Moon’s pull.'), stop]);
+        const { deps } = harness(chat, fakeModel('side', []));
+        const message = 'What causes the tides?';
+
+        const done = await runTurn(
+          { ...deps, web: undefined },
+          researching(message),
+          askedWith(message),
+          recordingSink().sink,
+          new AbortController().signal,
+        );
+
+        expect(done.status).toBe('complete');
+        expect(chat.requests).toHaveLength(1);
+        expect(chat.requests[0]?.messages[0]?.content).toContain("You can't browse the web");
+      });
+    });
   });
 });
 

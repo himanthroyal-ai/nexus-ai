@@ -468,6 +468,13 @@ describe('prompts', () => {
     expect(chatSystemPrompt({ now })).not.toContain('Memory is off');
   });
 
+  it('says the answer may search the web only with Web on', () => {
+    const on = chatSystemPrompt({ now, web: true });
+    expect(on).toContain('You can search the web and read web pages only with the tools offered');
+    expect(on).not.toContain("can't browse the web");
+    expect(chatSystemPrompt({ now })).toContain("You can't browse the web, open links or files");
+  });
+
   it('asks for a title from the first message only', () => {
     const request = titleRequest(words(2_000));
     expect(request.map((m) => m.role)).toEqual(['system', 'user']);

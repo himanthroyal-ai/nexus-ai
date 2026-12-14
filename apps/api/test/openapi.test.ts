@@ -1,5 +1,6 @@
 import { exports } from 'cloudflare:workers';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { WARM_UP_MS, warmUp } from './helpers/worker';
 
 interface Operation {
   security?: Record<string, string[]>[];
@@ -31,6 +32,8 @@ function operations(doc: OpenApiDocument): { key: string; path: string; method: 
     })),
   );
 }
+
+beforeAll(warmUp, WARM_UP_MS);
 
 describe('GET /api/v1/openapi.json', () => {
   it('publishes an OpenAPI 3.1 document of the API', async () => {

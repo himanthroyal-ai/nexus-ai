@@ -11,30 +11,42 @@ import {
   MAX_ROOM_TOKENS,
   modelPromptRoom,
   PROMPT_IDS,
+  researchPlan,
+  ResearchStateSchema,
   runAgent,
   runBaseTokens,
   runMessagesTokens,
+  runResearch,
   toolSpecTokens,
   toolUseFailed,
+  WebStateSchema,
   type AgentCosts,
   type AgentEnd,
+  type AgentLimit,
   type AgentModel,
   type AgentModelRequest,
   type AgentOutcome,
+  type AgentState,
   type AgentStep,
   type ChatMessage,
   type ChatModel,
   type Context,
   type ContextInput,
   type ContextLimits,
+  type CountedWebPort,
   type ModelInfo,
   type NumberedPassage,
   type PassageNumbers,
   type RankedMemory,
   type RequestBudget,
+  type ResearchCosts,
+  type ResearchOutcome,
+  type ResearchPorts,
+  type ResearchState,
   type RoutePlan,
   type ToolCall,
   type ToolSet,
+  type WebSources,
 } from '@nexus/core';
 import {
   DocumentScopeSchema,
@@ -68,6 +80,9 @@ import type { EventSink } from './events';
  * run's messages; its text streams as it comes, and each step streams as a `step` event. A run
  * that must wait (for the user's approval, or for the next request) is saved in one round trip
  * (`agent_checkpoint`), and a later request carries it on from there.
+ *
+ * A research run (ARCHITECTURE §9, Research) is run the same way, by its own engine
+ * (`runResearch`): the model plans its searches and writes its answer, the app does the rest.
  */
 
 // ── Budgets (ARCHITECTURE §5.3, two budgets) ────────────────────────────────────────────────
@@ -145,42 +160,55 @@ export function agentInput(
 
 // ── The turn's state, saved with the run ────────────────────────────────────────────────────
 
-/** Where a turn's run stands, saved with it (`agent_runs.state`) between requests. */
-export const TurnStateSchema = z.object({
-  version: z.literal(1),
-  agent: AgentStateSchema,
-  /** What the user asked for: a new message, or a new answer to one. */
-  kind: z.enum(['send', 'regenerate']),
-  /** The tools it was offered: the same in every request. */
-  tools: z.array(z.string().max(64)).max(32),
-  /** The room the run's messages may take, in every request. */
-  roomTokens: z.number().int().positive(),
-  /** What its model calls used, over its requests. */
-  usage: z.object({
-    input: z.number().int().nonnegative(),
-    output: z.number().int().nonnegative(),
-  }),
-  /** The time its requests took: the answer's latency, waiting for the user left out. */
-  elapsedMs: z.number().nonnegative(),
-  /** When its first words came, counted as `elapsedMs` is. */
-  firstTokenMs: z.number().nonnegative().optional(),
-  /** The first model called, for fallback_from. */
-  firstModel: z.string().optional(),
-  /** The first switch to another model the user was told of, kept with the answer. */
-  notice: FallbackNoticeSchema.optional(),
-  /**
-   * With Docs on: the documents it answers from, what searching them for the message came to,
-   * and how many passages its prompt holds: those numbered first.
-   */
-  documents: z
-    .object({
-      scope: DocumentScopeSchema,
-      outcome: z.enum(['found', 'nothing_relevant', 'no_documents', 'unavailable']),
-      wordsOnly: z.boolean(),
-      first: z.number().int().nonnegative(),
-    })
-    .optional(),
-});
+/**
+ * Where a turn's run stands, saved with it (`agent_runs.state`) between requests: an agent
+ * run's state, or a research run's.
+ */
+export const TurnStateSchema = z
+  .object({
+    version: z.literal(1),
+    agent: AgentStateSchema.optional(),
+    research: ResearchStateSchema.optional(),
+    /** What the user asked for: a new message, or a new answer to one. */
+    kind: z.enum(['send', 'regenerate']),
+    /** The tools it was offered: the same in every request. */
+    tools: z.array(z.string().max(64)).max(32),
+    /** The room the run's messages may take, in every request. */
+    roomTokens: z.number().int().positive(),
+    /** What its model calls used, over its requests. */
+    usage: z.object({
+      input: z.number().int().nonnegative(),
+      output: z.number().int().nonnegative(),
+    }),
+    /** The time its requests took: the answer's latency, waiting for the user left out. */
+    elapsedMs: z.number().nonnegative(),
+    /** When its first words came, counted as `elapsedMs` is. */
+    firstTokenMs: z.number().nonnegative().optional(),
+    /** The first model called, for fallback_from. */
+    firstModel: z.string().optional(),
+    /** The first switch to another model the user was told of, kept with the answer. */
+    notice: FallbackNoticeSchema.optional(),
+    /**
+     * With Docs on: the documents it answers from, what searching them for the message came to,
+     * and how many passages its prompt holds: those numbered first.
+     */
+    documents: z
+      .object({
+        scope: DocumentScopeSchema,
+        outcome: z.enum(['found', 'nothing_relevant', 'no_documents', 'unavailable']),
+        wordsOnly: z.boolean(),
+        first: z.number().int().nonnegative(),
+      })
+      .optional(),
+    /** With Web on: the pages it found and read, numbered with its passages. */
+    web: WebStateSchema.optional(),
+  })
+  .refine((state) => (state.agent === undefined) !== (state.research === undefined), {
+    error: 'A turn saves one run: an agent run or a research run',
+  })
+  .refine((state) => state.research === undefined || state.web !== undefined, {
+    error: 'A research run saves its web pages',
+  });
 export type TurnState = z.infer<typeof TurnStateSchema>;
 
 /** A saved state, if it is one this code can carry on. */
@@ -221,6 +249,13 @@ export interface AgentSetup {
   readonly notice?: FallbackNotice | undefined;
   /** With Docs on: the documents' scope, and what searching them for the message came to. */
   readonly documents?: Omit<NonNullable<TurnState['documents']>, 'first'> | undefined;
+  /** With Web on: the run's web pages, saved with it. */
+  readonly webSources?: WebSources | undefined;
+  /**
+   * Research on: the run is a research run (`runResearch`), not the agent loop. Its tools are
+   * none, its prompt holds the research rules, and its sources are `webSources`.
+   */
+  readonly research?: ResearchSetup | undefined;
   /** A new run: what its first checkpoint saves. */
   readonly start?:
     | {
@@ -238,6 +273,14 @@ export interface AgentSetup {
         readonly decision?: 'approve' | 'deny' | undefined;
       }
     | undefined;
+}
+
+/** What a research run searches and reads with, beside its web pages. */
+export interface ResearchSetup {
+  /** The web, counting what its searches and reads cost the request. */
+  readonly web: CountedWebPort;
+  readonly rerank?: ResearchPorts['rerank'];
+  readonly costs: ResearchCosts;
 }
 
 /** How a request of a run went, for the turn to finish, or to pause. */
@@ -309,7 +352,7 @@ export async function writeAgentAnswer(
   let lastContext: Context | undefined;
   let lastLimits: ContextLimits | undefined;
   // The answer as the user has seen it, as the loop builds it.
-  let shown = prior?.agent.answer ?? '';
+  let shown = prior?.agent?.answer ?? prior?.research?.answer ?? '';
 
   const budget: RequestBudget = {
     subrequests:
@@ -325,17 +368,22 @@ export async function writeAgentAnswer(
   // passages with their numbers.
   let first: readonly NumberedPassage[] | undefined = resume?.first;
   let memories: readonly RankedMemory[] | undefined = resume && setup.input.memories?.ranked;
-  const build = (limits: ContextLimits): Context => {
-    const reserved = {
-      contextTokens: limits.contextTokens,
-      outputTokens: limits.outputTokens + roomTokens,
-    };
+  const reserve = (limits: ContextLimits, room: number): ContextLimits => ({
+    contextTokens: limits.contextTokens,
+    outputTokens: limits.outputTokens + room,
+  });
+  /**
+   * The prompt for a model, with `room` beside it for the run's messages: the run's room, or
+   * less for a call that asks for less. What the first prompt holds is chosen at the run's
+   * room, so that every prompt the run sends can hold it.
+   */
+  const build = (limits: ContextLimits, room: number): Context => {
     const { input } = setup;
     if (first === undefined) {
-      const context = buildContext({ ...input, limits: reserved });
+      const context = buildContext({ ...input, limits: reserve(limits, roomTokens) });
       first = context.passages.map((passage) => ({ n: numbers.numberOf(passage), passage }));
       memories = context.memories;
-      return context;
+      if (room >= roomTokens) return context;
     }
     const held = first;
     return buildContext({
@@ -348,11 +396,14 @@ export async function writeAgentAnswer(
           numbers: held.map((one) => one.n),
         },
       }),
-      limits: reserved,
+      limits: reserve(limits, room),
     });
   };
 
-  /** One call to one model: its text streams as it comes, its tool calls are gathered. */
+  /**
+   * One call to one model: its text streams as it comes, its tool calls are gathered. A quiet
+   * call's text is for the app (a research plan): it isn't streamed, nor part of the answer.
+   */
   const callOnce = async (
     entry: ModelInfo,
     chat: ChatModel,
@@ -380,8 +431,10 @@ export async function writeAgentAnswer(
     let text = '';
     const toolCalls: ToolCall[] = [];
     let reported: { input: number; output: number } | undefined;
+    let finish: string | undefined;
     let error: unknown;
     let firstAt: number | undefined;
+    const quiet = request.quiet === true;
     try {
       const stream = chat.stream(
         {
@@ -395,20 +448,33 @@ export async function writeAgentAnswer(
       for await (const chunk of stream) {
         if (chunk.type === 'text') {
           if (chunk.text === '') continue;
-          if (text === '' && request.separator !== '') {
+          if (!quiet && text === '' && request.separator !== '') {
             sink.send({ type: 'delta', text: request.separator });
           }
           firstAt ??= deps.now();
           text += chunk.text;
-          sink.send({ type: 'delta', text: chunk.text });
+          if (!quiet) sink.send({ type: 'delta', text: chunk.text });
         } else if (chunk.type === 'tool_call') {
           toolCalls.push(chunk.call);
         } else if (chunk.type === 'usage') {
           reported = { input: chunk.inputTokens, output: chunk.outputTokens };
+        } else {
+          finish = chunk.reason;
         }
       }
     } catch (caught) {
       error = caught;
+    }
+    if (error === undefined && text.trim() === '' && toolCalls.length === 0) {
+      // Nothing to show or run: the loop asks again. How it finished says why it was empty.
+      log('warn', 'model_empty_reply', {
+        traceId: setup.traceId,
+        model: entry.id,
+        finish: finish ?? null,
+        inputTokens: reported?.input ?? null,
+        outputTokens: reported?.output ?? null,
+        ms: deps.now() - startedAt,
+      });
     }
     const call: AnswerCall = {
       model: entry,
@@ -423,8 +489,8 @@ export async function writeAgentAnswer(
     calls.end(ticket, callResult(call), spent);
     used.input += spent.inputTokens;
     used.output += spent.outputTokens;
-    if (firstAt !== undefined) firstTokenAt ??= firstAt;
-    if (text !== '') shown += request.separator + text;
+    if (!quiet && firstAt !== undefined) firstTokenAt ??= firstAt;
+    if (!quiet && text !== '') shown += request.separator + text;
     return { text, toolCalls, error };
   };
 
@@ -432,6 +498,10 @@ export async function writeAgentAnswer(
     async call(request, callSignal) {
       let failure: unknown = setup.failure ?? new AppError('internal', INTERNAL_ERROR_MESSAGE);
       let tries = 0;
+      // Models that replied with nothing: asked again, one tends to do it again (Workers AI's
+      // gpt-oss answering without tools, twice in a row, live, 2026-12-14). The next model
+      // answers instead; if none can, the loop asks again, as for a model with no other.
+      const gaveNothing: string[] = [];
       for (const entry of setup.plan.models) {
         if (resting.has(entry.id)) continue;
         if (tries > 0 && !canTryAgain()) break;
@@ -439,7 +509,7 @@ export async function writeAgentAnswer(
         let context: Context;
         try {
           chat = deps.models.adapter(entry, 'chat');
-          context = build(chat.info);
+          context = build(chat.info, Math.min(request.roomTokens ?? roomTokens, roomTokens));
         } catch (error) {
           // This model can't hold the prompt beside the run's room, or can't be called.
           failure = error;
@@ -453,50 +523,107 @@ export async function writeAgentAnswer(
         }
         announced = entry;
 
+        let empty: boolean;
         for (let attempt = 1; ; attempt += 1) {
           if (tries > 0) extraTries += 1;
           tries += 1;
           const reply = await callOnce(entry, chat, context, request, callSignal);
+          empty =
+            reply.error === undefined &&
+            reply.text.trim() === '' &&
+            reply.toolCalls.length === 0 &&
+            !callSignal.aborted;
+          if (empty) {
+            if (reply.text !== '' && request.quiet !== true) {
+              // Blank lines only: they go, as the words of a failed reply do.
+              shown = shown.slice(0, shown.length - request.separator.length - reply.text.length);
+              sink.send({ type: 'revised', content: shown });
+            }
+            failure = new AgentError('empty_answer', 'The model replied with nothing.');
+            gaveNothing.push(entry.id);
+            lastContext = context;
+            lastLimits = chat.info;
+            break;
+          }
           if (reply.error === undefined) {
+            // Those that gave nothing sit out the rest of the request, as a failed model does.
+            for (const id of gaveNothing) resting.add(id);
             lastContext = context;
             lastLimits = chat.info;
             return { text: reply.text, toolCalls: reply.toolCalls };
           }
           failure = reply.error;
-          if (reply.text !== '' && !callSignal.aborted) {
+          // A quiet reply's words were never shown: another model may take its place.
+          const shownPart = reply.text !== '' && request.quiet !== true;
+          if (shownPart && !callSignal.aborted) {
             // The words of a reply that failed go: the answer is what the run has.
             shown = shown.slice(0, shown.length - request.separator.length - reply.text.length);
             sink.send({ type: 'revised', content: shown });
           }
           // Stopped, or written in part, or a reply Groq couldn't read, which the loop asks
           // for again: no other model takes it.
-          if (reply.text !== '' || callSignal.aborted || toolUseFailed(failure)) throw failure;
+          if (shownPart || callSignal.aborted || toolUseFailed(failure)) throw failure;
           if (attempt > 1 || !retriesSameModel(failure) || !canTryAgain()) break;
           await (deps.wait ?? pause)(
             RETRY_DELAY_MS * (0.5 + (deps.random ?? Math.random)()),
             callSignal,
           );
         }
-        resting.add(entry.id);
+        // One that gave nothing may still take the loop's next try, if no other model answers.
+        if (!empty) resting.add(entry.id);
       }
+      // Nothing from any model: the loop asks again, or says the answer was empty.
+      if (gaveNothing.length > 0) return { text: '', toolCalls: [] };
       throw failure;
     },
   };
 
-  let outcome: AgentOutcome;
-  try {
-    outcome = await runAgent(
+  const onStep = (step: AgentStep) => {
+    sink.send(stepEvent(setup.runId, step));
+  };
+  const runOnce = async (): Promise<RunOutcome> => {
+    if (setup.research) {
+      const { research } = setup;
+      const sources = setup.webSources;
+      const saved = resume?.state.research;
+      if (sources === undefined) throw new Error('A research run needs its web pages');
+      if (resume && saved === undefined) throw new Error('The saved run is not a research run');
+      const outcome = await runResearch(
+        {
+          question: setup.input.message,
+          roomTokens,
+          ...(saved && { resume: { state: saved } }),
+        },
+        {
+          model,
+          web: research.web,
+          sources,
+          rerank: research.rerank,
+          now: deps.now,
+          nonce: setup.nonce,
+          signal,
+          budget,
+          costs: research.costs,
+          onStep,
+        },
+      );
+      return fromResearch(outcome);
+    }
+    const saved = resume?.state.agent;
+    if (resume && saved === undefined) throw new Error('The saved run is not an agent run');
+    const outcome = await runAgent(
       {
         tools: setup.tools,
         context: checkSources(setup.input),
         roomTokens,
         planning: plans(setup.tools),
-        ...(resume && {
-          resume: {
-            state: resume.state.agent,
-            ...(resume.decision !== undefined && { decision: resume.decision }),
-          },
-        }),
+        ...(resume &&
+          saved && {
+            resume: {
+              state: saved,
+              ...(resume.decision !== undefined && { decision: resume.decision }),
+            },
+          }),
       },
       {
         model,
@@ -505,17 +632,21 @@ export async function writeAgentAnswer(
         signal,
         budget,
         costs: AGENT_COSTS,
-        onStep: (step) => {
-          sink.send(stepEvent(setup.runId, step));
-        },
+        onStep,
         onAnswerReset: () => {
           shown = '';
           sink.send({ type: 'revised', content: '' });
         },
       },
     );
+    return fromAgent(outcome);
+  };
+
+  let outcome: RunOutcome;
+  try {
+    outcome = await runOnce();
   } catch (error) {
-    // The loop returns its failures: this is a bug in it, or in a port.
+    // The engines return their failures: this is a bug in one, or in a port.
     log('error', 'agent_crashed', {
       traceId: setup.traceId,
       runId: setup.runId,
@@ -550,7 +681,7 @@ export async function writeAgentAnswer(
     const state: TurnState | undefined = waits
       ? {
           version: 1,
-          agent: outcome.state,
+          ...outcome.saved,
           kind,
           tools: setup.tools.tools.map((tool) => tool.name),
           roomTokens,
@@ -565,6 +696,7 @@ export async function writeAgentAnswer(
               first: prior?.documents?.first ?? first?.length ?? 0,
             },
           }),
+          ...(setup.webSources && { web: setup.webSources.state() }),
         }
       : undefined;
     const checkpoint: RunCheckpoint = {
@@ -579,12 +711,12 @@ export async function writeAgentAnswer(
           memoryIds: (memories ?? []).map((memory) => memory.id),
         },
       }),
-      plan: outcome.state.plan,
-      iterations: outcome.state.iterations,
-      toolCalls: outcome.state.toolCalls,
+      plan: outcome.plan,
+      iterations: outcome.iterations,
+      toolCalls: outcome.toolCalls,
       passageIds: numbers.ids.slice(0, MAX_PASSAGE_IDS),
       ...(state && { state }),
-      errorCode: errorCode(end, outcome),
+      errorCode: errorCode(end, outcome.limit),
       steps: outcome.steps,
       ...(waits && { answer: outcome.answer }),
     };
@@ -616,20 +748,22 @@ export async function writeAgentAnswer(
   log('info', 'agent_run', {
     traceId: setup.traceId,
     runId: setup.runId,
-    prompt: PROMPT_IDS.agent,
+    mode: setup.research ? 'research' : 'agent',
+    prompt: setup.research ? PROMPT_IDS.research : PROMPT_IDS.agent,
     end: end.status,
     resumed: resume !== undefined,
     tools: setup.tools.tools.map((tool) => tool.name),
     steps: outcome.steps.length,
-    iterations: outcome.state.iterations,
-    toolCalls: outcome.state.toolCalls,
+    iterations: outcome.iterations,
+    toolCalls: outcome.toolCalls,
     limit: outcome.limit,
+    shortfall: outcome.shortfall,
     calls: made.length,
     roomTokens,
   });
   // A stopped answer keeps the words the user saw, as a stopped plain answer does.
   const text = end.status === 'stopped' ? shown : outcome.answer;
-  const called = calledTools(outcome);
+  const { called } = outcome;
   return {
     text,
     streamed: shown,
@@ -678,23 +812,84 @@ const PRIVATE_TOOLS: ReadonlySet<string> = new Set([
   'add_to_knowledge_base',
 ]);
 
-/** The tools the model called in the run, over all its requests. */
-function calledTools(outcome: AgentOutcome): Set<string> {
-  return new Set(
-    outcome.state.messages.flatMap((message) =>
-      message.role === 'assistant' ? (message.toolCalls ?? []).map((call) => call.name) : [],
+/** How a request of a run ended, whichever engine ran it. */
+interface RunOutcome {
+  readonly end: AgentEnd;
+  /** The steps this request added or changed, in order. */
+  readonly steps: readonly AgentStep[];
+  /** The answer as it stands: the whole answer once answered. */
+  readonly answer: string;
+  /** What the run's own checks found, for the trust strip. */
+  readonly checks: readonly Check[];
+  /** To save while the run is unfinished. */
+  readonly saved: { readonly agent: AgentState } | { readonly research: ResearchState };
+  /** As `agent_runs` keeps them. */
+  readonly plan: readonly string[] | null;
+  readonly iterations: number;
+  readonly toolCalls: number;
+  /** An agent run's ceiling, when it reached one. */
+  readonly limit: AgentLimit | undefined;
+  /** Why a research run came short of its plan, when it did. */
+  readonly shortfall: ResearchOutcome['shortfall'];
+  /** The tools the model called, over all the run's requests. */
+  readonly called: ReadonlySet<string>;
+}
+
+function fromAgent(outcome: AgentOutcome): RunOutcome {
+  const { state } = outcome;
+  return {
+    end: outcome.end,
+    steps: outcome.steps,
+    answer: outcome.answer,
+    checks: outcome.checks,
+    saved: { agent: state },
+    plan: state.plan,
+    iterations: state.iterations,
+    toolCalls: state.toolCalls,
+    limit: outcome.limit,
+    shortfall: undefined,
+    called: new Set(
+      state.messages.flatMap((message) =>
+        message.role === 'assistant' ? (message.toolCalls ?? []).map((call) => call.name) : [],
+      ),
     ),
-  );
+  };
+}
+
+/** A research run calls no tools: the app searches and reads for it. */
+function fromResearch(outcome: ResearchOutcome): RunOutcome {
+  const { state } = outcome;
+  return {
+    end: outcome.end,
+    steps: outcome.steps,
+    answer: outcome.answer,
+    checks: outcome.checks,
+    saved: { research: state },
+    plan: researchPlan(state),
+    iterations: state.iterations,
+    toolCalls: state.toolCalls,
+    limit: undefined,
+    shortfall: outcome.shortfall,
+    called: new Set(),
+  };
 }
 
 /** The answer so far in a saved state this code can't carry on, if it holds one. */
 export function savedAnswer(state: unknown): string {
-  const parsed = z.object({ agent: z.object({ answer: z.string() }) }).safeParse(state);
-  return parsed.success ? parsed.data.agent.answer : '';
+  const answer = z.object({ answer: z.string() });
+  const parsed = z
+    .union([z.object({ agent: answer }), z.object({ research: answer })])
+    .safeParse(state);
+  if (!parsed.success) return '';
+  return 'agent' in parsed.data ? parsed.data.agent.answer : parsed.data.research.answer;
 }
 
-/** An outcome for a loop that threw: the run fails as it stood. */
-function crashed(error: unknown, prior: TurnState | undefined, shown: string): AgentOutcome {
+/** An outcome for an engine that threw: the run fails as it stood. */
+function crashed(error: unknown, prior: TurnState | undefined, shown: string): RunOutcome {
+  const end: AgentEnd = { status: 'failed', error };
+  if (prior?.research) {
+    return fromResearch({ end, state: prior.research, steps: [], answer: shown, checks: [] });
+  }
   const state = prior?.agent ?? {
     version: 1 as const,
     nonce: 'unsaved0000000',
@@ -712,7 +907,7 @@ function crashed(error: unknown, prior: TurnState | undefined, shown: string): A
     numeric: false,
     limit: null,
   };
-  return { end: { status: 'failed', error }, state, steps: [], answer: shown, checks: [] };
+  return fromAgent({ end, state, steps: [], answer: shown, checks: [] });
 }
 
 /** The run's status for how a request of it ended. */
@@ -731,10 +926,10 @@ function runStatus(end: AgentEnd): RunStatus {
 }
 
 /** Why the run ended as it did: the ceiling it reached, a stop, or its failure's code. */
-function errorCode(end: AgentEnd, outcome: AgentOutcome): string | undefined {
+function errorCode(end: AgentEnd, limit: AgentLimit | undefined): string | undefined {
   switch (end.status) {
     case 'answered':
-      return outcome.limit;
+      return limit;
     case 'stopped':
       return 'stopped';
     case 'failed':

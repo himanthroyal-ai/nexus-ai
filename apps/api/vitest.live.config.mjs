@@ -1,9 +1,10 @@
-// Live checks of the model providers (`pnpm test:live`): real calls, by hand only, never in CI.
-// Each provider runs when it is set up here: Groq and Gemini by their keys and Ollama by its
-// address, all in .dev.vars (`pnpm dev:env`), and Workers AI by a Cloudflare API token
-// (scripts/cloudflare-token.mjs). The document retrieval check also needs the local Supabase
-// stack (`pnpm db:start`), whose address and keys are in .dev.vars too. The values are read here
-// and never printed.
+// Live checks of the model and search providers, and of reading real web pages
+// (`pnpm test:live`): real calls, by hand only, never in CI. Each provider runs when it is set
+// up here: Groq, Gemini, Tavily, Exa and Firecrawl by their keys and Ollama by its address, all
+// in .dev.vars (`pnpm dev:env`); Wikipedia and the public pages need nothing; and Workers AI
+// runs with a Cloudflare API token (scripts/cloudflare-token.mjs). The document retrieval check
+// also needs the local Supabase stack (`pnpm db:start`), whose address and keys are in .dev.vars
+// too. The values are read here and never printed.
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
@@ -56,6 +57,9 @@ export default defineConfig({
           GROQ_API_KEY: vars.GROQ_API_KEY ?? '',
           GEMINI_API_KEY: vars.GEMINI_API_KEY ?? '',
           OLLAMA_BASE_URL: vars.OLLAMA_BASE_URL ?? '',
+          TAVILY_API_KEY: vars.TAVILY_API_KEY ?? '',
+          EXA_API_KEY: vars.EXA_API_KEY ?? '',
+          FIRECRAWL_API_KEY: vars.FIRECRAWL_API_KEY ?? '',
           CHAT_MODEL: '',
           SUPABASE_URL: vars.SUPABASE_URL ?? '',
           SUPABASE_PUBLISHABLE_KEY: vars.SUPABASE_PUBLISHABLE_KEY ?? '',

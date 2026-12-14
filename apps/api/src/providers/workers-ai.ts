@@ -24,6 +24,13 @@ const THINKING: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   'gemma-4-26b-a4b': { chat_template_kwargs: { enable_thinking: false } },
 };
 
+/**
+ * The models that write OpenAI's harmony format. Asked for each chunk's token ids, Workers AI
+ * shows which channel each piece of text is on, so their preambles stay out of the answer (see
+ * hidePreambles).
+ */
+const HARMONY: ReadonlySet<string> = new Set(['gpt-oss-120b', 'gpt-oss-20b']);
+
 export interface WorkersAiOptions {
   /** Tokens reserved for each answer; the registry's answerTokens unless given. */
   readonly outputTokens?: number;
@@ -36,7 +43,8 @@ export interface WorkersAiOptions {
 /**
  * A Workers AI model, through the binding, free on the Workers Free plan: 10,000 neurons a day
  * for the whole account (FREE_TIER_MATRIX §2.3). It takes OpenAI's chat format and streams
- * OpenAI-style chunks; reasoning text arrives apart from the answer and stays hidden.
+ * OpenAI-style chunks; reasoning text arrives apart from the answer and stays hidden, and so do
+ * gpt-oss's preambles, by their token ids.
  */
 export function workersAiModel(
   entry: ModelInfo,
@@ -47,13 +55,15 @@ export function workersAiModel(
   if (entry.provider !== 'workers-ai') {
     throw new Error(`${entry.id} is not a Workers AI model`);
   }
+  const harmony = HARMONY.has(entry.family);
   return chatCompletionsModel(
     {
       provider: entry.provider,
       model: entry.model,
       contextTokens: requestTokenLimit(entry),
       outputTokens: options.outputTokens ?? entry.answerTokens,
-      extraBody: THINKING[entry.family],
+      extraBody: { ...THINKING[entry.family], ...(harmony ? { return_token_ids: true } : {}) },
+      hidePreambles: harmony,
       // The model pages disagree on which field each model reads, and the binding takes both.
       // Without either, gpt-oss stops at 256 tokens.
       maxTokensFields: ['max_completion_tokens', 'max_tokens'],

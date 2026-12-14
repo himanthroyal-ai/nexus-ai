@@ -20,6 +20,8 @@ export interface ToolChoiceInput {
   readonly documents: boolean;
   /** Memory is on, and a new memory can be embedded. */
   readonly memory: boolean;
+  /** Web is on: the user asked for answers from the web. */
+  readonly web?: boolean | undefined;
 }
 
 // ── Numbers ─────────────────────────────────────────────────────────────────────────────────
@@ -131,7 +133,8 @@ function withoutCode(message: string, blocks: readonly CodeBlock[]): string {
 
 /**
  * The names of the tools a turn offers, in no order: none means a direct answer. The document
- * tools come with Docs on, the CSV query only when the message is about rows or totals.
+ * tools come with Docs on, the CSV query only when the message is about rows or totals, and the
+ * web tools with Web on.
  */
 export function chooseTools(input: ToolChoiceInput): ReadonlySet<string> {
   const message = input.message.replace(/\r\n/g, '\n');
@@ -167,6 +170,10 @@ export function chooseTools(input: ToolChoiceInput): ReadonlySet<string> {
     chosen.add('search_documents');
     chosen.add('summarize_document');
     if (TABLE_WORDS.test(words) || ROW_FILTER.test(words)) chosen.add('query_csv');
+  }
+  if (input.web === true) {
+    chosen.add('search_web');
+    chosen.add('read_web_page');
   }
   return chosen;
 }

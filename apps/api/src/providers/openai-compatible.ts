@@ -33,6 +33,15 @@ export interface ChatCompletionsSettings {
   readonly connectTimeoutMs?: number;
   /** How long to wait for each next piece of the stream. */
   readonly idleTimeoutMs?: number;
+  /**
+   * The model writes OpenAI's harmony format (gpt-oss), and each chunk brings its token ids
+   * (`token_ids`, which Workers AI sends when asked with `return_token_ids`). Text the ids put on
+   * the commentary channel is a preamble, which vLLM streams as if it were the answer: with tools
+   * off, gpt-oss wrote notes there ("We have limited data… So answer with 1913 citing [1].")
+   * that reached the user glued to its answer, 4 times in 12 (live, 2026-12-14). It is left out.
+   * Without ids, all the text is the answer.
+   */
+  readonly hidePreambles?: boolean;
 }
 
 /**
@@ -103,6 +112,8 @@ const ChunkSchema = z.object({
           })
           .nullish(),
         finish_reason: z.string().nullish(),
+        // The chunk's tokens, when asked for (see hidePreambles). Malformed ones are dropped.
+        token_ids: z.array(z.number().int()).nullish().catch(null),
       }),
     )
     .nullish(),
@@ -136,6 +147,41 @@ const FINISH_REASONS: Readonly<Record<string, FinishReason>> = {
   content_filter: 'content_filter',
   tool_calls: 'tool_calls',
 };
+
+/**
+ * Harmony's control tokens, by id: the same in every gpt-oss model (its o200k_harmony encoding).
+ * A message is `<|start|>assistant<|channel|>NAME<|message|>TEXT<|end|>`: the answer is on the
+ * `final` channel, reasoning on `analysis`, and tool calls and preambles on `commentary`. vLLM
+ * sends each control token in a chunk of its own, with no text (live, 2026-12-14).
+ */
+const HARMONY_START = 200_006;
+const HARMONY_CHANNEL = 200_005;
+/** The first token of the channel name `commentary`. */
+const HARMONY_COMMENTARY = 12_606;
+
+/** Follows a harmony reply's messages by their token ids, to know which channel its text is on. */
+class HarmonyChannel {
+  #naming = false;
+  #channel: number | undefined;
+
+  read(ids: readonly number[]): void {
+    for (const id of ids) {
+      if (id === HARMONY_CHANNEL) {
+        this.#naming = true;
+      } else if (this.#naming) {
+        this.#channel = id;
+        this.#naming = false;
+      } else if (id === HARMONY_START) {
+        this.#channel = undefined;
+      }
+    }
+  }
+
+  /** Text now is a preamble: on the commentary channel, before a tool call or instead of one. */
+  get inPreamble(): boolean {
+    return this.#channel === HARMONY_COMMENTARY;
+  }
+}
 
 /** A piece of a tool call, from either shape. `whole` when the provider sent the whole call. */
 interface CallPiece {
@@ -303,6 +349,7 @@ export function chatCompletionsModel(
         let finished = false;
         let sawDone = false;
         const calls = new ToolCallPieces();
+        const channel = settings.hidePreambles === true ? new HarmonyChannel() : undefined;
         const takeCalls = (): ChatChunk[] =>
           calls.take().map((call) => ({ type: 'tool_call', call }));
 
@@ -327,7 +374,7 @@ export function chatCompletionsModel(
               sawDone = true;
               break;
             }
-            for (const chunk of decodeChunk(data)) {
+            for (const chunk of decodeChunk(data, channel)) {
               if (chunk.type === 'text') {
                 text += chunk.text;
               } else if (chunk.type === 'call_piece') {
@@ -438,9 +485,9 @@ function wireToolChoice(choice: ToolChoice): unknown {
 
 /**
  * Decodes one `data:` payload of the stream: text first, then pieces of tool calls, then the
- * rest.
+ * rest. With `channel`, the text of a preamble is left out (see hidePreambles).
  */
-function decodeChunk(data: string): Decoded[] {
+function decodeChunk(data: string, channel?: HarmonyChannel): Decoded[] {
   let payload: unknown;
   try {
     payload = JSON.parse(data);
@@ -477,7 +524,10 @@ function decodeChunk(data: string): Decoded[] {
     });
   }
   for (const choice of parsed.data.choices ?? []) {
-    if (choice.delta?.content) chunks.push({ type: 'text', text: choice.delta.content });
+    if (channel && choice.token_ids) channel.read(choice.token_ids);
+    if (choice.delta?.content && channel?.inPreamble !== true) {
+      chunks.push({ type: 'text', text: choice.delta.content });
+    }
     for (const delta of choice.delta?.tool_calls ?? []) {
       chunks.push({
         type: 'call_piece',

@@ -106,6 +106,13 @@ export interface AgentModelRequest {
    * after what the run wrote before, so the answer streamed reads as the answer saved.
    */
   readonly separator: string;
+  /** The reply is for the app to read (a research plan), not the user: it isn't streamed. */
+  readonly quiet?: boolean | undefined;
+  /**
+   * The room this call's messages and note take, in tokens, when less than the run's room: the
+   * rest of the prompt goes to the conversation (a research plan's call, which has none).
+   */
+  readonly roomTokens?: number | undefined;
 }
 
 export interface AgentModelReply {
@@ -334,10 +341,48 @@ function repeatFailed(message: string): string {
   return `This same call failed before: ${message} Change the arguments, or try another way.`;
 }
 
+/** How the results of an answer with tools off begin (see `foundMessages`). */
+export const FOUND_RESULTS_LEAD =
+  'From the app, not the user: what the tools found for this answer, below as data.';
+
+/**
+ * The run's messages for an answer with tools off: its calls left out, and their results in one
+ * message from the app. Shown its own calls with no tools on offer, gpt-oss on Workers AI calls
+ * again, and the call is lost, leaving an empty reply: 11 times in 12, live (2026-12-14). Shown
+ * the results alone, and told plainly that tools are off, it answered from them 4 times in 4.
+ */
+export function foundMessages(messages: readonly ChatMessage[]): ChatMessage[] {
+  const shown: ChatMessage[] = [];
+  let results: string[] = [];
+  const flush = (): void => {
+    if (results.length === 0) return;
+    shown.push({ role: 'user', content: `${FOUND_RESULTS_LEAD}\n\n${results.join('\n\n')}` });
+    results = [];
+  };
+  for (const message of messages) {
+    if (message.role === 'tool') {
+      results.push(message.content);
+    } else if (message.role === 'assistant' && (message.toolCalls?.length ?? 0) > 0) {
+      // Its words stay; its calls go.
+      if (message.content.trim() !== '') {
+        flush();
+        shown.push({ role: 'assistant', content: message.content });
+      }
+    } else {
+      flush();
+      shown.push(message);
+    }
+  }
+  flush();
+  return shown;
+}
+
 function limitNote(limit: AgentLimit): string {
   return (
-    `This task has reached ${LIMIT_WORDS[limit]}, so tools are off now. Answer from what you ` +
-    "have found, and say plainly what you couldn't finish."
+    `This task has reached ${LIMIT_WORDS[limit]}, so tools are off now: no more tools can run ` +
+    "for this answer. Write the answer now, from the results you have. If they don't settle " +
+    "the question, give the answer they best support, and say plainly what you couldn't find " +
+    'or finish.'
   );
 }
 
@@ -1074,7 +1119,9 @@ export async function runAgent(input: AgentInput, ports: AgentPorts): Promise<Ag
     const final = s.limit !== null;
     const separator = s.answer === '' || /\s$/.test(s.answer) ? '' : '\n\n';
     const result = await reply({
-      messages: [...s.messages],
+      // With tools off, the results alone: shown its calls, a model may call again (see
+      // foundMessages).
+      messages: final ? foundMessages(s.messages) : [...s.messages],
       tools: final ? [] : offered(),
       toolChoice: final ? 'none' : 'auto',
       note: s.limit === null ? progressNote() : limitNote(s.limit),

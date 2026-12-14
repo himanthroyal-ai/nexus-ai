@@ -78,24 +78,10 @@ export async function judgePassages(
       ? { outcome: 'no_documents', passages: [], found: 0 }
       : { outcome: 'nothing_relevant', passages: [], found: 0, wordsOnly: true };
   }
-  let scores: readonly number[] | undefined;
-  let call: SideCall | undefined;
-  if (reranker) {
-    const started = options.now();
-    try {
-      const reranked = await reranker.rerank(rerankQuery(message), found.map(rerankInput));
-      scores = reranked.scores;
-      call = rerankCall(reranker, reranked.tokens, options.now() - started, 'ok');
-    } catch (error) {
-      call = rerankCall(reranker, 0, options.now() - started, outcomeOf(error));
-      log('warn', 'rerank_skipped', {
-        traceId: options.traceId,
-        ...(isChatModelError(error)
-          ? { code: error.code, status: error.status, providerCode: error.providerCode }
-          : { error: serializeError(error) }),
-      });
-    }
-  }
+  const reranked =
+    reranker && (await rerankScores(reranker, message, found.map(rerankInput), options));
+  const scores = reranked?.scores;
+  const call = reranked?.call;
   const passages = rankPassages(found, scores);
   return {
     outcome: passages.length > 0 ? 'found' : 'nothing_relevant',
@@ -104,6 +90,37 @@ export async function judgePassages(
     call,
     ...(!options.embedded && { wordsOnly: true }),
   };
+}
+
+/**
+ * Scores passages against a message with the reranker. Never fails: without scores (undefined)
+ * the caller keeps its own order, and the log says why. The call is returned for model_usage.
+ */
+export async function rerankScores(
+  reranker: Reranker,
+  message: string,
+  passages: readonly string[],
+  options: {
+    readonly traceId: string;
+    readonly now: () => number;
+    readonly signal?: AbortSignal | undefined;
+  },
+): Promise<{ readonly scores: readonly number[] | undefined; readonly call: SideCall }> {
+  const started = options.now();
+  try {
+    const reranked = await reranker.rerank(rerankQuery(message), passages, options.signal);
+    const call = rerankCall(reranker, reranked.tokens, options.now() - started, 'ok');
+    return { scores: reranked.scores, call };
+  } catch (error) {
+    log('warn', 'rerank_skipped', {
+      traceId: options.traceId,
+      ...(isChatModelError(error)
+        ? { code: error.code, status: error.status, providerCode: error.providerCode }
+        : { error: serializeError(error) }),
+    });
+    const call = rerankCall(reranker, 0, options.now() - started, outcomeOf(error));
+    return { scores: undefined, call };
+  }
 }
 
 function rerankCall(

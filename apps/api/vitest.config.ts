@@ -34,6 +34,7 @@ export default defineConfig({
     restoreMocks: true,
     // The first request through the real Worker entry loads its modules inside workerd; with
     // every test file running in parallel that can take several seconds on a busy machine.
+    // Files that call the entry load it first, with time of its own (test/helpers/worker.ts).
     testTimeout: 20_000,
     coverage: {
       // V8 coverage is unavailable inside workerd; the plugin supports Istanbul.

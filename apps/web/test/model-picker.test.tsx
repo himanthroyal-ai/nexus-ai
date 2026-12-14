@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({ fetchModels: vi.fn() }));
 vi.mock('@/lib/chat/api', () => api);
 
+/** An hour ahead, so the reset is never past: "at …", or late at night "tomorrow at …". */
+const SOON = new Date(Date.now() + 3_600_000).toISOString();
+
 const READY: ModelOption = {
   id: 'groq:openai/gpt-oss-120b',
   name: 'gpt-oss-120b',
@@ -24,7 +27,7 @@ const LIMITED: ModelOption = {
   id: 'groq:openai/gpt-oss-20b',
   name: 'gpt-oss-20b',
   status: 'limited',
-  availableAt: '2026-12-13T00:00:00.000Z',
+  availableAt: SOON,
   answersLeft: 0,
 };
 const BLOCKED: ModelOption = {

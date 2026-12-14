@@ -31,6 +31,22 @@ describe('the steps of a task, in words', () => {
     expect(stepTitle(step({ step: 3, kind: 'check' }))).toBe('Check the answer');
     // A call to a name that is no tool.
     expect(stepTitle(step({ step: 4, tool: 'weather' }))).toBe('A tool called “weather”');
+    expect(stepTitle(step({ step: 5, tool: 'search_web' }))).toBe('Search the web');
+    expect(stepTitle(step({ step: 6, tool: 'read_web_page' }))).toBe('Read a web page');
+  });
+
+  it('sums up research on the web: the searches, then the pages read', () => {
+    const steps = [
+      step({ step: 0, tool: 'search_web' }),
+      step({ step: 1, tool: 'read_web_page' }),
+      step({ step: 2, tool: 'read_web_page' }),
+      step({ step: 3, tool: 'search_web' }),
+      step({ step: 4, tool: 'read_web_page', status: 'failed' }),
+      step({ step: 5, kind: 'check' }),
+    ];
+    expect(stepsDone(steps)).toBe(
+      'searched the web (2) · read a web page (2) · checked the answer',
+    );
   });
 
   it('sums up what worked and what was denied, each once, in the order it first did', () => {

@@ -21,7 +21,7 @@ import {
 } from 'react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { deletedSource, sourceName, verifiedText } from '@/lib/chat/citations';
+import { deletedSource, sourceName, verifiedText, webSite } from '@/lib/chat/citations';
 import { cn } from '@/lib/utils';
 
 /** Opens a cited document at the passage (the document viewer). */
@@ -224,15 +224,19 @@ function SourceCard({
     );
   }
   const verified = verifiedText(citation);
+  const site = webSite(citation);
   const Icon = citation.sourceType === 'web' ? GlobeIcon : FileTextIcon;
   return (
     <div className="text-sm">
       <div className="flex items-start gap-2">
         <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-accent-text" />
-        <h3 className="min-w-0 flex-1 font-medium break-words">
-          <span className="sr-only">Source {citation.n}: </span>
-          {citation.title}
-        </h3>
+        <div className="min-w-0 flex-1">
+          <h3 className="font-medium break-words">
+            <span className="sr-only">Source {citation.n}: </span>
+            {citation.title === '' ? site : citation.title}
+          </h3>
+          {site === '' ? null : <p className="text-xs text-muted-foreground">{site}</p>}
+        </div>
         {citation.page === undefined ? null : (
           <span className="shrink-0 text-xs text-muted-foreground">Page {citation.page}</span>
         )}
@@ -260,6 +264,7 @@ function SourceCard({
           className="mt-2 block truncate text-xs text-accent-text underline-offset-2 hover:underline"
         >
           {citation.url}
+          <span className="sr-only"> (opens in a new tab)</span>
         </a>
       ) : null}
       {onOpen && citation.documentId !== undefined ? (

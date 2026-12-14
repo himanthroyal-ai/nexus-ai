@@ -39,11 +39,16 @@ import {
   type PassageNumbers,
   type RankedMemory,
   type RankedPassage,
+  type Reranker,
   type Reservation,
   type RetrievalOutcome,
   type RouteContext,
   type RoutePlan,
+  toolSet,
   type ToolSet,
+  type WebPort,
+  webPassage,
+  webSources,
 } from '@nexus/core';
 import type { Check, Citation, DocumentScope, FallbackNotice, StreamEvent } from '@nexus/shared';
 import type { CitationToSave, ResumedRun, SideCall, SystemRepo } from '../db/system-repo';
@@ -61,6 +66,7 @@ import {
   waitEvent,
   writeAgentAnswer,
   type AgentAnswer,
+  type ResearchSetup,
   type RunResult,
   type TurnState,
 } from './agent';
@@ -88,7 +94,15 @@ import {
 import type { Retrieval } from './documents';
 import type { EventSink } from './events';
 import type { QueryEmbedding } from './memory';
-import { readsUserData, turnTools, type ToolStores } from './tools';
+import {
+  countedWeb,
+  RESEARCH_MIN_ROOM,
+  researchCosts,
+  researchInput,
+  researchReranker,
+  researchRoom,
+} from './research';
+import { readsUserData, readsWeb, turnTools, type ToolStores } from './tools';
 
 export { FALLBACK_DEADLINE_MS, MAX_ANSWER_CALLS, RETRY_DELAY_MS, toUserError } from './calls';
 
@@ -99,11 +113,20 @@ export type TurnAction =
       readonly content: string;
       readonly parentId: string | null;
       readonly documents?: DocumentScope | undefined;
+      /** Web on: the answer may search the web and read pages. */
+      readonly web?: boolean | undefined;
+      /**
+       * Research on (Web, Research): the answer is researched on the web, a few searches and
+       * the best pages they find (ARCHITECTURE §9, Research). It implies Web on.
+       */
+      readonly research?: boolean | undefined;
     }
   | {
       readonly kind: 'regenerate';
       readonly assistantId: string;
       readonly documents?: DocumentScope | undefined;
+      readonly web?: boolean | undefined;
+      readonly research?: boolean | undefined;
     };
 
 /** Who asked, and from where: what the Worker verified about a request. */
@@ -155,6 +178,10 @@ export interface TurnDeps {
    * the tools that need nothing of the user's are offered.
    */
   readonly tools?: ((scope: DocumentScope | undefined) => ToolStores) | undefined;
+  /** Where the web tools search and read, for a turn with Web on (tests fake it). */
+  readonly web?: WebPort | undefined;
+  /** Ranks a research run's passages; absent when no reranker is set up. */
+  readonly reranker?: Reranker | undefined;
   /** A random string for the fences around untrusted text (tests fix it). */
   readonly nonce?: () => string;
   /** The time in milliseconds. */
@@ -217,19 +244,27 @@ export async function runTurn(
   if (deps.queryEmbedding) calls.side.push(deps.queryEmbedding.call);
   if (deps.documents?.call) calls.side.push(deps.documents.call);
   const now = new Date(started);
+  const webMode = webModeOf(request.action, deps);
   const prepared = prepare(() =>
-    contextInput(began, now, memoryInput(deps, began, now), documentInput(deps)),
+    contextInput(began, now, memoryInput(deps, began, now), documentInput(deps), webMode),
   );
   // The tools are chosen from the message, before anything untrusted is read (SECURITY §6.3).
   const scope = request.action.documents;
   const stores = deps.tools?.(scope);
   const numbers = passageNumbers();
+  // With Web on, the pages its searches find, and those the user's message names, may be read.
+  const web =
+    webMode && deps.web && 'input' in prepared
+      ? { port: deps.web, sources: webSources({ numbers, message: prepared.input.message }) }
+      : undefined;
+  // A research run is offered no tools: the app searches and reads for it.
   const tools =
-    'input' in prepared
+    'input' in prepared && webMode !== 'research'
       ? offeredTools(deps, began, prepared.input.message, {
           documents: deps.documents !== undefined,
           stores,
           numbers,
+          web,
         })
       : undefined;
   const nonce = fenceNonce(deps);
@@ -238,9 +273,13 @@ export async function runTurn(
     request,
     began,
     prepared,
-    tools && tools.tools.length > 0 ? { tools, nonce } : undefined,
+    webMode === 'research'
+      ? { tools: toolSet([]), nonce, research: true }
+      : tools && tools.tools.length > 0
+        ? { tools, nonce }
+        : undefined,
   );
-  if (route.run && route.plan.models.length === 0) {
+  if (route.run && !route.run.research && route.plan.models.length === 0) {
     // No model can use the tools now: the answer is written without them.
     log('info', 'tools_unroutable', {
       traceId: request.traceId,
@@ -274,6 +313,8 @@ export async function runTurn(
         nonce,
         notice: pinNotice,
         documents: scope && retrieval && { scope, ...retrieval },
+        webSources: web?.sources,
+        research: run.research && web ? researchSetup(deps, web.port, calls, request) : undefined,
         start: {
           conversationId: request.conversationId,
           messageId: began.assistant_message_id,
@@ -298,6 +339,7 @@ export async function runTurn(
     kind: request.action.kind,
     task: route.plan.task,
     retrieval,
+    web: web !== undefined,
     stores,
   });
 }
@@ -322,8 +364,12 @@ export async function resumeTurn(
   const state = readTurnState(resumed.run.state);
   const documents = state?.documents;
   const stores = deps.tools?.(documents?.scope);
+  // Its passages that still exist, then the web pages it saved: each keeps its number.
   const numbers = passageNumbers(
-    resumed.passages.map(({ passage }) => ({ ...passage, rerankScore: null })),
+    [
+      ...resumed.passages.map(({ passage }) => ({ ...passage, rerankScore: null })),
+      ...(state?.web?.pages.map(webPassage) ?? []),
+    ],
     resumed.run.passageIds,
   );
   // The passages its first prompt held, with their numbers: those still there.
@@ -341,30 +387,46 @@ export async function resumeTurn(
             numbers: held.map(({ n }) => n),
             nonce: fenceNonce(deps),
           },
+          state.web === undefined || deps.web === undefined
+            ? undefined
+            : state.research
+              ? 'research'
+              : 'search',
         ),
       )
     : { failure: new AppError('internal', CANT_CARRY_ON) };
+  const web =
+    state?.web && deps.web && 'input' in prepared
+      ? {
+          port: deps.web,
+          sources: webSources({ numbers, message: prepared.input.message, saved: state.web }),
+        }
+      : undefined;
   const tools =
-    state && 'input' in prepared
+    state?.agent && 'input' in prepared
       ? offeredTools(deps, began, prepared.input.message, {
           documents: documents !== undefined,
           stores,
           numbers,
           names: state.tools,
+          web,
         })
       : undefined;
-  const route = routeAnswer(
-    deps,
-    request,
-    began,
-    prepared,
-    state && tools && { tools, nonce: state.agent.nonce, roomTokens: state.roomTokens },
-  );
+  // The run keeps its nonce and its room, and a research run needs the web it was given.
+  const running: RunRouting | undefined = state?.research
+    ? web && {
+        tools: toolSet([]),
+        nonce: state.research.nonce,
+        research: true,
+        roomTokens: state.roomTokens,
+      }
+    : state?.agent && tools && { tools, nonce: state.agent.nonce, roomTokens: state.roomTokens };
+  const route = routeAnswer(deps, request, began, prepared, running);
   const pinNotice = startStream(sink, request, began, route);
 
   const { run, input } = route;
   let written: Written;
-  if (state && run && input) {
+  if (state && running && run && input) {
     const answer = await writeAgentAnswer(
       deps,
       {
@@ -377,13 +439,15 @@ export async function resumeTurn(
         plan: route.plan,
         failure: route.failure,
         roomTokens: run.roomTokens,
-        nonce: state.agent.nonce,
+        nonce: running.nonce,
         notice: pinNotice,
         documents: documents && {
           scope: documents.scope,
           outcome: documents.outcome,
           wordsOnly: documents.wordsOnly,
         },
+        webSources: web?.sources,
+        research: run.research && web ? researchSetup(deps, web.port, calls, request) : undefined,
         resume: { state, first: held, decision: request.decision },
       },
       calls,
@@ -411,6 +475,7 @@ export async function resumeTurn(
     kind: state?.kind ?? 'send',
     task: route.plan.task,
     retrieval: documents && { outcome: documents.outcome, wordsOnly: documents.wordsOnly },
+    web: state?.web !== undefined,
     stores,
   });
 }
@@ -462,6 +527,8 @@ interface Finishing {
   /** With Docs on: what searching the documents for the message came to. */
   readonly retrieval:
     { readonly outcome: RetrievalOutcome; readonly wordsOnly: boolean } | undefined;
+  /** Web was on: the answer may cite web pages. */
+  readonly web: boolean;
   /** The tools' stores: what their calls to models cost is recorded with the turn's. */
   readonly stores: ToolStores | undefined;
 }
@@ -518,10 +585,20 @@ async function finishTurn(
 
   const { usage, totalMs, fallbackFrom } = written;
   const usedMemories = written.memories;
-  // With Docs on: the answer without invented citations, what it cites, and what was checked.
-  const sourced = finishing.retrieval && answerSources(finishing.retrieval, text, written.passages);
+  // With Docs or Web on: the answer without invented citations, what it cites, and what was
+  // checked.
+  const sourced =
+    finishing.retrieval || finishing.web
+      ? answerSources(finishing.retrieval, text, written.passages)
+      : undefined;
   const finalText = sourced?.text ?? text;
-  const passages = written.passages.map(({ passage }) => passage);
+  // The user's own passages: web pages are public, and never private context.
+  const passages = written.passages
+    .map(({ passage }) => passage)
+    .filter((passage) => passage.web === undefined);
+  const flaggedPages = written.passages.filter(
+    ({ passage }) => passage.web !== undefined && passage.flagged,
+  ).length;
   const checks =
     sourced?.checks !== undefined || written.checks.length > 0
       ? [...(sourced?.checks ?? []), ...written.checks]
@@ -529,11 +606,12 @@ async function finishTurn(
   // The answer was written from the user's memories or documents (ADR-016).
   const privateContext =
     usedMemories.length > 0 || passages.length > 0 || run?.readPrivate === true;
-  if (passages.some((passage) => passage.flagged)) {
+  if (passages.some((passage) => passage.flagged) || flaggedPages > 0) {
     // A security event (SECURITY §6.4): the passage went in marked, and only as data.
     log('warn', 'flagged_passage_used', {
       traceId: request.traceId,
       flagged: passages.filter((passage) => passage.flagged).length,
+      webPages: flaggedPages,
     });
   }
 
@@ -628,6 +706,7 @@ async function finishTurn(
     memories: usedMemories.length,
     documents: finishing.retrieval?.outcome,
     passages: passages.length,
+    webPages: written.passages.length - passages.length,
     cited: sourced?.citations.length,
     verified: sourced?.citations.filter((citation) => citation.verified).length,
     invented: sourced?.invented,
@@ -723,7 +802,7 @@ function fromRun(answer: AgentAnswer): Written {
 
 /** A run that can't carry on: its answer so far, which ends with an error. */
 function unresumed(state: TurnState | undefined, saved: unknown, failure: unknown): Written {
-  const text = state?.agent.answer ?? savedAnswer(saved);
+  const text = state?.agent?.answer ?? state?.research?.answer ?? savedAnswer(saved);
   return {
     text,
     streamed: text,
@@ -780,6 +859,7 @@ function offeredTools(
     readonly stores: ToolStores | undefined;
     readonly numbers: PassageNumbers;
     readonly names?: readonly string[] | undefined;
+    readonly web?: Parameters<typeof turnTools>[0]['web'];
   },
 ): ToolSet {
   return turnTools({
@@ -791,6 +871,7 @@ function offeredTools(
     stores: options.stores,
     numbers: options.numbers,
     names: options.names,
+    web: options.web,
   });
 }
 
@@ -841,21 +922,33 @@ interface AnswerRoute {
   readonly input: Omit<ContextInput, 'limits'> | undefined;
   /** Why no model can answer, when none can. */
   readonly failure: unknown;
-  /** For an agent run: its tools, and the room its messages may take in each prompt. */
-  readonly run?: { readonly tools: ToolSet; readonly roomTokens: number } | undefined;
+  /**
+   * For a run: its tools (none for a research run), and the room its messages, or its sources,
+   * may take in each prompt.
+   */
+  readonly run?:
+    | { readonly tools: ToolSet; readonly roomTokens: number; readonly research: boolean }
+    | undefined;
 }
 
-/** An agent run to route: its tools and its nonce, and its room once it has one. */
+/** A run to route: its tools and its nonce, and its room once it has one. */
 interface RunRouting {
   readonly tools: ToolSet;
   readonly nonce: string;
+  /** A research run: no tools, and the research rules. */
+  readonly research?: boolean | undefined;
   /** A run carried on keeps its room. */
   readonly roomTokens?: number | undefined;
 }
 
+/** Research on, and the conversation too long for the sources beside it in any model. */
+const TOO_LONG_TO_RESEARCH =
+  'This conversation is too long to research in. Start a new one, or turn Research off.';
+
 /**
  * The models to try for the answer, best first, and the prompt to send them. An agent run's
  * prompt holds its rules, and its models must call tools and hold its room beside the prompt.
+ * A research run's holds the research rules, and its models must hold the sources' room.
  */
 function routeAnswer(
   deps: TurnDeps,
@@ -871,16 +964,25 @@ function routeAnswer(
       failure: prepared.failure,
     };
   }
-  const input = run ? agentInput(prepared.input, run.nonce, run.tools) : prepared.input;
+  const research = run?.research === true;
+  const input = !run
+    ? prepared.input
+    : research
+      ? researchInput(prepared.input, run.nonce)
+      : agentInput(prepared.input, run.nonce, run.tools);
   const demand = contextDemand(input);
-  const room = run ? (run.roomTokens ?? minimumRoom(run.tools)) : 0;
+  const room = run
+    ? (run.roomTokens ?? (research ? RESEARCH_MIN_ROOM : minimumRoom(run.tools)))
+    : 0;
   const plan = routeModels(
     {
       purpose: 'chat',
       text: input.message,
       promptTokens: demand.promptTokens + room,
       minimumPromptTokens: demand.minimumPromptTokens + room,
-      ...(run && { needs: ['tools'] as const }),
+      ...(run && !research && { needs: ['tools'] as const }),
+      // A run that reads the web wants a model suited to research.
+      ...(run && (research || readsWeb(run.tools)) && { webSearch: true }),
       // A prompt with memories or passages from documents never goes to a provider that may
       // train on it, nor does one whose history was written from them, nor a run whose tools
       // read the user's documents (ADR-016).
@@ -894,15 +996,26 @@ function routeAnswer(
     routeContext(deps, request, began),
     deps.models.models,
   );
+  let failure: AppError | undefined;
+  if (plan.models.length === 0) {
+    failure = noModelError(plan, deps.health.quota, deps.now());
+    if (research && failure.code === 'payload_too_large') {
+      failure = new AppError('payload_too_large', TOO_LONG_TO_RESEARCH);
+    }
+  }
   return {
     plan,
     input,
-    failure:
-      plan.models.length === 0 ? noModelError(plan, deps.health.quota, deps.now()) : undefined,
+    failure,
     ...(run && {
       run: {
         tools: run.tools,
-        roomTokens: run.roomTokens ?? runRoom(plan.models, room, demand.minimumPromptTokens),
+        research,
+        roomTokens:
+          run.roomTokens ??
+          (research
+            ? researchRoom(plan.models, demand.minimumPromptTokens)
+            : runRoom(plan.models, room, demand.minimumPromptTokens)),
       },
     }),
   };
@@ -1148,12 +1261,39 @@ function documentInput(deps: TurnDeps): ContextInput['documents'] {
   return { outcome: documents.outcome, passages: documents.passages, nonce: fenceNonce(deps) };
 }
 
+/** How an answer uses the web: researched, or searched with its tools. */
+type WebMode = 'research' | 'search';
+
+/** How the answer uses the web, with somewhere to search: none without. */
+function webModeOf(action: TurnAction, deps: Pick<TurnDeps, 'web'>): WebMode | undefined {
+  if (deps.web === undefined) return undefined;
+  if (action.research === true) return 'research';
+  return action.web === true ? 'search' : undefined;
+}
+
+/** What a research run searches and reads with: each counted, as its budget charges them. */
+function researchSetup(
+  deps: TurnDeps,
+  port: WebPort,
+  calls: CallLog,
+  caller: TurnCaller,
+): ResearchSetup {
+  const costs = researchCosts(port);
+  return {
+    web: countedWeb(port, costs),
+    rerank: researchReranker(deps.reranker, calls, { traceId: caller.traceId, now: deps.now }),
+    costs,
+  };
+}
+
 /** The prompt's parts, before they are fitted to a model. */
 function contextInput(
   began: TurnContext,
   now: Date,
   memories: ContextInput['memories'],
   documents: ContextInput['documents'],
+  /** How the answer uses the web: the prompt says what it can do. */
+  web: WebMode | undefined,
 ): Omit<ContextInput, 'limits'> {
   const question = began.thread.at(-1);
   if (question?.role !== 'user') {
@@ -1167,6 +1307,8 @@ function contextInput(
       style: began.preferences?.response_style,
       language: began.preferences?.preferred_language,
       memoryOff: began.preferences?.memory_enabled === false,
+      web: web === 'search',
+      research: web === 'research',
     }),
     instructions: began.preferences?.custom_instructions,
     summary,
@@ -1200,7 +1342,7 @@ interface AnswerSources {
  * match none go, the rest are checked against their passages.
  */
 function answerSources(
-  retrieval: { readonly outcome: RetrievalOutcome; readonly wordsOnly: boolean },
+  retrieval: { readonly outcome: RetrievalOutcome; readonly wordsOnly: boolean } | undefined,
   text: string,
   numbered: readonly NumberedPassage[],
 ): AnswerSources {
@@ -1218,18 +1360,18 @@ function answerSources(
   const byNumber = new Map(numbered.map(({ n, passage }) => [n, passage]));
   const citations = report.citations.flatMap((citation) => {
     const passage = byNumber.get(citation.n);
-    return passage
-      ? [
-          {
-            n: citation.n,
-            chunkId: passage.chunkId,
-            title: passage.documentTitle,
-            quote: citation.quote,
-            verified: citation.verified,
-            passage,
-          },
-        ]
-      : [];
+    if (!passage) return [];
+    const source = passage.web ? { url: passage.web.url } : { chunkId: passage.chunkId };
+    return [
+      {
+        n: citation.n,
+        ...source,
+        title: passage.documentTitle,
+        quote: citation.quote,
+        verified: citation.verified,
+        passage,
+      },
+    ];
   });
   return {
     text: report.text,
@@ -1237,10 +1379,10 @@ function answerSources(
     invented: report.invented,
     ...(text !== '' && {
       checks: documentChecks({
-        outcome: retrieval.outcome,
+        outcome: retrieval?.outcome,
         passages: numbered.map(({ passage }) => passage),
         report,
-        wordsOnly: retrieval.wordsOnly,
+        wordsOnly: retrieval?.wordsOnly === true,
       }),
     }),
   };
@@ -1248,6 +1390,16 @@ function answerSources(
 
 function citationEvent(citation: CitationToSave & { readonly passage: RankedPassage }): Citation {
   const { passage } = citation;
+  if (passage.web) {
+    return {
+      n: citation.n,
+      sourceType: 'web',
+      title: citation.title,
+      url: passage.web.url,
+      snippet: citation.quote,
+      verified: citation.verified,
+    };
+  }
   return {
     n: citation.n,
     sourceType: 'chunk',

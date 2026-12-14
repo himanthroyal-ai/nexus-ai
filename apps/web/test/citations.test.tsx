@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Markdown } from '@/components/chat/markdown';
 import { SourceList } from '@/components/chat/sources';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { deletedSource, sourceName, verifiedText } from '@/lib/chat/citations';
+import { deletedSource, sourceName, verifiedText, webSite } from '@/lib/chat/citations';
 
 afterEach(() => {
   cleanup();
@@ -33,6 +33,14 @@ const HOURS: Citation = {
   verified: false,
 };
 const DELETED: Citation = { n: 3, sourceType: 'chunk', title: '', snippet: '' };
+const MOON: Citation = {
+  n: 4,
+  sourceType: 'web',
+  title: 'Moon',
+  url: 'https://en.wikipedia.org/wiki/Moon',
+  snippet: 'The Moon is Earth’s only natural satellite.',
+  verified: true,
+};
 
 function show(text: string, citations: readonly Citation[], onOpen = vi.fn()) {
   const view = render(
@@ -142,5 +150,38 @@ describe('citation labels', () => {
     expect(deletedSource(FEES)).toBe(false);
     expect(deletedSource(DELETED)).toBe(true);
     expect(verifiedText({ ...FEES, verified: undefined })).toBeNull();
+  });
+});
+
+describe('a web page cited', () => {
+  it('shows its site and the words used, and opens the page in a new tab', async () => {
+    const onOpen = vi.fn();
+    render(<SourceList citations={[MOON]} checks={[]} onOpen={onOpen} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Source 4: Moon' }));
+
+    const card = await screen.findByRole('dialog');
+    expect(within(card).getByText('en.wikipedia.org')).toBeTruthy();
+    expect(within(card).getByText('The Moon is Earth’s only natural satellite.')).toBeTruthy();
+    expect(within(card).getByText('Checked against what was read of the page')).toBeTruthy();
+    const link = within(card).getByRole('link', { name: /en\.wikipedia\.org\/wiki\/Moon/ });
+    expect(link.getAttribute('href')).toBe(MOON.url);
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')?.split(' ')).toEqual(
+      expect.arrayContaining(['noopener', 'noreferrer']),
+    );
+    expect(link.textContent).toContain('(opens in a new tab)');
+    // A web page has no place in the document viewer.
+    expect(within(card).queryByRole('button', { name: 'Open in the document' })).toBeNull();
+  });
+
+  it('is named by its site when it has no title', () => {
+    expect(sourceName(MOON)).toBe('Moon');
+    expect(sourceName({ ...MOON, title: '' })).toBe('en.wikipedia.org');
+    expect(webSite({ ...MOON, url: 'https://www.example.org/a' })).toBe('example.org');
+    expect(webSite(FEES)).toBe('');
+    expect(verifiedText({ ...MOON, verified: false })).toBe(
+      'Couldn’t be confirmed in what was read of the page',
+    );
   });
 });

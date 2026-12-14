@@ -1,4 +1,4 @@
-import { passageNumbers, toolCatalog } from '@nexus/core';
+import { passageNumbers, toolCatalog, webSources } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 import {
   AGENT_TOOLS,
@@ -98,13 +98,16 @@ describe('the agent datasets', () => {
 
   it('name the tools NEXUS has', () => {
     const unused = () => Promise.reject(new Error('unused'));
+    const numbers = passageNumbers();
     const catalog = toolCatalog({
       message: '',
       documents: { list: unused, search: unused, read: unused },
       csv: { list: unused, read: unused },
       memories: { save: unused },
       knowledgeBases: { documents: unused, knowledgeBases: unused, add: unused },
-      numbers: passageNumbers(),
+      numbers,
+      web: { search: unused, read: unused },
+      webSources: webSources({ numbers }),
     });
     expect(catalog.map((tool) => tool.name).sort()).toEqual([...AGENT_TOOLS].sort());
   });

@@ -41,7 +41,7 @@ export const UNTRACKED_HEALTH: ModelHealthStore = {
  */
 export const SNAPSHOT_TIMEOUT_MS = 1_000;
 /** How long a reservation or a report may take, so a stuck one can't keep a turn's object up. */
-const WRITE_TIMEOUT_MS = 5_000;
+export const WRITE_TIMEOUT_MS = 5_000;
 
 export function toSnapshot(snapshot: CoordinatorSnapshot): HealthSnapshot {
   const health = new Map<string, ModelHealth>();
@@ -54,7 +54,7 @@ export function toSnapshot(snapshot: CoordinatorSnapshot): HealthSnapshot {
 }
 
 /** `promise`, or a rejection once `ms` have passed. */
-function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+export function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {

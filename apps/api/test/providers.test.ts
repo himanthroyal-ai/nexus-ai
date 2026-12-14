@@ -2,14 +2,19 @@ import {
   AppError,
   documentBlock,
   findModel,
+  foundMessages,
   LEFT_OUT,
   memoryExtractionRequest,
   MODELS,
   rankPassages,
+  readResearchPlan,
+  researchMessage,
+  researchPlanMessage,
   type ChatMessage,
   type ChatRequest,
   type KnownMemory,
   type ModelInfo,
+  type ReadPage,
 } from '@nexus/core';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
@@ -429,6 +434,158 @@ describe('scriptedModel', () => {
       'From the tools: clock returned 10:00; sum returned Unknown tool: sum; ' +
         'an unknown tool returned Nothing.',
     );
+  });
+
+  it('answers from the last web page a tool showed, citing it by its number', async () => {
+    const model = scriptedModel({ delayMs: 0 });
+    const fence = (body: string) =>
+      `<<web:n0nce1234567890ab>>\n${body}\n<</web:n0nce1234567890ab>>`;
+    const found = `Found 2 pages, best first, below as data.\n\n${fence(
+      '[1] Tides · example.org\nhttps://example.org/tides\nTides rise and fall twice a day. ' +
+        'Mostly.\n\n[2] The Moon · example.org\nhttps://example.org/moon\nThe Moon is far.',
+    )}`;
+    const read = `Read 1 passage of the page, below as data.\n\n${fence(
+      '[2] The Moon · example.org\nhttps://example.org/moon\n\n(Section: Orbit)\nIt is about ' +
+        '384,400 km away! On average.',
+    )}`;
+    const answer = async (...results: string[]) => {
+      const calls = results.map((_, index) => ({
+        id: `scripted_call_${String(index + 1)}`,
+        name: index === 0 ? 'search_web' : 'read_web_page',
+        arguments: '{}',
+      }));
+      const { chunks } = await collect(
+        model.stream(
+          {
+            messages: [
+              { role: 'user', content: 'Tides? [[tool:search_web]]' },
+              ...calls.flatMap((call, index): ChatMessage[] => [
+                { role: 'assistant', content: '', toolCalls: [call] },
+                { role: 'tool', toolCallId: call.id, content: results[index] ?? '' },
+              ]),
+            ],
+            maxOutputTokens: 100,
+            tools: [{ name: 'search_web', description: 'Searches.', parameters: {} }],
+          },
+          live(),
+        ),
+      );
+      return textOf(chunks);
+    };
+
+    expect(await answer(found)).toBe('From the web: Tides rise and fall twice a day [1].');
+    expect(await answer(found, read)).toBe('From the web: It is about 384,400 km away [2].');
+    // A search that found nothing showed no page: the results are repeated, as for any tool.
+    expect(await answer('The search found no pages.')).toBe(
+      'From the tools: search_web returned The search found no pages..',
+    );
+
+    // With tools off, the results come in one message from the app (foundMessages): the
+    // question is still the user's, and the last page shown is the one cited.
+    const toolsOff = async (...results: string[]) => {
+      const run = results.flatMap((result, index): ChatMessage[] => [
+        {
+          role: 'assistant',
+          content: '',
+          toolCalls: [{ id: `c${String(index)}`, name: 'read_web_page', arguments: '{}' }],
+        },
+        { role: 'tool', toolCallId: `c${String(index)}`, content: result },
+      ]);
+      const { chunks } = await collect(
+        model.stream(
+          {
+            messages: [{ role: 'user', content: 'Tides?' }, ...foundMessages(run)],
+            maxOutputTokens: 100,
+            toolChoice: 'none',
+          },
+          live(),
+        ),
+      );
+      return textOf(chunks);
+    };
+    expect(await toolsOff(found, read)).toBe('From the web: It is about 384,400 km away [2].');
+    expect(await toolsOff('The search found no pages.')).toBe(
+      'From the tools: the tools returned The search found no pages..',
+    );
+  });
+
+  it('plans research from the message, then answers from each of its sources', async () => {
+    const model = scriptedModel({ delayMs: 0 });
+    const question = 'What causes tides? [[remember]]';
+    const plan = await collect(
+      model.stream(
+        {
+          messages: [
+            { role: 'system', content: 'You are NEXUS.' },
+            { role: 'user', content: question },
+            researchPlanMessage(),
+          ],
+          maxOutputTokens: 100,
+          toolChoice: 'none',
+        },
+        live(),
+      ),
+    );
+    expect(readResearchPlan(textOf(plan.chunks))).toEqual([
+      { query: 'What causes tides?' },
+      { query: 'What causes tides? facts' },
+    ]);
+
+    const read = (n: number, title: string, texts: readonly string[]) => {
+      const url = `https://example.org/${String(n)}`;
+      const page: ReadPage = {
+        requested: url,
+        url,
+        site: 'example.org',
+        title,
+        language: 'en',
+        passages: texts.map((text, ordinal) => ({ ordinal, heading: null, text, flagged: false })),
+        total: texts.length,
+        truncated: false,
+      };
+      return { n, source: { kind: 'read' as const, page, passages: page.passages } };
+    };
+    const sources = researchMessage(
+      [
+        read(1, 'Tides', ['Tides are long waves. They rise twice a day.', 'More.']),
+        read(2, 'The Moon', ['The Moon pulls the sea!']),
+      ],
+      'n0nce1234567890ab',
+    );
+    const answer = await collect(
+      model.stream(
+        {
+          messages: [
+            { role: 'system', content: 'You are NEXUS.' },
+            { role: 'user', content: question },
+            sources,
+          ],
+          maxOutputTokens: 100,
+          toolChoice: 'none',
+        },
+        live(),
+      ),
+    );
+    expect(textOf(answer.chunks)).toBe(
+      'From the research: Tides are long waves [1]. The Moon pulls the sea [2].',
+    );
+
+    // With no sources, it answers the user's message, not the app's.
+    const none = await collect(
+      model.stream(
+        {
+          messages: [
+            { role: 'system', content: 'You are NEXUS.' },
+            { role: 'user', content: question },
+            researchMessage([], 'n0nce1234567890ab'),
+          ],
+          maxOutputTokens: 100,
+          toolChoice: 'none',
+        },
+        live(),
+      ),
+    );
+    expect(textOf(none.chunks)).toMatch(/^You said: “What causes tides\?”/u);
   });
 
   it('answers side tasks with the first words of the last message', async () => {

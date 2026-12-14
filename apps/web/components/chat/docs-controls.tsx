@@ -106,9 +106,12 @@ type Mode = 'off' | 'all' | 'chosen';
 export function DocsControls({
   docs,
   disabled = false,
+  beside,
 }: {
   readonly docs: DocsState;
   readonly disabled?: boolean;
+  /** Other switches, between the attach button and the Docs menu (UI_DESIGN §3: Web). */
+  readonly beside?: ReactNode;
 }) {
   const { library, reload } = useDocuments();
   const picker = useRef<HTMLInputElement>(null);
@@ -147,6 +150,7 @@ export function DocsControls({
           event.target.value = '';
         }}
       />
+      {beside}
       {/* Not modal, like the model picker: a modal menu hides the page from screen readers. */}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>

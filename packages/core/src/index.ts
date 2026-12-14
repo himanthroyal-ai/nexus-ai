@@ -8,5 +8,7 @@ export * from './memory';
 export * from './models';
 export * from './rag';
 export * from './reranker';
+export * from './research';
 export * from './security';
 export * from './trace';
+export * from './web';

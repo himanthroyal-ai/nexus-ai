@@ -108,6 +108,48 @@ describe.each(firstOfEachProvider.map((entry) => [entry.provider, entry] as cons
   },
 );
 
+/**
+ * Workers AI still sends each chunk's token ids when asked, with harmony's control tokens among
+ * them: the adapter keeps gpt-oss's preambles out of the answer by them (hidePreambles). Without
+ * them, the notes gpt-oss writes on its commentary channel would reach the user again.
+ */
+describe.each(
+  MODELS.filter(
+    (entry) => entry.provider === 'workers-ai' && entry.family.startsWith('gpt-oss'),
+  ).map((entry) => [entry.id, entry] as const),
+)('%s token ids', (_id, entry) => {
+  it.skipIf(!configured.has('workers-ai'))('mark the channel of the answer', async () => {
+    const result = await env.AI.run(
+      entry.model as never,
+      {
+        messages: [{ role: 'user', content: 'Reply with exactly one word: pong' }],
+        reasoning_effort: 'low',
+        max_completion_tokens: 512,
+        max_tokens: 512,
+        stream: true,
+        return_token_ids: true,
+      } as never,
+      { signal: AbortSignal.timeout(90_000) } as never,
+    );
+    const raw = await new Response(result as unknown as ReadableStream).text();
+    const tokens = raw
+      .split('\n')
+      .filter((line) => line.startsWith('data: {'))
+      .flatMap(
+        (line) =>
+          (JSON.parse(line.slice(6)) as { choices?: { token_ids?: number[] | null }[] }).choices ??
+          [],
+      )
+      .flatMap((choice) => choice.token_ids ?? []);
+    // <|channel|>final: the answer's channel, which the adapter tells from `commentary`.
+    const final = tokens.findIndex((token, n) => token === 200_005 && tokens[n + 1] === 17_196);
+    console.log(
+      `${entry.id}: ${String(tokens.length)} token ids, the answer's channel at ${String(final)}`,
+    );
+    expect(final).toBeGreaterThanOrEqual(0);
+  });
+});
+
 describe('workers-ai embeddings', () => {
   it.skipIf(!configured.has('workers-ai'))(
     'embed a question nearer to the memory that answers it',

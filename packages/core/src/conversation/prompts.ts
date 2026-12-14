@@ -5,10 +5,11 @@ import { graphemes } from './text';
 
 /** Prompts are versioned (ARCHITECTURE §4): a changed prompt gets a new id, which logs record. */
 export const PROMPT_IDS = {
-  chat: 'chat.system@2',
+  chat: 'chat.system@3',
   title: 'title@1',
   summary: 'summary@1',
-  agent: 'agent.rules@2',
+  agent: 'agent.rules@3',
+  research: 'research.rules@1',
 } as const;
 
 const STYLES = {
@@ -27,6 +28,10 @@ export interface ChatPromptOptions {
   readonly language?: string | undefined;
   /** Memory is off in the user's settings: nothing is kept for later conversations. */
   readonly memoryOff?: boolean | undefined;
+  /** Web is on: the answer may search the web and read pages, with the tools it is offered. */
+  readonly web?: boolean | undefined;
+  /** Research is on: the app researches the web for the answer (`researchRules` follow). */
+  readonly research?: boolean | undefined;
 }
 
 /** The system prompt for answers. The user's instructions and the summary follow it. */
@@ -40,8 +45,16 @@ export function chatSystemPrompt(options: ChatPromptOptions): string {
     '- Use Markdown when it helps: short headings for long answers, lists, tables, and fenced ' +
       'code blocks that name their language.',
     '- Be accurate. Say so when you are unsure. Never invent facts, quotes, sources or links.',
-    "- You can't browse the web, open links or files, or see the user's other conversations. " +
-      'If a request needs that, say so.',
+    options.research === true
+      ? "- The app researches the web for this answer, as below: you can't browse it " +
+        "yourself, open files, or see the user's other conversations. If a request needs " +
+        'that, say so.'
+      : options.web === true
+        ? '- You can search the web and read web pages only with the tools offered with this ' +
+          "conversation. You can't open files or see the user's other conversations. If a " +
+          'request needs that, say so.'
+        : "- You can't browse the web, open links or files, or see the user's other " +
+          'conversations. If a request needs that, say so.',
     ...(options.memoryOff === true
       ? [
           '- Memory is off in Settings, so nothing from this conversation is kept for later ' +

@@ -54,6 +54,7 @@ import { Composer } from './composer';
 import { DocsChips, DocsControls, useDocsChoice } from './docs-controls';
 import { ModelPicker } from './model-picker';
 import { UserMessage } from './user-message';
+import { webRequest, WebMenu, type WebChoice } from './web-menu';
 import { Welcome } from './welcome';
 
 /** A conversation the new-chat screen created: its first message, which its own screen sends. */
@@ -63,6 +64,8 @@ interface FirstMessage {
   readonly model: string | null;
   /** What Docs answers it from; null: Docs off. */
   readonly documents: DocsChoice | null;
+  /** How the answer uses the web: not at all, searched, or researched. */
+  readonly web: WebChoice;
 }
 
 /** New conversations, handed from the new-chat screen to the conversation's own screen. */
@@ -134,6 +137,13 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
   const [model, setModel] = useState<string | null>(first?.model ?? null);
   // Docs stays as chosen for the next messages, and on to the conversation a new chat creates.
   const docs = useDocsChoice(first?.documents ?? null);
+  // So does Web; until switched, it is as the user's preference says (null: not switched).
+  const [webChoice, setWebChoice] = useState<WebChoice | null>(first?.web ?? null);
+  const web: WebChoice =
+    webChoice ??
+    (auth.status === 'signed_in' && auth.me?.preferences.webSearchDefault === true
+      ? 'search'
+      : 'off');
   // The cited document being looked at.
   const [viewing, setViewing] = useState<ViewerTarget | null>(null);
   const openSource = useCallback((citation: Citation) => {
@@ -276,7 +286,12 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     const id = conversationId;
     const { content } = first;
     const documents = requestScope(first.documents);
-    const message = { content, parentId: null, ...(documents ? { documents } : {}) };
+    const message = {
+      content,
+      parentId: null,
+      ...(documents ? { documents } : {}),
+      ...webRequest(first.web),
+    };
     void runTurn(id, (signal) => sendMessage(id, message, signal)).then((sent) => {
       // A refused first message goes back into the composer, to try again.
       if (!sent && mounted.current) setDraft((current) => (current === '' ? content : current));
@@ -318,6 +333,7 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
         content,
         model: conversation.modelPreference,
         documents: docs.choice,
+        web,
       });
       router.replace(`/chat?id=${conversation.id}`);
     } catch (error) {
@@ -341,7 +357,11 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     dispatch({ type: 'turn_requested', question: { content, parentId }, afterId: parentId });
     void runTurn(id, async (signal) => {
       await modelSaves.current.queue;
-      return sendMessage(id, { content, parentId, ...(documents ? { documents } : {}) }, signal);
+      return sendMessage(
+        id,
+        { content, parentId, ...(documents ? { documents } : {}), ...webRequest(web) },
+        signal,
+      );
     }).then((sent) => {
       // A refused message goes back into the composer, unless something new was typed.
       if (!sent && fromComposer) setDraft((current) => (current === '' ? content : current));
@@ -357,7 +377,10 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     dispatch({ type: 'turn_requested', question: null, afterId: answer.parentId });
     void runTurn(id, async (signal) => {
       await modelSaves.current.queue;
-      return regenerateAnswer(id, answer.id, signal, documents ? { documents } : {});
+      return regenerateAnswer(id, answer.id, signal, {
+        ...(documents ? { documents } : {}),
+        ...webRequest(web),
+      });
     });
   };
 
@@ -604,7 +627,17 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
             above={<DocsChips docs={docs} />}
             controls={
               <>
-                <DocsControls docs={docs} disabled={creating || load.status !== 'ready'} />
+                <DocsControls
+                  docs={docs}
+                  disabled={creating || load.status !== 'ready'}
+                  beside={
+                    <WebMenu
+                      choice={web}
+                      onChange={setWebChoice}
+                      disabled={creating || load.status !== 'ready'}
+                    />
+                  }
+                />
                 <ModelPicker
                   value={modelChoice}
                   onChange={chooseModel}

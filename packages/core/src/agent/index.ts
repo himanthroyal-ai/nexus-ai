@@ -14,3 +14,4 @@ export * from './save-memory';
 export * from './search';
 export * from './summary';
 export * from './tools';
+export * from './web';

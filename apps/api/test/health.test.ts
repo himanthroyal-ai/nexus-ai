@@ -1,8 +1,11 @@
 import { HealthResponseSchema } from '@nexus/shared';
 import { exports } from 'cloudflare:workers';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { WARM_UP_MS, warmUp } from './helpers/worker';
 
 const ORIGIN = 'https://nexus.example';
+
+beforeAll(warmUp, WARM_UP_MS);
 
 describe('GET /api/v1/health', () => {
   it('returns a contract-valid body from the real Worker entry point', async () => {

@@ -3,15 +3,18 @@ import { AppError, INTERNAL_ERROR_MESSAGE } from '@nexus/core';
 import { ErrorEnvelopeSchema } from '@nexus/shared';
 import { env, exports } from 'cloudflare:workers';
 import { HTTPException } from 'hono/http-exception';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
 import { validationErrorMessage } from '../src/errors';
+import { WARM_UP_MS, warmUp } from './helpers/worker';
 
 const ORIGIN = 'https://nexus.example';
 
 async function envelope(response: Response) {
   return ErrorEnvelopeSchema.parse(await response.json()).error;
 }
+
+beforeAll(warmUp, WARM_UP_MS);
 
 describe('error envelope', () => {
   it('returns a JSON 404 for unknown API routes', async () => {

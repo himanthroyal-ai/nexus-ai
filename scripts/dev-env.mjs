@@ -5,6 +5,8 @@
 // Turnstile uses Cloudflare's published test keys, which always pass; production refuses them.
 // The AI keys come from your GROQ_API_KEY and GEMINI_API_KEY environment variables, and
 // Ollama's address from OLLAMA_BASE_URL; with none of them, the chat uses the offline test model.
+// The web search keys come from TAVILY_API_KEY, EXA_API_KEY and FIRECRAWL_API_KEY; without
+// them, searches use Wikipedia alone.
 import { execFileSync, execSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -80,6 +82,17 @@ const ollamaUrl = fromEnvironment(
   /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/v1\/?$/,
   'an Ollama address on this computer (http://localhost:11434/v1)',
 );
+const tavilyKey = fromEnvironment(
+  'TAVILY_API_KEY',
+  /^tvly-[A-Za-z0-9_-]{16,}$/,
+  'a Tavily key (tvly-…)',
+);
+const exaKey = fromEnvironment('EXA_API_KEY', /^[A-Za-z0-9_-]{20,}$/, 'an Exa key');
+const firecrawlKey = fromEnvironment(
+  'FIRECRAWL_API_KEY',
+  /^fc-[A-Za-z0-9_-]{16,}$/,
+  'a Firecrawl key (fc-…)',
+);
 
 const header =
   '# Written by `pnpm dev:env` from the local Supabase stack. Local only; git-ignored.\n';
@@ -94,6 +107,9 @@ writeFileSync(
     (groqKey ? `GROQ_API_KEY=${groqKey}\n` : '') +
     (geminiKey ? `GEMINI_API_KEY=${geminiKey}\n` : '') +
     (ollamaUrl ? `OLLAMA_BASE_URL=${ollamaUrl}\n` : '') +
+    (tavilyKey ? `TAVILY_API_KEY=${tavilyKey}\n` : '') +
+    (exaKey ? `EXA_API_KEY=${exaKey}\n` : '') +
+    (firecrawlKey ? `FIRECRAWL_API_KEY=${firecrawlKey}\n` : '') +
     (groqKey || geminiKey || ollamaUrl ? '' : 'CHAT_MODEL=scripted\n'),
 );
 
@@ -111,4 +127,12 @@ console.log(
   copied.length > 0
     ? `AI providers set up: ${copied.join(', ')}. Workers AI joins when CLOUDFLARE_API_TOKEN is set.`
     : 'Chat model: the offline test model. Set GROQ_API_KEY and run `pnpm dev:env` again to use Groq.',
+);
+const searchCopied = [tavilyKey && 'Tavily', exaKey && 'Exa', firecrawlKey && 'Firecrawl'].filter(
+  Boolean,
+);
+console.log(
+  searchCopied.length > 0
+    ? `Web search set up: ${[...searchCopied, 'Wikipedia'].join(', ')}.`
+    : 'Web search: Wikipedia only. Set TAVILY_API_KEY, EXA_API_KEY or FIRECRAWL_API_KEY for more.',
 );
