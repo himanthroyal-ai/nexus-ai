@@ -24,7 +24,12 @@ interface ComposerProps {
   readonly controls?: ReactNode;
   /** Shown above where the message is written, such as the documents it is answered from. */
   readonly above?: ReactNode;
+  readonly placeholder?: string;
+  /** Files pasted or dropped into the message box, to attach. */
+  readonly onFiles?: ((files: readonly File[]) => void) | undefined;
 }
+
+const hasFiles = (transfer: DataTransfer) => Array.from(transfer.types).includes('Files');
 
 /** Where messages are written. Enter sends, Shift+Enter starts a new line, Esc stops. */
 export function Composer({
@@ -39,6 +44,8 @@ export function Composer({
   textareaRef,
   controls,
   above,
+  placeholder = 'Ask anything',
+  onFiles,
 }: ComposerProps) {
   useAutosize(textareaRef, value);
   const content = value.trim();
@@ -56,7 +63,17 @@ export function Composer({
         send();
       }}
     >
-      <div className="rounded-2xl border border-input bg-surface-2 transition-colors focus-within:border-ring/60">
+      <div
+        className="rounded-2xl border border-input bg-surface-2 transition-colors focus-within:border-ring/60"
+        onDragOver={(event) => {
+          if (onFiles && hasFiles(event.dataTransfer)) event.preventDefault();
+        }}
+        onDrop={(event) => {
+          if (!onFiles || event.dataTransfer.files.length === 0) return;
+          event.preventDefault();
+          onFiles(Array.from(event.dataTransfer.files));
+        }}
+      >
         {above}
         <label htmlFor="composer-input" className="sr-only">
           Message NEXUS
@@ -66,11 +83,20 @@ export function Composer({
           ref={textareaRef}
           value={value}
           rows={1}
-          placeholder="Ask anything"
+          placeholder={placeholder}
           maxLength={MESSAGE_MAX_CHARS}
           className="block w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-relaxed outline-none placeholder:text-subtle-foreground"
           onChange={(event) => {
             onChange(event.target.value);
+          }}
+          onPaste={(event) => {
+            // Text pastes as text (an office app copies a picture of it too); a copied picture
+            // or file on its own is attached.
+            const { files } = event.clipboardData;
+            if (!onFiles || files.length === 0) return;
+            if (event.clipboardData.getData('text/plain') !== '') return;
+            event.preventDefault();
+            onFiles(Array.from(files));
           }}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {

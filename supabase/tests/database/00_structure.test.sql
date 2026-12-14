@@ -12,6 +12,7 @@ select tables_are(
     'conversations', 'messages', 'message_citations', 'message_feedback',
     'memory_items',
     'documents', 'document_chunks', 'knowledge_bases', 'knowledge_base_documents',
+    'attachments', 'message_attachments',
     'tool_definitions', 'agent_runs', 'tool_executions',
     'model_providers', 'models', 'model_usage', 'model_usage_daily', 'user_daily_usage', 'audit_logs'
   ],
@@ -51,10 +52,11 @@ select is(
    from unnest(array['message_citations', 'agent_runs', 'tool_executions', 'model_usage',
                      'model_usage_daily', 'user_daily_usage', 'audit_logs', 'profiles',
                      'user_preferences', 'tool_definitions', 'model_providers', 'models',
-                     'documents', 'document_chunks']) t
+                     'documents', 'document_chunks', 'attachments',
+                     'message_attachments']) t
    where has_any_column_privilege('authenticated', ('public.' || t)::regclass, 'INSERT')),
   null,
-  'users insert nothing into server-written, reference or document tables'
+  'users insert nothing into server-written, reference, document or image tables'
 );
 
 select is(
@@ -83,7 +85,7 @@ select ok(
   'users cannot call finalize_turn (server only)'
 );
 select ok(
-  has_function_privilege('authenticated', 'public.begin_turn(uuid, uuid, text, real, extensions.halfvec, text)', 'execute')
+  has_function_privilege('authenticated', 'public.begin_turn(uuid, uuid, text, real, extensions.halfvec, text, uuid[])', 'execute')
   and has_function_privilege('authenticated', 'public.get_thread(uuid)', 'execute'),
   'users can call begin_turn and get_thread'
 );

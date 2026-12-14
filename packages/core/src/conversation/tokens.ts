@@ -42,9 +42,23 @@ export function estimateTokens(text: string): number {
   return tokens;
 }
 
-/** The estimated cost of one chat message, text and overhead. */
-export function estimateMessageTokens(message: { readonly content: string }): number {
-  return estimateTokens(message.content) + MESSAGE_OVERHEAD_TOKENS;
+/**
+ * What one image costs in a prompt, at most. Gemma 4 on Workers AI charges about 280 tokens for
+ * any image (measured, 160×96 to 1536×1024); others charge by size, and an image the browser
+ * sends is at most 1,280 pixels on a side (IMAGE_LIMITS in @nexus/shared).
+ */
+export const IMAGE_TOKENS = 1_200;
+
+/** The estimated cost of one chat message: text, images and overhead. */
+export function estimateMessageTokens(message: {
+  readonly content: string;
+  readonly images?: readonly unknown[] | undefined;
+}): number {
+  return (
+    estimateTokens(message.content) +
+    (message.images?.length ?? 0) * IMAGE_TOKENS +
+    MESSAGE_OVERHEAD_TOKENS
+  );
 }
 
 function wordTokens(word: string): number {

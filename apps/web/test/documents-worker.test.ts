@@ -26,9 +26,11 @@ async function answer(): Promise<ParseResponse | undefined> {
   return posted.at(-1);
 }
 
+// Loading the worker's modules the first time (pdf.js among them) takes seconds on a busy
+// computer: more than a hook's usual 10.
 beforeAll(async () => {
   await import('@/lib/documents/parse.worker');
-});
+}, 60_000);
 
 beforeEach(() => {
   posted = [];

@@ -10,6 +10,7 @@ import {
   documentChecks,
   estimateMessageTokens,
   estimateTokens,
+  imagesNotShown,
   INTERNAL_ERROR_MESSAGE,
   isChatModelError,
   MEMORY_POLICY,
@@ -26,6 +27,7 @@ import {
   SUMMARY_MAX_SHARE,
   summaryRequest,
   titleRequest,
+  type ChatImage,
   type ChatMessage,
   type ChatModel,
   type ContextInput,
@@ -112,6 +114,8 @@ export type TurnAction =
       readonly kind: 'send';
       readonly content: string;
       readonly parentId: string | null;
+      /** The ready images the message sends, in order. */
+      readonly attachments?: readonly string[] | undefined;
       readonly documents?: DocumentScope | undefined;
       /** Web on: the answer may search the web and read pages. */
       readonly web?: boolean | undefined;
@@ -182,6 +186,11 @@ export interface TurnDeps {
   readonly web?: WebPort | undefined;
   /** Ranks a research run's passages; absent when no reranker is set up. */
   readonly reranker?: Reranker | undefined;
+  /**
+   * The thread's images the prompt shows, by id, as read from Storage (loadPromptImages): one
+   * missing is named in its message's text instead.
+   */
+  readonly images?: ReadonlyMap<string, ChatImage> | undefined;
   /** A random string for the fences around untrusted text (tests fix it). */
   readonly nonce?: () => string;
   /** The time in milliseconds. */
@@ -246,7 +255,14 @@ export async function runTurn(
   const now = new Date(started);
   const webMode = webModeOf(request.action, deps);
   const prepared = prepare(() =>
-    contextInput(began, now, memoryInput(deps, began, now), documentInput(deps), webMode),
+    contextInput(
+      began,
+      now,
+      memoryInput(deps, began, now),
+      documentInput(deps),
+      webMode,
+      deps.images,
+    ),
   );
   // The tools are chosen from the message, before anything untrusted is read (SECURITY §6.3).
   const scope = request.action.documents;
@@ -341,6 +357,7 @@ export async function runTurn(
     retrieval,
     web: web !== undefined,
     stores,
+    images: imageCount(route.input) > 0,
   });
 }
 
@@ -392,6 +409,7 @@ export async function resumeTurn(
             : state.research
               ? 'research'
               : 'search',
+          deps.images,
         ),
       )
     : { failure: new AppError('internal', CANT_CARRY_ON) };
@@ -477,6 +495,7 @@ export async function resumeTurn(
     retrieval: documents && { outcome: documents.outcome, wordsOnly: documents.wordsOnly },
     web: state?.web !== undefined,
     stores,
+    images: imageCount(route.input) > 0,
   });
 }
 
@@ -531,6 +550,8 @@ interface Finishing {
   readonly web: boolean;
   /** The tools' stores: what their calls to models cost is recorded with the turn's. */
   readonly stores: ToolStores | undefined;
+  /** The prompt showed the user's pictures. */
+  readonly images: boolean;
 }
 
 /**
@@ -603,9 +624,9 @@ async function finishTurn(
     sourced?.checks !== undefined || written.checks.length > 0
       ? [...(sourced?.checks ?? []), ...written.checks]
       : undefined;
-  // The answer was written from the user's memories or documents (ADR-016).
+  // The answer was written from the user's memories, documents or pictures (ADR-016).
   const privateContext =
-    usedMemories.length > 0 || passages.length > 0 || run?.readPrivate === true;
+    usedMemories.length > 0 || passages.length > 0 || run?.readPrivate === true || finishing.images;
   if (passages.some((passage) => passage.flagged) || flaggedPages > 0) {
     // A security event (SECURITY §6.4): the passage went in marked, and only as data.
     log('warn', 'flagged_passage_used', {
@@ -965,40 +986,58 @@ function routeAnswer(
     };
   }
   const research = run?.research === true;
-  const input = !run
-    ? prepared.input
-    : research
-      ? researchInput(prepared.input, run.nonce)
-      : agentInput(prepared.input, run.nonce, run.tools);
-  const demand = contextDemand(input);
   const room = run
     ? (run.roomTokens ?? (research ? RESEARCH_MIN_ROOM : minimumRoom(run.tools)))
     : 0;
-  const plan = routeModels(
-    {
-      purpose: 'chat',
-      text: input.message,
-      promptTokens: demand.promptTokens + room,
-      minimumPromptTokens: demand.minimumPromptTokens + room,
-      ...(run && !research && { needs: ['tools'] as const }),
-      // A run that reads the web wants a model suited to research.
-      ...(run && (research || readsWeb(run.tools)) && { webSearch: true }),
-      // A prompt with memories or passages from documents never goes to a provider that may
-      // train on it, nor does one whose history was written from them, nor a run whose tools
-      // read the user's documents (ADR-016).
-      privateContext:
-        input.memories !== undefined ||
-        (input.documents?.passages.length ?? 0) > 0 ||
-        began.private_context ||
-        (run !== undefined && readsUserData(run.tools)),
-      pinned: pinnedModel(began),
-    },
-    routeContext(deps, request, began),
-    deps.models.models,
-  );
+  const route = (parts: Omit<ContextInput, 'limits'>) => {
+    const input = !run
+      ? parts
+      : research
+        ? researchInput(parts, run.nonce)
+        : agentInput(parts, run.nonce, run.tools);
+    const demand = contextDemand(input);
+    const images = imageCount(input) > 0;
+    const plan = routeModels(
+      {
+        purpose: 'chat',
+        text: input.message,
+        promptTokens: demand.promptTokens + room,
+        minimumPromptTokens: demand.minimumPromptTokens + room,
+        // Images go only to a model that can see.
+        ...((images || (run && !research)) && {
+          needs: [
+            ...(run && !research ? (['tools'] as const) : []),
+            ...(images ? (['vision'] as const) : []),
+          ],
+        }),
+        // A run that reads the web wants a model suited to research.
+        ...(run && (research || readsWeb(run.tools)) && { webSearch: true }),
+        // A prompt with memories, passages from documents or the user's pictures never goes to
+        // a provider that may train on it, nor does one whose history was written from them,
+        // nor a run whose tools read the user's documents (ADR-016).
+        privateContext:
+          input.memories !== undefined ||
+          (input.documents?.passages.length ?? 0) > 0 ||
+          images ||
+          began.private_context ||
+          (run !== undefined && readsUserData(run.tools)),
+        pinned: pinnedModel(began),
+      },
+      routeContext(deps, request, began),
+      deps.models.models,
+    );
+    return { input, demand, plan, images };
+  };
+  let routed = route(prepared.input);
+  // Only earlier messages show images, and no model that can see is free: the answer is
+  // written without them, each named in its message instead.
+  if (routed.plan.models.length === 0 && routed.images && !prepared.input.images?.length) {
+    routed = route(withoutImages(prepared.input));
+  }
+  const { input, demand, plan } = routed;
   let failure: AppError | undefined;
   if (plan.models.length === 0) {
-    failure = noModelError(plan, deps.health.quota, deps.now());
+    failure = noModelError(plan, deps.health.quota, deps.now(), routed.images);
     if (research && failure.code === 'payload_too_large') {
       failure = new AppError('payload_too_large', TOO_LONG_TO_RESEARCH);
     }
@@ -1021,11 +1060,17 @@ function routeAnswer(
   };
 }
 
+/** The message sends pictures, and no model that can see them can take it. */
+export const NO_VISION_MODEL =
+  'No AI model that can see pictures is available right now. Try again in a few minutes, or ' +
+  'send the message without its pictures.';
+
 /** Why no model could take the turn, in words the user can act on. */
 function noModelError(
   plan: RoutePlan,
   quota: ReadonlyMap<string, ModelQuota>,
   now: number,
+  images = false,
 ): AppError {
   const reasons = new Set<Exclusion>(plan.excluded.map((entry) => entry.reason));
   if (reasons.has('exhausted') || reasons.has('minute_tokens')) {
@@ -1045,6 +1090,7 @@ function noModelError(
   if (reasons.has('too_small') && !reasons.has('breaker_open')) {
     return new AppError('payload_too_large', MESSAGE_TOO_LONG);
   }
+  if (images) return new AppError('provider_unavailable', NO_VISION_MODEL);
   return new AppError(
     'provider_unavailable',
     'The AI models are unavailable right now. Try again in a moment.',
@@ -1230,6 +1276,65 @@ function usable(message: ThreadRow): message is ThreadRow & { role: 'user' | 'as
   return message.role === 'assistant' && ['complete', 'cancelled'].includes(message.status);
 }
 
+/**
+ * A message of the thread as the prompt holds it. A user message shows the images it sent that
+ * were read, and names in its text any that weren't (shownImageIds leaves out older ones when
+ * the prompt has no room for them).
+ */
+function withImages(
+  message: ThreadRow & { role: 'user' | 'assistant' },
+  images: ReadonlyMap<string, ChatImage> | undefined,
+): ChatMessage {
+  const sent = message.role === 'user' ? (message.images ?? []) : [];
+  if (message.role === 'assistant' || sent.length === 0) {
+    return { role: message.role, content: message.content };
+  }
+  const shown = sent.flatMap(({ id }) => {
+    const image = images?.get(id);
+    return image ? [image] : [];
+  });
+  const missing = sent.length - shown.length;
+  const content =
+    missing === 0 ? message.content : `${message.content}\n\n${imagesNotShown(missing)}`;
+  return shown.length > 0 ? { role: 'user', content, images: shown } : { role: 'user', content };
+}
+
+/**
+ * The thread as a prompt can hold it, oldest first: the messages after the summary's boundary
+ * and the message being answered. Its images are the only ones worth reading for the prompt.
+ */
+export function promptThread(began: TurnContext): ThreadRow[] {
+  const question = began.thread.at(-1);
+  return [
+    ...afterSummary(began, began.thread.slice(0, -1)).messages,
+    ...(question ? [question] : []),
+  ];
+}
+
+/** How many images a prompt's parts show. */
+function imageCount(input: Omit<ContextInput, 'limits'> | undefined): number {
+  if (!input) return 0;
+  return input.history.reduce(
+    (total, message) => total + (message.role === 'user' ? (message.images?.length ?? 0) : 0),
+    input.images?.length ?? 0,
+  );
+}
+
+/** The prompt's parts with no images: each is named in its message's text instead. */
+function withoutImages(input: Omit<ContextInput, 'limits'>): Omit<ContextInput, 'limits'> {
+  const named = (content: string, count: number) =>
+    count === 0 ? content : `${content}\n\n${imagesNotShown(count)}`;
+  return {
+    ...input,
+    history: input.history.map((message) =>
+      message.role === 'user' && message.images
+        ? { role: 'user', content: named(message.content, message.images.length) }
+        : message,
+    ),
+    images: undefined,
+  };
+}
+
 /** The thread's messages after the summary's boundary, when the boundary is on this thread. */
 function afterSummary(began: TurnContext, thread: readonly ThreadRow[]) {
   const boundary =
@@ -1294,12 +1399,15 @@ function contextInput(
   documents: ContextInput['documents'],
   /** How the answer uses the web: the prompt says what it can do. */
   web: WebMode | undefined,
+  /** The images the prompt shows, by id. */
+  images: ReadonlyMap<string, ChatImage> | undefined,
 ): Omit<ContextInput, 'limits'> {
   const question = began.thread.at(-1);
   if (question?.role !== 'user') {
     throw new Error('The thread must end with the message being answered');
   }
   const { summary, messages } = afterSummary(began, began.thread.slice(0, -1));
+  const asked = withImages({ ...question, role: 'user' }, images);
   return {
     system: chatSystemPrompt({
       now,
@@ -1312,8 +1420,9 @@ function contextInput(
     }),
     instructions: began.preferences?.custom_instructions,
     summary,
-    history: messages.map(({ role, content }): ChatMessage => ({ role, content })),
-    message: question.content,
+    history: messages.map((message) => withImages(message, images)),
+    message: asked.content,
+    ...(asked.role === 'user' && asked.images && { images: asked.images }),
     ...(memories && { memories }),
     ...(documents && { documents }),
   };

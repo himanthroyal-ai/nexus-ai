@@ -90,7 +90,7 @@ describe('Web in the message box', () => {
       screen
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label') ?? button.textContent),
-    ).toEqual(['Attach a document', 'Web: off', 'Docs: off']);
+    ).toEqual(['Attach files', 'Web: off', 'Docs: off']);
   });
 
   it('asks the server for search or research, and for nothing with Web off', () => {

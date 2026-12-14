@@ -34,6 +34,7 @@ function message(
     fallback: null,
     memories: [],
     forgottenMemories: 0,
+    images: [],
     citations: [],
     checks: [],
     run: null,
@@ -388,10 +389,17 @@ describe('shownThread', () => {
       turn: {
         assistantId: null,
         stopping: false,
-        question: { content: 'Hi', parentId: null },
+        question: { content: 'Hi', parentId: null, images: [] },
         afterId: null,
       },
     });
+    const image = {
+      id: '00000000-0000-4000-8000-0000000000a1',
+      mimeType: 'image/png' as const,
+      width: 300,
+      height: 7,
+    };
+    expect(firstTurnState('What is this?', [image]).turn?.question?.images).toEqual([image]);
   });
 });
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { IMAGE_LIMITS, MessageImageSchema } from './attachments';
 import { DocumentScopeSchema } from './documents';
 import { UsedMemorySchema } from './memories';
 import { CheckSchema, CitationSchema, FallbackReasonSchema, StepEventSchema } from './sse';
@@ -90,6 +91,8 @@ export const MessageSchema = z.object({
   parentId: z.uuid().nullable(),
   role: z.enum(['user', 'assistant']),
   content: z.string(),
+  /** The images a user message sent, in order. */
+  images: z.array(MessageImageSchema),
   status: MessageStatusSchema,
   /** Why an answer failed: an error code from @nexus/shared. */
   errorCode: z.string().nullable(),
@@ -136,6 +139,15 @@ export const SendMessageSchema = z.strictObject({
    * new text with the edited message's parent, which adds a sibling.
    */
   parentId: z.uuid().nullable(),
+  /**
+   * The images the message sends, in order: uploaded and ready (/api/v1/attachments). An edit
+   * may send its conversation's images again.
+   */
+  attachments: z
+    .array(z.uuid())
+    .max(IMAGE_LIMITS.maxPerMessage, 'A message can send up to 4 pictures.')
+    .refine((ids) => new Set(ids).size === ids.length, 'Each picture can be sent once.')
+    .optional(),
   /** Docs on: answer from these documents, citing them. Absent: Docs off. */
   documents: DocumentScopeSchema.optional(),
   /** Web on: the answer may search the web and read pages, citing them. Absent: Web off. */

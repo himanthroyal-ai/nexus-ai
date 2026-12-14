@@ -34,7 +34,7 @@ import { BEARER, NOT_FOUND, RUN_REFUSALS, SIGNED_IN_ERRORS, TURN_REFUSALS } from
 // One literal string, so postgrest-js can infer the row type from it. The rating is the
 // caller's own: Row Level Security shows nobody else's.
 const MESSAGE_COLUMNS =
-  'id, parent_id, role, content, status, error_code, model, provider, input_tokens, output_tokens, latency_ms, created_at, fallback_from, fallback_reason, checks, message_feedback(rating, reason), message_citations(ordinal, source_type, url, title, quote, verified, document_chunks(document_id, page_start, ordinal), memory_items(id, kind, content)), agent_runs(id, status, created_at, tool_executions(step, kind, tool_id, tool_name, status, summary, action, input, output, error, latency_ms))';
+  'id, parent_id, role, content, status, error_code, model, provider, input_tokens, output_tokens, latency_ms, created_at, fallback_from, fallback_reason, checks, message_feedback(rating, reason), message_attachments(position, attachments(id, mime_type, width, height)), message_citations(ordinal, source_type, url, title, quote, verified, document_chunks(document_id, page_start, ordinal), memory_items(id, kind, content)), agent_runs(id, status, created_at, tool_executions(step, kind, tool_id, tool_name, status, summary, action, input, output, error, latency_ms))';
 /** The newest messages a conversation shows. Older ones stay saved. */
 const MAX_MESSAGES = 500;
 
@@ -57,6 +57,10 @@ type MessageRow = Pick<
   | 'checks'
 > & {
   message_feedback: Pick<Tables<'message_feedback'>, 'rating' | 'reason'> | null;
+  /** The images a user message sent. */
+  message_attachments: (Pick<Tables<'message_attachments'>, 'position'> & {
+    attachments: Pick<Tables<'attachments'>, 'id' | 'mime_type' | 'width' | 'height'> | null;
+  })[];
   /**
    * Its sources. A memory's is null once the memory is forgotten; a passage's, with its title
    * and quote, once its document is deleted.
@@ -168,6 +172,17 @@ function isEmptyObject(value: Json): boolean {
   );
 }
 
+/** A user message's images, in order. A sent image is always ready, with its size known. */
+function imagesOf(row: MessageRow) {
+  return [...row.message_attachments]
+    .sort((a, b) => a.position - b.position)
+    .flatMap(({ attachments: image }) =>
+      image
+        ? [{ id: image.id, mimeType: image.mime_type, width: image.width, height: image.height }]
+        : [],
+    );
+}
+
 // The database checks role and status; parsing also narrows them to the contract's types.
 function toMessage(row: MessageRow): Message {
   const used = row.message_citations
@@ -178,6 +193,7 @@ function toMessage(row: MessageRow): Message {
     parentId: row.parent_id,
     role: row.role,
     content: row.content,
+    images: imagesOf(row),
     status: row.status,
     errorCode: row.error_code,
     model: row.model,
@@ -471,11 +487,12 @@ export function registerMessageRoutes(app: OpenAPIHono<AuthedEnv>): void {
 
   app.openapi(sendMessageRoute, (c) => {
     const { id } = c.req.valid('param');
-    const { content, parentId, documents, web, research } = c.req.valid('json');
+    const { content, parentId, attachments, documents, web, research } = c.req.valid('json');
     return startTurn(c.env, c.var.user, c.var.traceId, c.req.raw, id, {
       kind: 'send',
       content,
       parentId,
+      attachments,
       documents,
       web,
       research,

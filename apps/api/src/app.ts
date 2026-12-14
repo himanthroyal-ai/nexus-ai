@@ -6,6 +6,7 @@ import type { AuthOptions } from './middleware/auth';
 import { devCors } from './middleware/dev-cors';
 import { requestContext } from './middleware/request-context';
 import { apiSecurityHeaders } from './middleware/security-headers';
+import { attachmentRoutes } from './routes/attachments';
 import { conversationRoutes } from './routes/conversations';
 import { documentRoutes } from './routes/documents';
 import { registerHealthRoutes } from './routes/health';
@@ -48,6 +49,7 @@ export function createApp(options: AppOptions = {}): OpenAPIHono<AppEnv> {
   v1.route('/models', modelRoutes(options.auth));
   v1.route('/memories', memoryRoutes(options.auth));
   v1.route('/documents', documentRoutes(options.auth));
+  v1.route('/attachments', attachmentRoutes(options.auth));
   v1.route('/knowledge-bases', knowledgeBaseRoutes(options.auth));
   app.route('/api/v1', v1);
 

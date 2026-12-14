@@ -51,6 +51,7 @@ const ANSWER: ChatMessage = {
   fallback: null,
   memories: [],
   forgottenMemories: 0,
+  images: [],
   citations: [],
   checks: [],
   run: { id: RUN, status: 'succeeded', steps: [calculated] },

@@ -456,11 +456,25 @@ function requestBody(
 /**
  * A message as OpenAI's format has it. Only the fields each role needs: Groq rejects `name`.
  * An assistant message that called tools keeps its text even when that is empty: the format
- * allows `content: null` there, but Workers AI's gpt-oss refuses it.
+ * allows `content: null` there, but Workers AI's gpt-oss refuses it. A user message with
+ * images sends parts: its text, then each image as a data URL (Workers AI's Gemma 4 takes
+ * them, live check 2026-12-15; so do Gemini's and Ollama's OpenAI endpoints).
  */
-function wireMessage(message: ChatMessage): Record<string, unknown> {
+export function wireMessage(message: ChatMessage): Record<string, unknown> {
   if (message.role === 'tool') {
     return { role: 'tool', tool_call_id: message.toolCallId, content: message.content };
+  }
+  if (message.role === 'user' && message.images && message.images.length > 0) {
+    return {
+      role: 'user',
+      content: [
+        { type: 'text', text: message.content },
+        ...message.images.map((image) => ({
+          type: 'image_url',
+          image_url: { url: `data:${image.mimeType};base64,${image.data}` },
+        })),
+      ],
+    };
   }
   const calls = message.role === 'assistant' ? (message.toolCalls ?? []) : [];
   if (calls.length > 0) {

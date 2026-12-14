@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { ModelOption } from '@nexus/shared';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ fetchModels: vi.fn() }));
 vi.mock('@/lib/chat/api', () => api);
@@ -54,6 +54,12 @@ async function showPicker(value: string) {
 function openMenu(name: string) {
   fireEvent.keyDown(screen.getByRole('button', { name }), { key: 'Enter' });
 }
+
+// The first load compiles the picker and its menus, which takes seconds on a busy computer:
+// done once here, with time of its own, so each test's fresh copy only runs compiled code.
+beforeAll(async () => {
+  await import('@/components/chat/model-picker');
+}, 60_000);
 
 beforeEach(() => {
   vi.resetModules();

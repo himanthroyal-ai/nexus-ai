@@ -1,7 +1,13 @@
 'use client';
 
 import { messageTree } from '@nexus/core';
-import { AUTO_MODEL, type Citation, type FeedbackRequest, type StreamEvent } from '@nexus/shared';
+import {
+  AUTO_MODEL,
+  type Citation,
+  type FeedbackRequest,
+  type MessageImage,
+  type StreamEvent,
+} from '@nexus/shared';
 import { MessageSquareOffIcon, XIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -40,7 +46,10 @@ import {
   updateConversation,
 } from '@/lib/chat/api';
 import { readTurnEvents } from '@/lib/chat/events';
+import { ACCEPTED_EXTENSIONS } from '@/lib/documents/labels';
 import { requestScope, type DocsChoice } from '@/lib/documents/scope';
+import { rememberPicture } from '@/lib/images/file-cache';
+import { isPicture, PICTURE_ACCEPT } from '@/lib/images/prepare';
 import {
   chatReducer,
   EMPTY_CHAT,
@@ -53,6 +62,12 @@ import { AssistantMessage } from './assistant-message';
 import { Composer } from './composer';
 import { DocsChips, DocsControls, useDocsChoice } from './docs-controls';
 import { ModelPicker } from './model-picker';
+import {
+  MessagePictures,
+  PictureChips,
+  usePictureAttachments,
+  type ReadyPicture,
+} from './picture-attachments';
 import { UserMessage } from './user-message';
 import { webRequest, WebMenu, type WebChoice } from './web-menu';
 import { Welcome } from './welcome';
@@ -66,6 +81,8 @@ interface FirstMessage {
   readonly documents: DocsChoice | null;
   /** How the answer uses the web: not at all, searched, or researched. */
   readonly web: WebChoice;
+  /** Pictures it sends. */
+  readonly pictures: readonly ReadyPicture[];
 }
 
 /** New conversations, handed from the new-chat screen to the conversation's own screen. */
@@ -74,6 +91,8 @@ const firstMessages = new Map<string, FirstMessage>();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Nothing waiting: the start of a screen's queue of model changes. */
 const SETTLED: Promise<void> = Promise.resolve();
+/** The paperclip picks documents and pictures alike. */
+const ATTACH_ACCEPT = `${ACCEPTED_EXTENSIONS},${PICTURE_ACCEPT}`;
 /** After a cut-off stream, the server needs a moment to save what was written. */
 const REFRESH_AFTER_CUT_MS = 2_000;
 
@@ -120,7 +139,12 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     conversationId === null ? undefined : firstMessages.get(conversationId),
   );
   const [state, dispatch] = useReducer(chatReducer, first, (handoff) =>
-    handoff === undefined ? EMPTY_CHAT : firstTurnState(handoff.content),
+    handoff === undefined
+      ? EMPTY_CHAT
+      : firstTurnState(
+          handoff.content,
+          handoff.pictures.map((picture) => picture.image),
+        ),
   );
   const [load, setLoad] = useState<LoadState>(() => {
     if (conversationId === null || first !== undefined) return { status: 'ready' };
@@ -137,6 +161,21 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
   const [model, setModel] = useState<string | null>(first?.model ?? null);
   // Docs stays as chosen for the next messages, and on to the conversation a new chat creates.
   const docs = useDocsChoice(first?.documents ?? null);
+  // Pictures for the next message, sent with it.
+  const pictures = usePictureAttachments();
+  const restorePictures = pictures.restore;
+  const userId = auth.status === 'signed_in' ? auth.user.id : null;
+  const attachFiles = (files: readonly File[]) => {
+    const picked = files.filter(isPicture);
+    const documents = files.filter((file) => !isPicture(file));
+    if (picked.length > 0) pictures.attach(picked);
+    if (documents.length > 0) docs.attach(documents);
+  };
+  /** Pictures being sent are shown from the files at hand, not downloaded again. */
+  const remember = (sent: readonly ReadyPicture[]) => {
+    if (userId === null) return;
+    for (const picture of sent) rememberPicture(userId, picture.image.id, picture.file);
+  };
   // So does Web; until switched, it is as the user's preference says (null: not switched).
   const [webChoice, setWebChoice] = useState<WebChoice | null>(first?.web ?? null);
   const web: WebChoice =
@@ -291,12 +330,15 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
       parentId: null,
       ...(documents ? { documents } : {}),
       ...webRequest(first.web),
+      ...attachmentsOf(first.pictures.map((picture) => picture.image)),
     };
     void runTurn(id, (signal) => sendMessage(id, message, signal)).then((sent) => {
       // A refused first message goes back into the composer, to try again.
-      if (!sent && mounted.current) setDraft((current) => (current === '' ? content : current));
+      if (sent || !mounted.current) return;
+      setDraft((current) => (current === '' ? content : current));
+      restorePictures(first.pictures);
     });
-  }, [conversationId, first, runTurn]);
+  }, [conversationId, first, runTurn, restorePictures]);
 
   // Leaving the screen stops the answer being written (and the server saves it as stopped).
   // The check waits a tick: development's Strict Mode unmounts and remounts once at start.
@@ -324,25 +366,39 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
 
   const startConversation = async (content: string) => {
     setCreating(true);
+    // Taken now, so a picture removed while the conversation is created can't be sent.
+    const sent = pictures.take();
     try {
       const conversation = await createConversation(
         model === null ? {} : { modelPreference: model },
       );
       upsert(conversation);
+      remember(sent);
       firstMessages.set(conversation.id, {
         content,
         model: conversation.modelPreference,
         documents: docs.choice,
         web,
+        pictures: sent,
       });
       router.replace(`/chat?id=${conversation.id}`);
     } catch (error) {
       setCreating(false);
       setNotice(noticeFor(error));
+      pictures.restore(sent);
     }
   };
 
-  const send = (content: string, parentId: string | null, fromComposer: boolean) => {
+  /**
+   * Sends a message: from the composer, with the pictures attached there, or an edit, with the
+   * pictures its message sent (`images`).
+   */
+  const send = (
+    content: string,
+    parentId: string | null,
+    fromComposer: boolean,
+    images: readonly MessageImage[] = [],
+  ) => {
     if (busy || creating) return;
     setNotice(null);
     setEditingId(null);
@@ -353,18 +409,33 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     }
     const id = conversationId;
     if (fromComposer) setDraft('');
+    const taken = fromComposer ? pictures.take() : [];
+    remember(taken);
+    const sentImages = fromComposer ? taken.map((picture) => picture.image) : images;
     const documents = requestScope(docs.choice);
-    dispatch({ type: 'turn_requested', question: { content, parentId }, afterId: parentId });
+    dispatch({
+      type: 'turn_requested',
+      question: { content, parentId, images: sentImages },
+      afterId: parentId,
+    });
     void runTurn(id, async (signal) => {
       await modelSaves.current.queue;
       return sendMessage(
         id,
-        { content, parentId, ...(documents ? { documents } : {}), ...webRequest(web) },
+        {
+          content,
+          parentId,
+          ...(documents ? { documents } : {}),
+          ...webRequest(web),
+          ...attachmentsOf(sentImages),
+        },
         signal,
       );
     }).then((sent) => {
       // A refused message goes back into the composer, unless something new was typed.
-      if (!sent && fromComposer) setDraft((current) => (current === '' ? content : current));
+      if (sent || !fromComposer) return;
+      setDraft((current) => (current === '' ? content : current));
+      pictures.restore(taken);
     });
   };
 
@@ -525,9 +596,10 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
                   composerRef.current?.focus();
                 }}
                 onSubmitEdit={(content) => {
-                  send(content, message.parentId, false);
+                  send(content, message.parentId, false, message.images);
                 }}
                 onSelectVersion={selectVersion}
+                userId={userId}
               />
             ) : (
               <AssistantMessage
@@ -559,7 +631,12 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
           </li>
         ))}
         {pending?.question ? (
-          <li className="flex justify-end">
+          <li className="flex flex-col items-end gap-1">
+            <MessagePictures
+              images={pending.question.images ?? []}
+              userId={userId}
+              className="max-w-[85%] opacity-80"
+            />
             <div className="max-w-[85%] rounded-2xl border border-input bg-surface-2 px-4 py-2.5 text-[15px] leading-relaxed break-words whitespace-pre-wrap opacity-80">
               {pending.question.content}
             </div>
@@ -615,7 +692,15 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
             onStop={stop}
             busy={busy}
             stopping={state.turn?.stopping ?? false}
-            waiting={creating || load.status !== 'ready' || docs.adding}
+            waiting={creating || load.status !== 'ready' || docs.adding || pictures.adding}
+            placeholder={
+              pictures.ready === 0
+                ? undefined
+                : pictures.ready === 1
+                  ? 'Ask about the picture'
+                  : 'Ask about the pictures'
+            }
+            onFiles={creating || load.status !== 'ready' ? undefined : attachFiles}
             onEditLast={
               lastQuestion
                 ? () => {
@@ -624,12 +709,19 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
                 : undefined
             }
             textareaRef={composerRef}
-            above={<DocsChips docs={docs} />}
+            above={
+              <>
+                <PictureChips pictures={pictures} />
+                <DocsChips docs={docs} />
+              </>
+            }
             controls={
               <>
                 <DocsControls
                   docs={docs}
                   disabled={creating || load.status !== 'ready'}
+                  onAttach={attachFiles}
+                  accept={ATTACH_ACCEPT}
                   beside={
                     <WebMenu
                       choice={web}
@@ -659,6 +751,11 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
       />
     </div>
   );
+}
+
+/** The pictures a message sends, as its request names them. */
+function attachmentsOf(images: readonly MessageImage[]): { attachments?: string[] } {
+  return images.length === 0 ? {} : { attachments: images.map((image) => image.id) };
 }
 
 function NoticeBar({

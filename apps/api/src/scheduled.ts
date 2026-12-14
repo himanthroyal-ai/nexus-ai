@@ -1,10 +1,10 @@
-import { documentFiles, systemRepo } from './db/system-repo';
+import { attachmentFiles, documentFiles, systemRepo } from './db/system-repo';
 import { log, serializeError } from './log';
 
 /**
  * Hourly, at seven past (wrangler.jsonc `triggers`): model_usage rolled up into daily totals,
- * expired memories deleted, abandoned uploads and orphaned files cleared, and agent runs left
- * behind ended.
+ * expired memories deleted, abandoned uploads and orphaned files cleared (documents and
+ * pictures), and agent runs left behind ended.
  */
 export const USAGE_ROLLUP_CRON = '7 * * * *';
 
@@ -40,6 +40,15 @@ export async function runScheduled(cron: string, env: Cloudflare.Env): Promise<v
     log('info', 'documents_cleaned', { abandoned, files: paths.length });
   } catch (error) {
     log('error', 'document_cleanup_failed', { error: serializeError(error) });
+  }
+  try {
+    // Pictures never sent for a day are deleted; their files, and any picture file nothing
+    // owns (its conversation or account was deleted), go next.
+    const { abandoned, paths } = await system.cleanupAttachments();
+    if (paths.length > 0) await attachmentFiles(env).remove(paths);
+    log('info', 'images_cleaned', { abandoned, files: paths.length });
+  } catch (error) {
+    log('error', 'image_cleanup_failed', { error: serializeError(error) });
   }
   try {
     // A run still working after an hour was left by a request that died; one paused for an

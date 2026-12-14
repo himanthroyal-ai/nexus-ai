@@ -428,6 +428,20 @@ If retrieval finds nothing relevant, the answer says so instead of guessing. Not
 - Keyless Jina Reader only for JavaScript-rendered pages.
 - Readability + linkedom is avoided in the Worker; estimates put it at 20–40 ms CPU per page.
 
+### Images *(Phase 8, task 5)*
+
+A message can send up to 4 pictures, attached with the message box's paperclip ("Attach files", which takes documents too), pasted, or dropped on it.
+
+1. **In the browser** (`apps/web/lib/images`): each picture is decoded (turned as its camera saw it), drawn at most 1,280 px on its longer side, and saved again: JPEG at 0.85, or PNG when it has see-through pixels (WebP if that PNG passes 5 MB). Only pixels leave the device, so a photo's location and camera details stay behind, and a phone photo of several MB uploads as a few hundred KB.
+2. **Start** (`POST /api/v1/attachments`): `create_attachment` checks the person's limits (40 a day, 20 not yet sent, 100 MB in all) and returns the picture's id and a signed upload link to the private `attachments` bucket. The browser uploads to Storage directly, with progress shown on the picture's chip.
+3. **Complete** (`POST /attachments/{id}/complete`): the Worker reads what arrived from its own bytes: its size, then its first 128 KB for the PNG, JPEG or WebP header (`packages/core/src/images/info.ts`; nothing is decoded). A file over 5 MB or 2,048 px, or whose bytes aren't the type it was started as, is deleted with its record and refused with the reason. Otherwise the picture is ready, with its dimensions.
+4. **Send:** the message names its pictures by id. `begin_turn` links them to the message in the same transaction (DATABASE_DESIGN §13); an edit sends its message's pictures again, by the same ids, and a regenerated answer sees its question's.
+5. **The prompt** (`apps/api/src/turn/images.ts`): `turn_context` lists each thread message's pictures. The newest messages' pictures are shown, at most 4 in all, and a message shows all of its pictures or none (`shownImageIds`). The Worker looks them up with the user's own token and reads their files; a picture missing or unreadable is left out and logged (`images_missing`, `image_not_read`), and the turn goes on. A user message carries its pictures as OpenAI-style content parts (`image_url` with a data URL), which Workers AI, Groq and Ollama all accept.
+6. **Routing:** a prompt with pictures needs the `vision` capability and counts as private context (ADR-016), so today it goes to Workers AI's Gemma 4 26B. Each picture is estimated at 1,200 tokens in the context budget (§8); Gemma was measured at about 280 tokens and 3 neurons for any picture of this size. If no model that can see is free, a turn whose pictures are all in earlier messages is answered without them, the prompt saying where each was; a turn whose own message has pictures fails with "No AI model that can see pictures is available right now…". Once a model has seen a conversation's pictures, the conversation is marked private.
+7. **On screen:** a sent message shows its pictures above its text, each opening at full size. A picture is downloaded once, through a one-minute signed link (`GET /attachments/{id}/file`), and kept in the browser's Cache Storage for its owner (§11 of SECURITY); one just sent is shown from the file at hand.
+
+**Cleanup:** a picture taken off the message box is deleted at once, and those left there when the screen closes too. The hourly job deletes pictures never sent after a day, and files no picture owns after an hour (`attachment_cleanup`). A sent picture goes with its conversation.
+
 ## 10. Observability and evaluation
 
 - **Tracing:**

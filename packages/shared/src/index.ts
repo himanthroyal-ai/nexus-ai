@@ -1,4 +1,5 @@
 export * from './account';
+export * from './attachments';
 export * from './conversations';
 export * from './documents';
 export * from './errors';

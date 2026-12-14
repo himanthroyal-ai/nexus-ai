@@ -6,6 +6,7 @@ import {
   type ErrorBody,
   type Feedback,
   type Message,
+  type MessageImage,
   type MessageList,
   type RunStep,
   type StreamEvent,
@@ -19,8 +20,15 @@ export interface ChatMessage extends Message {
   readonly interrupted?: boolean | undefined;
 }
 
-/** What the user sent: the new message and its parent, or null for a regenerated answer. */
-export type Question = { readonly content: string; readonly parentId: string | null } | null;
+/**
+ * What the user sent: the new message, its pictures and its parent, or null for a regenerated
+ * answer.
+ */
+export type Question = {
+  readonly content: string;
+  readonly parentId: string | null;
+  readonly images?: readonly MessageImage[] | undefined;
+} | null;
 
 /** The user's answer to a task's request to do something: approve it or deny it. */
 export type Decision = NonNullable<ContinueRun['decision']>;
@@ -101,6 +109,7 @@ export function awaitedStep(run: AnswerRun | null): RunStep | undefined {
 /** Fields of a message the stream doesn't fill in. */
 const BLANK = {
   content: '',
+  images: [] as Message['images'],
   errorCode: null,
   model: null,
   provider: null,
@@ -204,6 +213,7 @@ function onEvent(state: ChatState, event: StreamEvent, now: string): ChatState {
           parentId: question.parentId,
           role: 'user',
           content: question.content,
+          images: [...(question.images ?? [])],
           status: 'complete',
           createdAt: now,
         });
@@ -439,8 +449,8 @@ function requested(question: Question, afterId: string | null): TurnProgress {
 }
 
 /** The state of a brand-new conversation whose first message is being sent. */
-export function firstTurnState(content: string): ChatState {
-  return { ...EMPTY_CHAT, turn: requested({ content, parentId: null }, null) };
+export function firstTurnState(content: string, images: readonly MessageImage[] = []): ChatState {
+  return { ...EMPTY_CHAT, turn: requested({ content, parentId: null, images }, null) };
 }
 
 /**

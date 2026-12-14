@@ -107,11 +107,17 @@ export function DocsControls({
   docs,
   disabled = false,
   beside,
+  onAttach = docs.attach,
+  accept = ACCEPTED_EXTENSIONS,
 }: {
   readonly docs: DocsState;
   readonly disabled?: boolean;
   /** Other switches, between the attach button and the Docs menu (UI_DESIGN §3: Web). */
   readonly beside?: ReactNode;
+  /** What picked files go to: documents, unless pictures can be attached too. */
+  readonly onAttach?: (files: readonly File[]) => void;
+  /** The file picker's types. */
+  readonly accept?: string;
 }) {
   const { library, reload } = useDocuments();
   const picker = useRef<HTMLInputElement>(null);
@@ -130,7 +136,7 @@ export function DocsControls({
         variant="ghost"
         size="icon-sm"
         className="rounded-full text-muted-foreground"
-        aria-label="Attach a document"
+        aria-label="Attach files"
         disabled={disabled}
         onClick={chooseFile}
       >
@@ -140,13 +146,13 @@ export function DocsControls({
         ref={picker}
         type="file"
         multiple
-        accept={ACCEPTED_EXTENSIONS}
+        accept={accept}
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"
         onChange={(event) => {
           const { files } = event.target;
-          if (files && files.length > 0) docs.attach(Array.from(files));
+          if (files && files.length > 0) onAttach(Array.from(files));
           event.target.value = '';
         }}
       />
@@ -274,7 +280,7 @@ export function DocsControls({
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={chooseFile}>
             <PaperclipIcon aria-hidden="true" />
-            Attach a file…
+            Attach files…
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
             <Link href="/knowledge">

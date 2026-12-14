@@ -16,12 +16,27 @@ export interface ToolCall {
   readonly arguments: string;
 }
 
+/** The image types a model is shown: what the browser saves an attached image as. */
+export type ImageMimeType = 'image/png' | 'image/jpeg' | 'image/webp';
+
+/** An image a user message shows the model: the file's bytes, base64-encoded. */
+export interface ChatImage {
+  readonly mimeType: ImageMimeType;
+  readonly data: string;
+}
+
 /**
- * A message of the conversation. An assistant message may call tools, and each call's result
- * comes back as a `tool` message that names the call.
+ * A message of the conversation. A user message may show images, which only a model that can
+ * see takes (the `vision` capability). An assistant message may call tools, and each call's
+ * result comes back as a `tool` message that names the call.
  */
 export type ChatMessage =
-  | { readonly role: 'system' | 'user'; readonly content: string }
+  | { readonly role: 'system'; readonly content: string }
+  | {
+      readonly role: 'user';
+      readonly content: string;
+      readonly images?: readonly ChatImage[] | undefined;
+    }
   | {
       readonly role: 'assistant';
       readonly content: string;

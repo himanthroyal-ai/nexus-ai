@@ -14,6 +14,7 @@ import {
 import { fetchMe } from '@/lib/api';
 import { authClient } from '@/lib/auth';
 import { forgetDocumentFiles } from '@/lib/documents/file-cache';
+import { forgetPictureFiles } from '@/lib/images/file-cache';
 import { AUTH_CONFIGURED } from '@/lib/config';
 
 export interface SignedInUser {
@@ -71,8 +72,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data } = authClient().onAuthStateChange((_event, session) => {
       const next = toUser(session);
       setUser((current) => (sameUser(current, next) ? current : next));
-      // Document files kept in this browser belong to whoever is signed in, and no one else.
+      // Files kept in this browser belong to whoever is signed in, and no one else.
       void forgetDocumentFiles(next?.id);
+      void forgetPictureFiles(next?.id);
     });
     return () => {
       data.subscription.unsubscribe();

@@ -1,5 +1,11 @@
 import { AppError, isAppError, type AgentStep, type FoundPassage } from '@nexus/core';
-import { DOCUMENT_LIMITS, type Check, type FallbackNotice, type MemoryKind } from '@nexus/shared';
+import {
+  DOCUMENT_LIMITS,
+  IMAGE_LIMITS,
+  type Check,
+  type FallbackNotice,
+  type MemoryKind,
+} from '@nexus/shared';
 import type { PostgrestError } from '@supabase/postgrest-js';
 import { z } from 'zod';
 import type { Database, Json, Tables } from './database.types';
@@ -207,6 +213,20 @@ const CleanupSchema = z.object({
   paths: z.array(z.string()),
 });
 export type DocumentCleanup = z.infer<typeof CleanupSchema>;
+
+/** An image (attachments): its file's path, and its size in pixels once the file has arrived. */
+const AttachmentRecordSchema = z.object({
+  id: z.string(),
+  conversation_id: z.string().nullable(),
+  storage_path: z.string(),
+  mime_type: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+  size_bytes: z.number(),
+  status: z.enum(['uploading', 'ready']),
+  width: z.number().nullable(),
+  height: z.number().nullable(),
+  created_at: z.string(),
+});
+export type AttachmentRecord = z.infer<typeof AttachmentRecordSchema>;
 
 /** What the hourly cleanup of agent runs did: runs left behind it ended, and old ones deleted. */
 const AgentCleanupSchema = z.object({
@@ -427,6 +447,44 @@ const DOCUMENT_ERRORS: Readonly<Record<string, () => AppError>> = {
   invalid_document: () => new AppError('bad_request', 'The document details are invalid.'),
 };
 
+export const ATTACHMENT_NOT_FOUND = 'That picture isn’t here. It may have been deleted.';
+
+/** The image functions raise named exceptions too. */
+const ATTACHMENT_ERRORS: Readonly<Record<string, () => AppError>> = {
+  onboarding_required: () =>
+    new AppError('forbidden', 'Finish setting up your account before you attach pictures.'),
+  invalid_image: () => new AppError('bad_request', 'The picture’s details are invalid.'),
+  image_daily_limit_reached: () =>
+    new AppError(
+      'quota_exhausted',
+      `You can attach up to ${count(IMAGE_LIMITS.maxPerDay)} pictures a day. The count resets ` +
+        'at midnight UTC.',
+      { retryable: false },
+    ),
+  image_unsent_limit_reached: () =>
+    new AppError(
+      'conflict',
+      `Up to ${count(IMAGE_LIMITS.maxUnsent)} pictures can wait to be sent. Send or remove ` +
+        'some first.',
+    ),
+  image_storage_limit_reached: () =>
+    new AppError(
+      'conflict',
+      `Your pictures can take up to ${count(IMAGE_LIMITS.maxStorageBytes / 1024 / 1024)} MB. ` +
+        'Delete conversations with pictures to make room.',
+    ),
+  attachment_not_found: () => new AppError('not_found', ATTACHMENT_NOT_FOUND),
+  attachment_sent: () =>
+    new AppError('conflict', 'This picture was sent, so it stays with its conversation.'),
+};
+
+function attachmentFailure(error: PostgrestError, status: number): Error {
+  return (
+    ATTACHMENT_ERRORS[error.message]?.() ??
+    dbFailure(error, status, { notFound: ATTACHMENT_NOT_FOUND })
+  );
+}
+
 function documentFailure(error: PostgrestError, status: number): Error {
   return (
     DOCUMENT_ERRORS[error.message]?.() ?? dbFailure(error, status, { notFound: DOCUMENT_NOT_FOUND })
@@ -511,6 +569,21 @@ export interface SystemRepo {
   deleteDocument(ownerId: string, documentId: string): Promise<string | null>;
   /** Deletes abandoned uploads; returns them and the files no document owns (hourly). */
   cleanupDocuments(limit?: number): Promise<DocumentCleanup>;
+  /**
+   * Starts an image upload, within the owner's limits, with the type and size the browser
+   * declared; its file goes to the returned path.
+   */
+  createAttachment(ownerId: string, mimeType: string, sizeBytes: number): Promise<AttachmentRecord>;
+  /** Marks an image ready, with what the server read from its file. Ready ones stay as they are. */
+  finishAttachment(
+    ownerId: string,
+    attachmentId: string,
+    file: { readonly sizeBytes: number; readonly width: number; readonly height: number },
+  ): Promise<AttachmentRecord>;
+  /** Deletes an image not yet sent; returns its file's path. */
+  deleteAttachment(ownerId: string, attachmentId: string): Promise<string>;
+  /** Deletes images never sent; returns them and the files no image owns (hourly). */
+  cleanupAttachments(limit?: number): Promise<DocumentCleanup>;
   /**
    * Ends agent runs left behind (by a request that died, or a user who never came back),
    * closing their answers, and deletes runs that ended over 30 days ago (hourly).
@@ -795,6 +868,46 @@ export function systemRepo(env: Cloudflare.Env): SystemRepo {
       return CleanupSchema.parse(data);
     },
 
+    async createAttachment(ownerId, mimeType, sizeBytes) {
+      const { data, error, status } = await db.rpc('create_attachment', {
+        p_owner_id: ownerId,
+        p_mime_type: mimeType,
+        p_size_bytes: sizeBytes,
+      });
+      if (error) throw attachmentFailure(error, status);
+      return AttachmentRecordSchema.parse(data);
+    },
+
+    async finishAttachment(ownerId, attachmentId, file) {
+      const { data, error, status } = await db.rpc('finish_attachment', {
+        p_owner_id: ownerId,
+        p_attachment_id: attachmentId,
+        p_size_bytes: file.sizeBytes,
+        p_width: file.width,
+        p_height: file.height,
+      });
+      if (error) throw attachmentFailure(error, status);
+      return AttachmentRecordSchema.parse(data);
+    },
+
+    async deleteAttachment(ownerId, attachmentId) {
+      const { data, error, status } = await db.rpc('delete_attachment', {
+        p_owner_id: ownerId,
+        p_attachment_id: attachmentId,
+      });
+      if (error) throw attachmentFailure(error, status);
+      return z.string().parse(data);
+    },
+
+    async cleanupAttachments(limit) {
+      const { data, error, status } = await db.rpc(
+        'attachment_cleanup',
+        limit === undefined ? {} : { p_limit: limit },
+      );
+      if (error) throw dbFailure(error, status);
+      return CleanupSchema.parse(data);
+    },
+
     async cleanupAgentRuns(limit) {
       const { data, error, status } = await db.rpc(
         'agent_cleanup',
@@ -877,9 +990,8 @@ export function systemRepo(env: Cloudflare.Env): SystemRepo {
   };
 }
 
-// ── Document files (Storage) ────────────────────────────────────────────────────────────────
+// ── Files (Storage) ─────────────────────────────────────────────────────────────────────────
 
-const BUCKET = 'documents';
 /** Paths a Storage delete takes at once. */
 const REMOVE_BATCH = 1000;
 
@@ -902,8 +1014,9 @@ export interface StoredFile {
 }
 
 /**
- * Documents' files in the private `documents` bucket (DATABASE_DESIGN §6), with the secret key.
- * Paths come from the database (`documents.storage_path`), never from a request.
+ * Files in one of the private buckets (DATABASE_DESIGN §6), with the secret key: `documents`,
+ * or `attachments` for images. Paths come from the database (`documents.storage_path`,
+ * `attachments.storage_path`), never from a request.
  */
 export interface DocumentFiles {
   /** A link to upload the file once, without overwriting, valid for Storage's 2 hours. */
@@ -963,7 +1076,17 @@ async function readUpTo(body: ReadableStream<Uint8Array>, length: number): Promi
   return bytes.subarray(0, filled);
 }
 
+/** Documents' files, in the `documents` bucket. */
 export function documentFiles(env: Cloudflare.Env): DocumentFiles {
+  return bucketFiles(env, 'documents');
+}
+
+/** Images' files, in the `attachments` bucket. */
+export function attachmentFiles(env: Cloudflare.Env): DocumentFiles {
+  return bucketFiles(env, 'attachments');
+}
+
+function bucketFiles(env: Cloudflare.Env, bucket: 'documents' | 'attachments'): DocumentFiles {
   const storage = systemStorage(env);
   const call = async (path: string, init?: RequestInit): Promise<Response> => {
     try {
@@ -981,12 +1104,12 @@ export function documentFiles(env: Cloudflare.Env): DocumentFiles {
 
   return {
     async signUpload(path) {
-      const response = await post(`/object/upload/sign/${BUCKET}/${encodePath(path)}`, {});
+      const response = await post(`/object/upload/sign/${bucket}/${encodePath(path)}`, {});
       return `${storage.url}${(await readJson(response, SignedUploadSchema)).url}`;
     },
 
     async stat(path) {
-      const response = await call(`/object/info/${BUCKET}/${encodePath(path)}`);
+      const response = await call(`/object/info/${bucket}/${encodePath(path)}`);
       if (!response.ok) {
         const failure = await failedResponse(response);
         if (failure === 'missing') return null;
@@ -997,7 +1120,7 @@ export function documentFiles(env: Cloudflare.Env): DocumentFiles {
     },
 
     async readStart(path, length) {
-      const response = await call(`/object/authenticated/${BUCKET}/${encodePath(path)}`, {
+      const response = await call(`/object/authenticated/${bucket}/${encodePath(path)}`, {
         headers: { range: `bytes=0-${String(length - 1)}` },
       });
       if (!response.ok) {
@@ -1012,7 +1135,7 @@ export function documentFiles(env: Cloudflare.Env): DocumentFiles {
     },
 
     async signDownload(path, seconds, filename) {
-      const response = await post(`/object/sign/${BUCKET}/${encodePath(path)}`, {
+      const response = await post(`/object/sign/${bucket}/${encodePath(path)}`, {
         expiresIn: seconds,
       });
       if (!response.ok) {
@@ -1027,7 +1150,7 @@ export function documentFiles(env: Cloudflare.Env): DocumentFiles {
 
     async remove(paths) {
       for (let start = 0; start < paths.length; start += REMOVE_BATCH) {
-        const response = await call(`/object/${BUCKET}`, {
+        const response = await call(`/object/${bucket}`, {
           method: 'DELETE',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ prefixes: paths.slice(start, start + REMOVE_BATCH) }),

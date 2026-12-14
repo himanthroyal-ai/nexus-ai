@@ -7,7 +7,7 @@ import {
   type WebPort,
 } from '@nexus/core';
 import { DurableObject } from 'cloudflare:workers';
-import { documentFiles, systemRepo, type SystemRepo } from '../db/system-repo';
+import { attachmentFiles, documentFiles, systemRepo, type SystemRepo } from '../db/system-repo';
 import { turnRepo, type TurnContext } from '../db/turn-repo';
 import { userDb } from '../db/user-db';
 import { log, serializeError } from '../log';
@@ -23,8 +23,10 @@ import {
   embedQuery,
   QUERY_EMBEDDING_TIMEOUT_MS,
 } from './memory';
+import { loadPromptImages } from './images';
 import { toolStores, type ToolStoreOptions } from './tools';
 import {
+  promptThread,
   resumeTurn,
   runTurn,
   settleWithin,
@@ -88,7 +90,8 @@ export class TurnRunner extends DurableObject {
       if (!largest) {
         throw new AppError('provider_unavailable', 'No AI model is set up on this server yet.');
       }
-      if (action.kind === 'send' && !messageFits(largest, prompt, action.content)) {
+      const attached = action.kind === 'send' ? (action.attachments?.length ?? 0) : 0;
+      if (action.kind === 'send' && !messageFits(largest, prompt, action.content, attached)) {
         throw new AppError('payload_too_large', MESSAGE_TOO_LONG);
       }
       const db = userDb(this.env, request.accessToken);
@@ -125,6 +128,7 @@ export class TurnRunner extends DurableObject {
         ? turns.beginTurn(request.conversationId, action.parentId, action.content, {
             capacityLeft: snapshot.capacityLeft,
             query,
+            attachments: action.attachments,
           })
         : turns.beginRegenerate(request.conversationId, action.assistantId, {
             capacityLeft: snapshot.capacityLeft,
@@ -167,6 +171,13 @@ export class TurnRunner extends DurableObject {
         });
       }
 
+      const images = await loadPromptImages(
+        db,
+        attachmentFiles(this.env),
+        promptThread(began),
+        request.traceId,
+      );
+
       const { body, sink } = eventStream(() => {
         turn.controller.abort();
       });
@@ -177,6 +188,7 @@ export class TurnRunner extends DurableObject {
         reportCalls: (report) => health.report(report, request.traceId),
         turns,
         system,
+        images,
         tools: this.toolsFor(request, began, { db, turns, system, embedder, reranker }),
         now: () => Date.now(),
         embedder,
@@ -226,6 +238,12 @@ export class TurnRunner extends DurableObject {
       const turns = turnRepo(db);
       const embedder = embedderFor(this.env);
       const reranker = rerankerFor(this.env);
+      const images = await loadPromptImages(
+        db,
+        attachmentFiles(this.env),
+        promptThread(resumed.context),
+        request.traceId,
+      );
       const { body, sink } = eventStream(() => {
         turn.controller.abort();
       });
@@ -236,6 +254,7 @@ export class TurnRunner extends DurableObject {
         reportCalls: (report) => health.report(report, request.traceId),
         turns,
         system,
+        images,
         tools: this.toolsFor(request, resumed.context, {
           db,
           turns,

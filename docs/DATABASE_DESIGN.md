@@ -25,6 +25,9 @@ erDiagram
     MESSAGES ||--o{ MESSAGES : "parent of (branches)"
     MESSAGES ||--o{ MESSAGE_CITATIONS : cites
     MESSAGES ||--o{ MESSAGE_FEEDBACK : rated_by
+    AUTH_USERS ||--o{ ATTACHMENTS : uploads
+    MESSAGES ||--o{ MESSAGE_ATTACHMENTS : shows
+    ATTACHMENTS ||--o{ MESSAGE_ATTACHMENTS : shown_in
     AUTH_USERS ||--o{ MEMORY_ITEMS : remembers
     AUTH_USERS ||--o{ DOCUMENTS : uploads
     DOCUMENTS ||--o{ DOCUMENT_CHUNKS : split_into
@@ -60,6 +63,8 @@ Conventions: `id uuid primary key default gen_random_uuid()`, `created_at timest
 | `messages` | `conversation_id` (FK⇢owner), `owner_id`, `parent_id` (self-FK, null for root), `role` (`user`/`assistant`/`tool`/`system`), `content` (≤ 100k chars), `parts` jsonb (attachments, images), `status` (`pending`/`streaming`/`complete`/`error`/`cancelled`), `error_code`, `provider`, `model`, `input_tokens`, `output_tokens`, `latency_ms`, `trace_id`, `checks` jsonb (verification results shown as answer badges), `fallback_from` + `fallback_reason` *(Phase 4: the model chosen or first picked, and why another wrote the answer; both or neither)* | **Tree, not list.** Edit ⇒ new user sibling under the same parent. Regenerate ⇒ new assistant sibling. The visible thread = path from `conversations.active_leaf_id` to the root (recursive CTE RPC `get_thread(leaf_id)`). Indexes: `(conversation_id, created_at)`, `(parent_id)`, GIN on generated `fts tsvector` for chat search. |
 | `message_citations` | `message_id` (FK⇢owner), `owner_id`, `ordinal` (the `[n]` marker), `source_type` (`chunk`/`web`/`memory`), `chunk_id` (nullable FK, on delete set null), `memory_id` *(Phase 5; nullable FK, on delete set null)*, `url`, `title`, `quote` (≤ 1000), `verified` (bool) | Normalized so the evaluation engine can measure citation accuracy with SQL. A citation row is only written for a source that was actually retrieved in that turn — the model cannot invent one. A memory's citation (ordinals from 101) holds no quote, so forgetting the memory leaves no copy of its text. *(Phase 6)* A passage's citation keeps its quote and its document's title until the document is deleted: then the trigger `forget_cited_passage` clears both with the link, and the `[n]` says its source was deleted. |
 | `message_feedback` | `message_id` (FK⇢owner), `owner_id`, `rating` (−1/1), `reason` (`incorrect`/`unhelpful`/`unsafe`/`bad_citation`/`other`), `comment` (≤ 2000) | `unique (message_id, owner_id)`. Feeds evaluation datasets. |
+| `attachments` *(Phase 8)* | `owner_id`, `conversation_id` (FK⇢owner, null until sent), `storage_path` (unique), `mime_type` (`image/png`/`image/jpeg`/`image/webp`), `size_bytes` (≤ 5 MB), `status` (`uploading`/`ready`), `width`, `height` (≤ 2,048, read by the Worker from the file), `ready_at` | A picture for a message. Ready ⇔ its size was read; only a ready one can be sent, and sending ties it to one conversation. See §13. |
+| `message_attachments` *(Phase 8)* | PK `(message_id, attachment_id)`, `owner_id`, `position` (0–3, unique per message) | Which pictures a user message sent, in order. A join table, so an edited message (a new sibling) sends the same pictures again without copying them. |
 
 ### 3.3 Memory
 
@@ -97,7 +102,7 @@ The **memory policy** (what may be stored) lives in code and is enforced before 
 | `model_providers` | `id` (`gemini`/`groq`/`workers-ai`/`ollama`), `display_name`, `enabled`, `data_policy` (`no_training`/`may_train_free_tier`), `notes` | Admin-editable overrides on top of the typed registry in code. |
 | `models` | `id` (e.g. `groq:llama-3.3-70b-versatile`), `provider_id`, `display_name`, `context_window`, `max_output_tokens`, `capabilities` text[] (`tools`, `vision`, `json`, `audio_in`…), `tier` (`fast`/`balanced`/`reasoning`), `free_limits` jsonb (rpm/rpd/tpm/tpd), `enabled` | Router reads these (cached in the Worker). |
 | `model_usage` | `bigint identity` id, `owner_id` (nullable for system work), `provider_id`, `model_id`, `purpose` (`chat`/`title`/`summary`/`memory_extract`/`embed`/`rerank`/`plan`/`verify`/`research`), `input_tokens`, `output_tokens`, `latency_ms`, `outcome` (`ok`/`error`/`rate_limited`/`timeout`/`fallback`), `fallback_from`, `trace_id` | Server-written. Raw rows kept 30 days, then rolled up into `model_usage_daily` (provider, model, day, purpose, counts, tokens, p50/p95 latency). |
-| `user_daily_usage` | PK `(user_id, day)`, `messages`, `tokens`, `web_searches`, `documents_ingested`, `chunks_indexed` | Fair-share caps so one user cannot exhaust the shared free quota. Server-written. |
+| `user_daily_usage` | PK `(user_id, day)`, `messages`, `tokens`, `web_searches`, `documents_ingested`, `chunks_indexed`, `images_uploaded` *(Phase 8)* | Fair-share caps so one user cannot exhaust the shared free quota. Server-written. |
 | `audit_logs` | `bigint identity` id, `actor_id`, `action` (e.g. `memory.delete`, `document.delete`, `tool.approve`, `account.delete`, `admin.model.disable`), `target_type`, `target_id`, `ip_hash` (salted), `metadata` jsonb (no content, no secrets) | Insert-only (no update/delete policy for anyone but retention cron). Users can read their own entries. Kept 180 days. |
 
 ## 4. Row Level Security matrix
@@ -111,6 +116,7 @@ All tables have RLS **enabled**; `anon` has no grants on any application table.
 | messages | own | own: a `user` message, or an empty `pending` assistant placeholder¹ | own: an unfinished answer may only become `cancelled` (column grant: `status`) | own (cascade from conversation) |
 | message_citations | own | — (service, `finalize_turn`) | — | cascade |
 | message_feedback, memory_items | own | own | own | own |
+| attachments, message_attachments | own | — (service; `begin_turn` links the caller's own to their message) | — (service; `begin_turn` sets `conversation_id`) | — (service; cascade) |
 | documents | own | — (service, until the Phase 6 upload pipeline) | own (`title` only) | own |
 | document_chunks | own | — (service) | — (service) | cascade |
 | knowledge_base_documents | own | own | — | own |
@@ -169,9 +175,9 @@ A request gets at most 50 external subrequests, and every round trip to Postgres
 | Bucket | Access | Path | Limits |
 |---|---|---|---|
 | `documents` (private) | Storage RLS: `(storage.foldername(name))[1] = auth.uid()::text` | `{owner_id}/{document_id}/original.{ext}`: ids only, so nothing a user typed reaches a path; downloads are given the document's filename | Upload via a **signed upload URL** issued by the Worker after validation: one upload, which can't replace a file, within 2 hours. Before the document is ready, the Worker checks the file's size, type and first bytes against what the browser read. Downloads via signed links valid for a minute. App cap 20 MB per file and **50 MB per person** (platform cap is 50 MB a file; total Storage is 1 GB, shared by all users). |
-| `attachments` (private) | same pattern | `{owner_id}/{message_id}/{file}` | Images for multimodal chat. |
+| `attachments` (private) | same pattern | `{owner_id}/{attachment_id}/image.{png\|jpg\|webp}` | *(Phase 8)* Pictures sent with messages, uploaded the same way: a signed upload URL after `create_attachment` checked the limits; the Worker then reads the file's size, type and dimensions from its own bytes. App caps: 5 MB and 2,048 px a picture (the browser shrinks them to 1,280 px first), 40 a day, 20 not yet sent, **100 MB per person**. Bucket cap 10 MB a file. |
 
-Storage objects are not removed by SQL cascades. The Worker deletes a document's file after `delete_document`, and the hourly `document_cleanup` finds every file no document owns (a failed document's, one whose deletion didn't reach Storage, or one left by a deleted account) and returns it for deleting.
+Storage objects are not removed by SQL cascades. The Worker deletes a document's file after `delete_document`, and the hourly `document_cleanup` finds every file no document owns (a failed document's, one whose deletion didn't reach Storage, or one left by a deleted account) and returns it for deleting. `attachment_cleanup` does the same for pictures *(Phase 8)*: it deletes those never sent after a day, and returns them with every file in the bucket that no picture owns.
 
 ## 7. Capacity budget (500 MB database)
 
@@ -282,3 +288,10 @@ The web tools' migration (`20261214120000_web_tools.sql`) made these decisions:
 - **Web citations need no new columns.** `message_citations` rows with `source_type = 'web'` keep the page's address, title and the quote checked, written by `finalize_turn` as passages' are. Deleting a document never touches them.
 - **A run's pages live in its state, not in a table.** A page's id is random and sits in `agent_runs.passage_ids` beside the passages', keeping its number. The page itself (its address, title and the text shown) is in the run's `state`, which users can't read and which is dropped when the run ends. Only what the answer cites is kept, in its citations.
 - **The tool definitions** gain `search_web` and `read_web_page`, both `external_read`, from the catalog as before (§12).
+
+The pictures' migration (`20261215120000_image_attachments.sql`) made these decisions:
+
+- **A picture is a row before it is a file.** `create_attachment` checks the person's limits under an advisory lock (40 a day, counted in `user_daily_usage.images_uploaded`; 20 not yet sent; 100 MB in all) and returns the path, made of ids alone, for a signed upload. `finish_attachment` marks it ready with the size and dimensions the Worker read from the file; a file that isn't what it said is deleted with its row instead. All of these take the owner the Worker verified, with the secret key.
+- **Sending a picture is part of beginning the turn.** `begin_turn` gained `p_attachment_ids` and calls `private.attach_images` (security definer, for `auth.uid()` only) after it saves the user's message, in the same transaction. Every id must be the caller's, ready, and either not sent yet or sent in this conversation; one count check rejects anything else, duplicates and nulls included, and the turn fails as a whole. At most 4 a message.
+- **A sent picture stays with its conversation.** `delete_attachment` refuses one that was sent; it goes when its conversation (or the account) is deleted, by cascade, and the cleanup removes the file.
+- **The prompt reads pictures through the thread.** `private.turn_context` gives each thread message an `images` list (id, type, dimensions, in order); the Worker looks those pictures up with the user's own token, so RLS decides again which it may show, and only then reads their files.

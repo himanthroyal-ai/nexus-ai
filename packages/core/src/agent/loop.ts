@@ -7,7 +7,7 @@ import {
   type ToolChoice,
   type ToolSpec,
 } from '../chat-model';
-import { estimateTokens, MESSAGE_OVERHEAD_TOKENS } from '../conversation/tokens';
+import { estimateTokens, IMAGE_TOKENS, MESSAGE_OVERHEAD_TOKENS } from '../conversation/tokens';
 import { checkNumbers } from './answer-check';
 import { counted } from './documents';
 import { PLAN_TOOL, planTool } from './plan';
@@ -432,6 +432,7 @@ export const NUMERIC_TOOLS: ReadonlySet<string> = new Set(['calculator', 'date_t
 
 function messageTokens(message: ChatMessage): number {
   let tokens = estimateTokens(message.content) + MESSAGE_OVERHEAD_TOKENS;
+  if (message.role === 'user') tokens += (message.images?.length ?? 0) * IMAGE_TOKENS;
   if (message.role === 'assistant') {
     for (const call of message.toolCalls ?? []) {
       tokens += estimateTokens(call.name) + estimateTokens(call.arguments) + CALL_OVERHEAD_TOKENS;

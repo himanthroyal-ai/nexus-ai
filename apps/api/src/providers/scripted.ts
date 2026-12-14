@@ -1,6 +1,7 @@
 import {
   ChatModelError,
   FOUND_RESULTS_LEAD,
+  imageInfo,
   RESEARCH_NO_SOURCES_LEAD,
   RESEARCH_PLAN_LEAD,
   RESEARCH_RESULTS_LEAD,
@@ -70,7 +71,7 @@ export const SCRIPTED_MODELS: readonly ModelInfo[] = [
     tier: 'reasoning',
     contextWindow: 8_000,
     answerTokens: 2_048,
-    capabilities: ['tools', 'json', 'reasoning'],
+    capabilities: ['tools', 'json', 'vision', 'reasoning'],
     limits: { kind: 'local' },
     qualityPrior: 0.8,
   },
@@ -185,6 +186,7 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
                     ? passages.join('\n\n') || 'No passages were in the prompt.'
                     : (fromResearch(turn) ??
                       fromTools(turn) ??
+                      fromImages(request.messages) ??
                       (passages[0] !== undefined
                         ? fromDocuments(passages[0])
                         : `You said: “${text.slice(0, 120)}”. This is the offline test model, so ` +
@@ -201,6 +203,25 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
       yield usage(request, answer);
     },
   };
+}
+
+/**
+ * An answer about the pictures in the prompt: what each file is, read from its own bytes, so a
+ * test sees they arrived whole. None when the prompt shows none.
+ */
+function fromImages(messages: readonly ChatMessage[]): string | undefined {
+  const images = messages.flatMap((message) =>
+    message.role === 'user' ? (message.images ?? []) : [],
+  );
+  if (images.length === 0) return undefined;
+  const seen = images.map((image) => {
+    const info = imageInfo(Uint8Array.from(atob(image.data), (c) => c.charCodeAt(0)));
+    return info
+      ? `a ${info.mimeType.slice('image/'.length).toUpperCase()} of ${String(info.width)}×` +
+          `${String(info.height)} pixels`
+      : 'an unreadable picture';
+  });
+  return `I can see ${String(images.length)} ${images.length === 1 ? 'picture' : 'pictures'}: ${seen.join(', ')}.`;
 }
 
 /** A message without the markers in it. */

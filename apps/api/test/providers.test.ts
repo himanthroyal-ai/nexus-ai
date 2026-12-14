@@ -289,6 +289,40 @@ describe('provider requests', () => {
     });
   });
 
+  it('sends a message’s pictures as data URLs after its text, to a model that can see', async () => {
+    const { bodies, fetch } = recorder();
+    const local = ollamaModel(model('ollama:qwen3.5:4b'), 'http://localhost:11434/v1/', { fetch });
+    const request: ChatRequest = {
+      messages: [
+        { role: 'system', content: 'Be brief.' },
+        { role: 'user', content: 'Earlier.', images: [] },
+        {
+          role: 'user',
+          content: 'What is this?',
+          images: [
+            { mimeType: 'image/png', data: 'iVBORw0K' },
+            { mimeType: 'image/jpeg', data: '/9j/4AAQ' },
+          ],
+        },
+      ],
+      maxOutputTokens: 100,
+    };
+    await collect(local.stream(request, live()));
+    expect((bodies[0] as { messages: unknown[] }).messages).toEqual([
+      { role: 'system', content: 'Be brief.' },
+      // No pictures: plain text, as before.
+      { role: 'user', content: 'Earlier.' },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'What is this?' },
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0K' } },
+          { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,/9j/4AAQ' } },
+        ],
+      },
+    ]);
+  });
+
   it('refuses a registry entry from another provider', () => {
     const groq = model('groq:openai/gpt-oss-120b');
     const gemini = model('gemini:gemini-4-hydrogen');
@@ -312,6 +346,24 @@ describe('scriptedModel', () => {
     expect(chunks.filter((chunk) => chunk.type === 'text').length).toBeGreaterThan(3);
     expect(chunks.at(-2)).toEqual({ type: 'finish', reason: 'stop' });
     expect(chunks.at(-1)).toMatchObject({ type: 'usage' });
+  });
+
+  it('says what each picture in the prompt is, read from its bytes', async () => {
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAASwAAAAHCAIAAAA9A+djAAAAM0lEQVR4nO3VMREAMAwDsbRAwh9KYRXGLxIB' +
+      'T38+b3eAzg23ARFCzxNCTIQQEyHERAjT+sq9ARIxt/wsAAAAAElFTkSuQmCC';
+    const request: ChatRequest = {
+      messages: [
+        { role: 'user', content: 'Earlier.', images: [{ mimeType: 'image/png', data: png }] },
+        { role: 'assistant', content: 'A red bar.' },
+        { role: 'user', content: 'And this?', images: [{ mimeType: 'image/png', data: 'AAAA' }] },
+      ],
+      maxOutputTokens: 100,
+    };
+    const { chunks } = await collect(scriptedModel({ delayMs: 0 }).stream(request, live()));
+    expect(textOf(chunks)).toBe(
+      'I can see 2 pictures: a PNG of 300×7 pixels, an unreadable picture.',
+    );
   });
 
   it('answers a memory extraction with what [[remember]] or [[update]] marks', async () => {

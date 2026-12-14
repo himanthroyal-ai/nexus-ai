@@ -96,7 +96,7 @@ Google recommends **Gemini 4 Hydrogen** and **3.5 Flash-Lite** for new projects,
 |---|---|---|---|---|
 | `@cf/openai/gpt-oss-120b` | 31,818 / 68,182 | 128K | ✓ | ~100 |
 | `@cf/openai/gpt-oss-20b` | 18,182 / 27,273 | 128K | ✓ | ~200 |
-| `@cf/google/gemma-4-26b-a4b-it` | 9,091 / 27,273 | 256K | ✓ + vision | ~314 |
+| `@cf/google/gemma-4-26b-a4b-it` | 9,091 / 27,273 | 256K | ✓ + vision: a picture counts as about 280 input tokens, ≈ 3 neurons, whatever its size up to 1,280 px (M, 2026-12-15) | ~314 |
 | `@cf/zai-org/glm-4.7-flash` | 5,500 / 36,400 | 131K | ✓ | ~342 |
 | `@cf/ibm-granite/granite-4.0-h-micro` | 1,542 / 10,158 | 131K | ✓ | ~1,200 |
 | `@cf/meta/llama-4-scout-17b-16e-instruct` | 24,545 / 77,273 | 131K | ✓ | ~114 |
@@ -254,7 +254,8 @@ Every provider's free quota is **shared by all users** (per project, organizatio
 | Document indexing (Workers AI embeddings) | At most ≈ 370 neurons per person a day (3,000 passages of up to 800 tokens); a 20-page document is about 40 passages, ≈ 3 neurons | No, though a heavy indexing day takes from chat's share |
 | Answers from documents (Workers AI rerank) | At most ≈ 3 neurons a turn with Docs on, so 100 such turns ≈ 290 neurons (M, 2026-12-12) | No, though it takes from chat's share |
 | Research answers | Two model calls each (the plan, then the answer), so about two chat turns; 1–4 searches, 2 in most plans (M, 2026-12-14); the reranker at most ≈ 5 neurons (24 passages × 512 tokens, then 24 found pages' titles and quotes, ≈ 170 tokens each) | Through chat and search: about 7 research answers use up a person's 15 searches |
-| Supabase Storage | 1 GB in all, not per day | Not soon: 50 MB per person, so about 20 people could fill it; most libraries are far smaller |
+| Supabase Storage | 1 GB in all, not per day | Not soon: 50 MB of documents and 100 MB of pictures per person. The browser shrinks pictures to 1,280 px first, so a phone photo is usually 100–400 KB, and pictures never sent are deleted after a day |
+| Pictures in answers (Workers AI, Gemma 4) | About 3 neurons a picture, beside the turn's own tokens; at most 4 in a prompt (M, 2026-12-15). Supabase egress: each picture is downloaded once per browser, then kept there | No, though a turn with pictures can only go to Gemma 4 |
 | **Chat turns overall (without Gemini)** | **≈ 250–450/day** | |
 
 **What that means:** at about 15 messages per active user per day, NEXUS AI serves **roughly 15–30 daily active users** on shared free quota, and more with Gemini opt-ins. That fits a portfolio project, a team or a small community. It isn't enough for a public launch, and we never claim otherwise.
@@ -264,7 +265,7 @@ Every provider's free quota is **shared by all users** (per project, organizatio
 2. **Cheapest-capable models for side tasks** (titles, summaries, memory extraction): `granite-4.0-h-micro` or `gpt-oss-20b`.
 3. **Fewer model calls:** selective memory extraction, token-budgeted context, and caching repeated work.
 
-**Default fair-share caps** (admin-configurable): 40 messages, 15 web searches and 3,000 indexed document passages per user per day, with 25 documents and 50 MB of files per user. Caps shrink automatically when remaining global quota is low.
+**Default fair-share caps** (admin-configurable): 40 messages, 15 web searches, 40 pictures and 3,000 indexed document passages per user per day, with 25 documents and 50 MB of files per user, and 100 MB of pictures. Caps shrink automatically when remaining global quota is low.
 
 ## 6. Open questions resolved by measurement (Phase 1 spike / later phases)
 

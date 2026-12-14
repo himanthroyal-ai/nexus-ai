@@ -3,6 +3,7 @@ export * from './chat-model';
 export * from './conversation';
 export * from './embedding-model';
 export * from './errors';
+export * from './images';
 export * from './json-tool-calls';
 export * from './memory';
 export * from './models';

@@ -11,8 +11,10 @@ import { env } from 'cloudflare:workers';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
 import { RUN_NOT_FOUND } from '../src/db/system-repo';
+import { IMAGES_NOT_FOUND } from '../src/db/turn-repo';
 import { TOO_FAST_MESSAGE } from '../src/routes/messages';
 import { BUSY_MESSAGE } from '../src/turn/runner';
+import { NO_VISION_MODEL } from '../src/turn/turn';
 import { resetModelHealth } from './helpers/health';
 import {
   createTestKeys,
@@ -585,6 +587,103 @@ describe('POST /api/v1/conversations/{id}/messages', () => {
   });
 });
 
+describe('pictures in a message', () => {
+  const IMAGE_ID = '00000000-0000-4000-8000-0000000000a9';
+  const PATH = `${USER_ID}/${IMAGE_ID}/image.png`;
+  /** A real 300×7 PNG. */
+  const PNG = Uint8Array.from(
+    atob(
+      'iVBORw0KGgoAAAANSUhEUgAAASwAAAAHCAIAAAA9A+djAAAAM0lEQVR4nO3VMREAMAwDsbRAwh9KYRXGLxIB' +
+        'T38+b3eAzg23ARFCzxNCTIQQEyHERAjT+sq9ARIxt/wsAAAAAElFTkSuQmCC',
+    ),
+    (c) => c.charCodeAt(0),
+  );
+  const asking = (attachments: unknown) =>
+    JSON.stringify({ content: 'What is this?', parentId: null, attachments });
+
+  it('sends the pictures, reads them for the prompt, and says when no model can see', async () => {
+    const conversationId = crypto.randomUUID();
+    const thread = [
+      {
+        id: USER_MESSAGE_ID,
+        parent_id: null,
+        role: 'user',
+        content: 'What is this?',
+        status: 'complete',
+        images: [{ id: IMAGE_ID, mime_type: 'image/png', width: 300, height: 7 }],
+      },
+    ];
+    const answer = backend(conversationId, { begin: () => json(turnContext({ thread })) });
+    const requests = interceptFetch((request) => {
+      if (request.url.pathname === '/rest/v1/attachments') {
+        return json([
+          { id: IMAGE_ID, storage_path: PATH, mime_type: 'image/png', size_bytes: 108 },
+        ]);
+      }
+      if (request.url.pathname === `/storage/v1/object/authenticated/attachments/${PATH}`) {
+        return new Response(PNG, { status: 206 });
+      }
+      return answer(request);
+    });
+
+    const response = await call(`/${conversationId}/messages`, {
+      method: 'POST',
+      body: asking([IMAGE_ID]),
+    });
+
+    expect(response.status).toBe(200);
+    const list = await events(response).rest();
+    // Groq's models can't see, and no other is set up here.
+    expect(list).toContainEqual(
+      expect.objectContaining({
+        type: 'error',
+        error: expect.objectContaining({ message: NO_VISION_MODEL }) as unknown,
+      }),
+    );
+    const [begin] = rpc(requests, 'begin_turn');
+    expect(bodyOf(begin)).toMatchObject({ p_attachment_ids: [IMAGE_ID] });
+    // Which pictures, as the user (Row Level Security); their files with the secret key.
+    const rows = requests.find((request) => request.url.pathname === '/rest/v1/attachments');
+    expect(rows?.headers.get('authorization')).toBe(`Bearer ${token}`);
+    expect(rows?.url.searchParams.get('id')).toBe(`in.(${IMAGE_ID})`);
+    const file = requests.find((request) => request.url.pathname.includes('/attachments/'));
+    expect(file?.headers.get('apikey')).toBe('sb_secret_test');
+    expect(file?.headers.get('range')).toBe('bytes=0-107');
+    expect(requests.filter((request) => request.url.href === GROQ_URL)).toEqual([]);
+  });
+
+  it.each([
+    ['five pictures', Array.from({ length: 5 }, () => crypto.randomUUID())],
+    ['one twice', [IMAGE_ID, IMAGE_ID]],
+    ['an id that is no id', ['picture.png']],
+  ])('refuses %s before anything is saved', async (_case, attachments) => {
+    const conversationId = crypto.randomUUID();
+    const requests = interceptFetch(backend(conversationId));
+    const response = await call(`/${conversationId}/messages`, {
+      method: 'POST',
+      body: asking(attachments),
+    });
+    expect(response.status).toBe(400);
+    expect(requests).toHaveLength(0);
+  });
+
+  it('explains a picture that isn’t ready, or isn’t the user’s', async () => {
+    const conversationId = crypto.randomUUID();
+    interceptFetch(
+      backend(conversationId, {
+        begin: () =>
+          json({ code: 'P0002', message: 'attachment_not_found', details: null }, { status: 404 }),
+      }),
+    );
+    const response = await call(`/${conversationId}/messages`, {
+      method: 'POST',
+      body: asking([IMAGE_ID]),
+    });
+    expect(response.status).toBe(404);
+    expect(ErrorEnvelopeSchema.parse(await response.json()).error.message).toBe(IMAGES_NOT_FOUND);
+  });
+});
+
 describe('answers from documents (Docs in the message box)', () => {
   const ask = (conversationId: string, documents: unknown, content = 'When does it open?') =>
     call(`/${conversationId}/messages`, {
@@ -1040,6 +1139,7 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
     fallback_reason: fallback?.reason ?? null,
     checks,
     message_feedback: feedback,
+    message_attachments: [] as unknown[],
     message_citations: citations.map((citation) => ({
       url: null,
       title: null,
@@ -1055,6 +1155,8 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
     { id: 'citations', label: '1 of 2 citations checked against their passages', status: 'warn' },
   ];
   const MEMORY_A = '00000000-0000-4000-8000-0000000000e1';
+  const IMAGE_A = '00000000-0000-4000-8000-0000000000a1';
+  const IMAGE_B = '00000000-0000-4000-8000-0000000000a2';
   const MEMORY_B = '00000000-0000-4000-8000-0000000000e2';
 
   it('returns the whole tree, oldest first, with the visible branch', async () => {
@@ -1128,7 +1230,21 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
             { rating: -1, reason: 'incorrect' },
             { from: 'workers-ai:@cf/openai/gpt-oss-120b', reason: 'rate_limited' },
           ),
-          row(USER_MESSAGE_ID, null, 'user', 0),
+          {
+            ...row(USER_MESSAGE_ID, null, 'user', 0),
+            // Its pictures, in no order; one whose row is hidden is left out.
+            message_attachments: [
+              {
+                position: 1,
+                attachments: { id: IMAGE_B, mime_type: 'image/png', width: 64, height: 32 },
+              },
+              { position: 2, attachments: null },
+              {
+                position: 0,
+                attachments: { id: IMAGE_A, mime_type: 'image/jpeg', width: 1280, height: 960 },
+              },
+            ],
+          },
         ]);
       }
       return unexpected(request);
@@ -1151,6 +1267,11 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
       createdAt: '2026-12-11T10:00:00.123Z',
       feedback: null,
     });
+    expect(list.messages[0]?.images).toEqual([
+      { id: IMAGE_A, mimeType: 'image/jpeg', width: 1280, height: 960 },
+      { id: IMAGE_B, mimeType: 'image/png', width: 64, height: 32 },
+    ]);
+    expect(list.messages[1]?.images).toEqual([]);
     expect(list.messages[1]?.feedback).toEqual({ rating: 'down', reason: 'incorrect' });
     expect(list.messages[2]?.feedback).toEqual({ rating: 'up', reason: null });
     // An answer another model wrote keeps the notice its stream showed.
@@ -1209,6 +1330,9 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
     expect(query?.url.searchParams.get('order')).toBe('created_at.desc,id.desc');
     expect(query?.url.searchParams.get('limit')).toBe('500');
     expect(query?.url.searchParams.get('select')).toContain('message_feedback(rating,reason)');
+    expect(query?.url.searchParams.get('select')).toContain(
+      'message_attachments(position,attachments(id,mime_type,width,height))',
+    );
     expect(query?.url.searchParams.get('select')).toContain(
       'message_citations(ordinal,source_type,url,title,quote,verified,' +
         'document_chunks(document_id,page_start,ordinal),memory_items(id,kind,content))',

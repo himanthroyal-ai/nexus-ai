@@ -14,6 +14,17 @@ const ThreadMessageSchema = z.object({
   role: z.enum(['user', 'assistant', 'tool', 'system']),
   content: z.string(),
   status: z.string(),
+  /** The images a user message sent, in order (private.message_images); none when absent. */
+  images: z
+    .array(
+      z.object({
+        id: z.string(),
+        mime_type: z.string(),
+        width: z.number(),
+        height: z.number(),
+      }),
+    )
+    .optional(),
 });
 export type ThreadRow = z.infer<typeof ThreadMessageSchema>;
 
@@ -89,6 +100,8 @@ export interface BeginOptions {
   readonly capacityLeft?: number;
   /** The message's embedding: with it, begin_turn returns memories to consider. */
   readonly query?: QueryVector | undefined;
+  /** The ready images the message sends, in order (a new message only). */
+  readonly attachments?: readonly string[] | undefined;
 }
 
 /** An embedding to search memories with, and the model that made it. */
@@ -202,6 +215,8 @@ export function turnRepo(db: Db): TurnRepo {
           p_query_embedding: vectorLiteral(options.query.vector),
           p_embedding_model: options.query.model,
         }),
+        ...(options?.attachments &&
+          options.attachments.length > 0 && { p_attachment_ids: [...options.attachments] }),
       };
       // The generated types can't express a nullable argument; a null parent starts the thread.
       const { data, error, status } = await db.rpc('begin_turn', args as BeginTurnArgs);
@@ -291,6 +306,10 @@ function capacity(options: BeginOptions | undefined): number | undefined {
   return Math.round(Math.min(1, Math.max(0, share)) * 1000) / 1000;
 }
 
+export const IMAGES_NOT_FOUND =
+  'A picture this message sends isn’t here: it may not have finished uploading, or it was ' +
+  'deleted. Attach it again.';
+
 /** The turn functions raise named exceptions; each becomes a message the user can act on. */
 const TURN_ERRORS: Readonly<Record<string, () => AppError>> = {
   not_signed_in: () => new AppError('unauthorized', 'Sign in to continue.'),
@@ -315,6 +334,8 @@ const TURN_ERRORS: Readonly<Record<string, () => AppError>> = {
   message_not_found: () => new AppError('not_found', 'That answer is not in this conversation.'),
   parent_must_be_assistant: () => new AppError('bad_request', 'A message must follow an answer.'),
   empty_message: () => new AppError('bad_request', 'Write a message first.'),
+  attachment_not_found: () => new AppError('not_found', IMAGES_NOT_FOUND),
+  too_many_images: () => new AppError('bad_request', 'A message can send up to 4 pictures.'),
 };
 
 function turnFailure(error: PostgrestError, status: number): Error {

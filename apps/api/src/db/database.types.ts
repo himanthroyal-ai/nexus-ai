@@ -85,6 +85,57 @@ export type Database = {
           },
         ];
       };
+      attachments: {
+        Row: {
+          conversation_id: string | null;
+          created_at: string;
+          height: number | null;
+          id: string;
+          mime_type: string;
+          owner_id: string;
+          ready_at: string | null;
+          size_bytes: number;
+          status: string;
+          storage_path: string;
+          width: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          conversation_id?: string | null;
+          created_at?: string;
+          height?: number | null;
+          id?: string;
+          mime_type: string;
+          owner_id?: string;
+          ready_at?: string | null;
+          size_bytes: number;
+          status?: string;
+          storage_path: string;
+          width?: number | null;
+        };
+        Update: {
+          conversation_id?: string | null;
+          created_at?: string;
+          height?: number | null;
+          id?: string;
+          mime_type?: string;
+          owner_id?: string;
+          ready_at?: string | null;
+          size_bytes?: number;
+          status?: string;
+          storage_path?: string;
+          width?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'attachments_conversation_id_owner_id_fkey';
+            columns: ['conversation_id', 'owner_id'];
+            isOneToOne: false;
+            referencedRelation: 'conversations';
+            referencedColumns: ['id', 'owner_id'];
+          },
+        ];
+      };
       audit_logs: {
         Row: {
           action: string;
@@ -487,6 +538,43 @@ export type Database = {
             columns: ['superseded_by', 'owner_id'];
             isOneToOne: false;
             referencedRelation: 'memory_items';
+            referencedColumns: ['id', 'owner_id'];
+          },
+        ];
+      };
+      message_attachments: {
+        Row: {
+          attachment_id: string;
+          message_id: string;
+          owner_id: string;
+          position: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          attachment_id: string;
+          message_id: string;
+          owner_id: string;
+          position: number;
+        };
+        Update: {
+          attachment_id?: string;
+          message_id?: string;
+          owner_id?: string;
+          position?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'message_attachments_attachment_id_owner_id_fkey';
+            columns: ['attachment_id', 'owner_id'];
+            isOneToOne: false;
+            referencedRelation: 'attachments';
+            referencedColumns: ['id', 'owner_id'];
+          },
+          {
+            foreignKeyName: 'message_attachments_message_id_owner_id_fkey';
+            columns: ['message_id', 'owner_id'];
+            isOneToOne: false;
+            referencedRelation: 'messages';
             referencedColumns: ['id', 'owner_id'];
           },
         ];
@@ -1055,6 +1143,7 @@ export type Database = {
           chunks_indexed: number;
           day: string;
           documents_ingested: number;
+          images_uploaded: number;
           messages: number;
           tokens: number;
           user_id: string;
@@ -1065,6 +1154,7 @@ export type Database = {
           chunks_indexed?: number;
           day: string;
           documents_ingested?: number;
+          images_uploaded?: number;
           messages?: number;
           tokens?: number;
           user_id: string;
@@ -1074,6 +1164,7 @@ export type Database = {
           chunks_indexed?: number;
           day?: string;
           documents_ingested?: number;
+          images_uploaded?: number;
           messages?: number;
           tokens?: number;
           user_id?: string;
@@ -1143,12 +1234,14 @@ export type Database = {
         Returns: string;
       };
       agent_cleanup: { Args: { p_limit?: number }; Returns: Json };
+      attachment_cleanup: { Args: { p_limit?: number }; Returns: Json };
       begin_regenerate: {
         Args: { p_assistant_id: string; p_capacity_left?: number; p_conversation_id: string };
         Returns: Json;
       };
       begin_turn: {
         Args: {
+          p_attachment_ids?: string[];
           p_capacity_left?: number;
           p_content: string;
           p_conversation_id: string;
@@ -1189,6 +1282,10 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      create_attachment: {
+        Args: { p_mime_type: string; p_owner_id: string; p_size_bytes: number };
+        Returns: Json;
+      };
       create_document: {
         Args: {
           p_chunk_count: number;
@@ -1207,6 +1304,7 @@ export type Database = {
         Returns: Json;
       };
       daily_usage: { Args: { p_capacity_left?: number }; Returns: Json };
+      delete_attachment: { Args: { p_attachment_id: string; p_owner_id: string }; Returns: string };
       delete_document: { Args: { p_document_id: string; p_owner_id: string }; Returns: string };
       document_cleanup: { Args: { p_limit?: number }; Returns: Json };
       fail_document: {
@@ -1225,6 +1323,16 @@ export type Database = {
           p_usage?: Json;
         };
         Returns: undefined;
+      };
+      finish_attachment: {
+        Args: {
+          p_attachment_id: string;
+          p_height: number;
+          p_owner_id: string;
+          p_size_bytes: number;
+          p_width: number;
+        };
+        Returns: Json;
       };
       finish_document: { Args: { p_document_id: string; p_owner_id: string }; Returns: Json };
       forget_memories: { Args: { p_memory_id?: string; p_owner_id: string }; Returns: number };

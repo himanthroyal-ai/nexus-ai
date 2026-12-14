@@ -10,6 +10,7 @@ import {
   RESEARCH_RESULTS_LEAD,
   type CallResult,
   type ChatChunk,
+  type ChatImage,
   type ChatModel,
   type ChatRequest,
   type EmbeddingModel,
@@ -46,6 +47,7 @@ import type { Retrieval } from '../src/turn/documents';
 import type { EventSink } from '../src/turn/events';
 import type { ToolStores } from '../src/turn/tools';
 import {
+  NO_VISION_MODEL,
   resumeTurn,
   runTurn,
   settleWithin,
@@ -1056,6 +1058,155 @@ describe('runTurn: choosing and replacing models', () => {
     ).followUp;
 
     expect(reports.flat().map((call) => call.model)).toEqual(['scripted:backup']);
+  });
+});
+
+describe('runTurn: images', () => {
+  const photo = (data: string): ChatImage => ({ mimeType: 'image/jpeg', data });
+  const seen = (id: string) => ({ id, mime_type: 'image/jpeg', width: 640, height: 480 });
+  /** A thread whose first message sent one picture, and whose question sends two. */
+  const withPictures = (question: readonly string[] = ['i2', 'i3']) =>
+    began({
+      thread: [
+        {
+          id: 'u1',
+          parent_id: null,
+          role: 'user',
+          content: 'What is this?',
+          status: 'complete',
+          images: [seen('i1')],
+        },
+        { id: 'a1', parent_id: 'u1', role: 'assistant', content: 'A cat.', status: 'complete' },
+        {
+          id: 'u2',
+          parent_id: 'a1',
+          role: 'user',
+          content: 'And these?',
+          status: 'complete',
+          images: question.map(seen),
+        },
+      ],
+    });
+  const sees = (name: string, script: readonly Item[] = [text('Two dogs.'), stop]): Routed => ({
+    entry: entry(name, { tier: 'balanced', qualityPrior: 0.5, capabilities: ['vision'] }),
+    chat: fakeModel(name, script),
+  });
+  const run = (deps: TurnDeps, context: TurnContext) => {
+    const recorded = recordingSink();
+    const done = runTurn(deps, REQUEST, context, recorded.sink, new AbortController().signal);
+    return { ...recorded, done };
+  };
+
+  it('shows the pictures to a model that can see, and names one it couldn’t read', async () => {
+    const blind = fakeModel('chat-model', [text('Never.'), stop]);
+    const vision = sees('vision');
+    const { deps, finalized } = harness(blind, fakeModel('s', []), { more: [vision] });
+    const images = new Map([
+      ['i1', photo('AAA1')],
+      ['i2', photo('AAA2')],
+    ]);
+
+    const { done, writes } = run({ ...deps, images }, withPictures());
+    expect((await done).status).toBe('complete');
+
+    // The model that ranks first can't see, so the one that can answers.
+    expect(blind.requests).toEqual([]);
+    expect(writes[0]?.[0]).toMatchObject({ model: { id: 'scripted:vision' } });
+    const sent = (vision.chat as FakeModel).requests[0]?.messages ?? [];
+    expect(sent.slice(1)).toEqual([
+      { role: 'user', content: 'What is this?', images: [photo('AAA1')] },
+      { role: 'assistant', content: 'A cat.' },
+      {
+        role: 'user',
+        content:
+          'And these?\n\n[The user attached an image here, which this prompt does not show.]',
+        images: [photo('AAA2')],
+      },
+    ]);
+    // A conversation whose pictures a model has seen is private context from now on.
+    expect(finalized[0]?.record).toMatchObject({ status: 'complete', privateContext: true });
+  });
+
+  it('never sends pictures to a provider that may train on them', async () => {
+    const trains = {
+      entry: entry('trains', {
+        provider: 'gemini',
+        id: 'gemini:trains',
+        capabilities: ['vision'],
+        qualityPrior: 1,
+      }),
+      chat: fakeModel('trains', [text('Seen.'), stop]),
+    };
+    const { deps, finalized } = harness(fakeModel('chat-model', []), fakeModel('s', []), {
+      more: [trains],
+    });
+    const consenting: TurnDeps = {
+      ...deps,
+      models: { ...deps.models, available: new Set(['scripted', 'gemini']) },
+      images: new Map([['i2', photo('AAA2')]]),
+    };
+    const context = { ...withPictures(['i2']), preferences: { allow_training_providers: true } };
+    const { done, writes } = run(consenting, context);
+
+    expect((await done).status).toBe('error');
+    expect(trains.chat.requests).toEqual([]);
+    expect(writes.at(-1)?.[1]).toMatchObject({
+      type: 'error',
+      error: { code: 'provider_unavailable', message: NO_VISION_MODEL },
+    });
+    expect(finalized[0]?.record).toMatchObject({ status: 'error', model: undefined });
+  });
+
+  it('answers without the earlier pictures when no model that can see is free', async () => {
+    const blind = fakeModel('chat-model', [text('A cat, as I said.'), stop]);
+    const { deps, finalized } = harness(blind, fakeModel('s', []));
+
+    const { done } = run({ ...deps, images: new Map([['i1', photo('AAA1')]]) }, withPictures([]));
+    expect((await done).status).toBe('complete');
+
+    expect(blind.requests[0]?.messages[1]).toEqual({
+      role: 'user',
+      content:
+        'What is this?\n\n[The user attached an image here, which this prompt does not show.]',
+    });
+    expect(blind.requests[0]?.messages.some((m) => m.role === 'user' && m.images)).toBe(false);
+    expect(finalized[0]?.record).toMatchObject({ privateContext: false });
+  });
+
+  it('counts the pictures in the prompt, leaving out older history to fit them', async () => {
+    const vision = sees('vision');
+    const { deps } = harness(fakeModel('chat-model', []), fakeModel('s', []), { more: [vision] });
+    const long = (id: string, role: 'user' | 'assistant', parent: string | null) => ({
+      id,
+      parent_id: parent,
+      role,
+      content: words(500),
+      status: 'complete',
+    });
+    const context = began({
+      thread: [
+        long('u0', 'user', null),
+        long('a0', 'assistant', 'u0'),
+        long('u1', 'user', 'a0'),
+        long('a1', 'assistant', 'u1'),
+        {
+          id: 'u2',
+          parent_id: 'a1',
+          role: 'user',
+          content: 'And these?',
+          status: 'complete',
+          images: ['i1', 'i2', 'i3'].map(seen),
+        },
+      ],
+    });
+    const images = new Map(['i1', 'i2', 'i3'].map((id) => [id, photo(id)] as const));
+    const { done } = run({ ...deps, images }, context);
+    expect((await done).status).toBe('complete');
+
+    const sent = (vision.chat as FakeModel).requests[0]?.messages ?? [];
+    expect(sent.at(-1)).toMatchObject({ images: [photo('i1'), photo('i2'), photo('i3')] });
+    // Each picture takes 1,200 tokens of the 8,000: the oldest turns no longer fit.
+    expect(sent.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'user']);
   });
 });
 

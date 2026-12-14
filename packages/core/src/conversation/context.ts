@@ -1,4 +1,4 @@
-import type { ChatMessage } from '../chat-model';
+import type { ChatImage, ChatMessage } from '../chat-model';
 import { AppError } from '../errors';
 import { fitMemories, MEMORY_RANKING, memoryBlock, type RankedMemory } from '../memory/ranking';
 import {
@@ -12,6 +12,7 @@ import {
 import {
   estimateMessageTokens,
   estimateTokens,
+  IMAGE_TOKENS,
   MESSAGE_OVERHEAD_TOKENS,
   REQUEST_OVERHEAD_TOKENS,
 } from './tokens';
@@ -56,6 +57,8 @@ export interface ContextInput {
   readonly history: readonly ChatMessage[];
   /** The message being answered. */
   readonly message: string;
+  /** The images it shows, in order: only a model that can see takes them. */
+  readonly images?: readonly ChatImage[] | undefined;
   /** Memories the answer may use, best first (`rankMemories`), and the nonce for their fence. */
   readonly memories?: { readonly ranked: readonly RankedMemory[]; readonly nonce: string };
   /**
@@ -94,17 +97,22 @@ export const MESSAGE_TOO_LONG =
 const INSTRUCTIONS_HEADING = "## The user's instructions\n\n";
 
 /**
- * Whether a message can be answered at all: it must fit beside the system prompt and the user's
- * instructions at their longest. Checking this before the message is saved means buildContext
- * never has to refuse it.
+ * Whether a message, with this many images, can be answered at all: it must fit beside the
+ * system prompt and the user's instructions at their longest. Checking this before the message
+ * is saved means buildContext never has to refuse it.
  */
-export function messageFits(limits: ContextLimits, system: string, message: string): boolean {
+export function messageFits(
+  limits: ContextLimits,
+  system: string,
+  message: string,
+  images = 0,
+): boolean {
   const room =
     promptBudget(limits) -
     estimateTokens(`${system.trim()}\n\n${INSTRUCTIONS_HEADING}`) -
     INSTRUCTIONS_MAX_TOKENS -
     MESSAGE_OVERHEAD_TOKENS;
-  return estimateMessageTokens({ content: message }) <= room;
+  return estimateMessageTokens({ content: message }) + images * IMAGE_TOKENS <= room;
 }
 
 export const PASSAGES_TOO_LONG =
@@ -123,7 +131,11 @@ export function buildContext(input: ContextInput): Context {
   const instructions = clip(input.instructions?.trim() ?? '', INSTRUCTIONS_MAX_TOKENS, 'start');
   if (instructions !== '') sections.push(`${INSTRUCTIONS_HEADING}${instructions}`);
 
-  const message = { role: 'user', content: input.message } as const;
+  const images = input.images ?? [];
+  const message: ChatMessage =
+    images.length > 0
+      ? { role: 'user', content: input.message, images }
+      : { role: 'user', content: input.message };
   let used = estimateTokens(sections.join('\n\n')) + MESSAGE_OVERHEAD_TOKENS;
   used += estimateMessageTokens(message);
   if (used > budget) throw new AppError('payload_too_large', MESSAGE_TOO_LONG);
