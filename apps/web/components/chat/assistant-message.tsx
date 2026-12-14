@@ -12,6 +12,7 @@ import { ApprovalCard, CarryOnRow } from './approval-card';
 import { BranchNav } from './branch-nav';
 import { CopyButton } from './copy-button';
 import { FeedbackButtons } from './feedback-buttons';
+import { ReadAloudButton } from './read-aloud';
 import { Markdown } from './markdown';
 import { MemoryChip } from './memory-chip';
 import { SourceList, type OpenSource } from './sources';
@@ -107,6 +108,7 @@ export function AssistantMessage({
             <Outcome message={message} busy={busy} onRetry={onRegenerate} />
             <div className="mt-1.5 flex flex-wrap items-center gap-0.5 text-xs text-subtle-foreground">
               {empty ? null : <CopyButton text={message.content} label="Copy answer" />}
+              {empty ? null : <ReadAloudButton id={message.id} text={message.content} />}
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button

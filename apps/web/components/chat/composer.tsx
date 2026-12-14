@@ -22,6 +22,10 @@ interface ComposerProps {
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
   /** Controls at the start of the bottom row, such as the model picker. */
   readonly controls?: ReactNode;
+  /** Controls just before the send button, such as the microphone. */
+  readonly beside?: ReactNode;
+  /** The microphone is recording: on a phone its clock takes the controls' room. */
+  readonly recording?: boolean;
   /** Shown above where the message is written, such as the documents it is answered from. */
   readonly above?: ReactNode;
   readonly placeholder?: string;
@@ -43,6 +47,8 @@ export function Composer({
   onEditLast,
   textareaRef,
   controls,
+  beside,
+  recording = false,
   above,
   placeholder = 'Ask anything',
   onFiles,
@@ -112,7 +118,9 @@ export function Composer({
           }}
         />
         <div className="flex items-center gap-3 px-3 pb-3">
-          <div className="flex min-w-0 flex-1 items-center gap-1">{controls}</div>
+          <div className="flex min-w-0 flex-1 items-center gap-1">
+            <div className={cn('contents', recording && 'max-sm:hidden')}>{controls}</div>
+          </div>
           {nearLimit ? (
             <span
               className={cn(
@@ -123,6 +131,7 @@ export function Composer({
               {value.length.toLocaleString()} / {MESSAGE_MAX_CHARS.toLocaleString()}
             </span>
           ) : null}
+          {beside}
           {busy ? (
             <Button
               type="button"

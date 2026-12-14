@@ -11,5 +11,6 @@ export * from './rag';
 export * from './reranker';
 export * from './research';
 export * from './security';
+export * from './speech';
 export * from './trace';
 export * from './web';

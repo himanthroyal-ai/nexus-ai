@@ -93,7 +93,7 @@ export function ModelPicker({ value, onChange, disabled = false }: ModelPickerPr
           size="sm"
           disabled={disabled}
           aria-label={`Model: ${label}`}
-          className="h-8 max-w-full min-w-0 gap-1.5 rounded-full px-2.5 text-[13px] font-normal text-muted-foreground"
+          className="h-8 max-w-full min-w-0 shrink gap-1.5 rounded-full px-2.5 text-[13px] font-normal text-muted-foreground"
         >
           {value === AUTO_MODEL ? <SparklesIcon aria-hidden="true" /> : null}
           <span className="truncate">{label}</span>

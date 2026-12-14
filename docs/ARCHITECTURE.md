@@ -442,6 +442,23 @@ A message can send up to 4 pictures, attached with the message box's paperclip (
 
 **Cleanup:** a picture taken off the message box is deleted at once, and those left there when the screen closes too. The hourly job deletes pictures never sent after a day, and files no picture owns after an hour (`attachment_cleanup`). A sent picture goes with its conversation.
 
+### Voice *(Phase 8, task 6)*
+
+A message can be spoken: the message box's microphone records it, and the words heard are added to what is written there, for the person to check and send. The audio is never kept.
+
+1. **Recording** (`apps/web/lib/voice/record.ts`): nothing is recorded until the microphone button is pressed. The browser records one file with MediaRecorder: WebM/Opus where it can (Chrome, Edge, Firefox), else Ogg/Opus, else MP4 (Safari). It asks for 32 kbps, so two minutes of speech is about 500 KB (Chrome ignores the bitrate for MP4, at about 100 kbps). A clock shows the time, with Done and Cancel; recording stops by itself at 2 minutes, and the microphone is let go the moment it stops. A blocked, missing or busy microphone is explained in words, and the button isn't shown where the browser can't record.
+2. **Measuring** (`POST /api/v1/transcriptions`, the recording as the body with its own type): the route accepts WebM, Ogg and MP4 audio up to 4 MB and 6 recordings a minute per person (`SPEECH_LIMITER`). The Worker reads the recording's length **from its own bytes** before any provider hears it (`packages/core/src/speech/duration.ts`, nothing decoded):
+   - WebM: block timestamps, and each Opus packet's own length from its first byte (the TOC);
+   - Ogg: the last granule position less the pre-skip, and the packets' TOC;
+   - MP4: the sample tables (`stts`) or, as browsers write it, each fragment's `trun`; Opus packets by their TOC, AAC as 1,024 samples a frame at the rate its `esds` names.
+
+   The length is the longer of what the container claims and what the packets hold, so a file can't pass as shorter than its sound. A recording that can't be measured, or whose single track isn't Opus or AAC, is refused; one over 2 minutes (and a second of slack) too.
+3. **The allowance:** `claim_speech` counts the recording against the person's 15 minutes a UTC day (`user_daily_usage.speech_seconds`), a recording under 10 seconds counting as 10, as Groq bills it. It is claimed before transcription, and given back (`release_speech`, to the day it was claimed on) when no provider could hear it, or the provider couldn't read it.
+4. **Transcription** (`apps/api/src/speech/transcribe.ts`): Groq's `whisper-large-v3-turbo` first, then Workers AI's `@cf/openai/whisper-large-v3-turbo` when Groq is limited or down; each has 30 seconds. A provider that says the file is bad stops the chain (the next would say the same). Whisper writes words into silence ("Thank you."): a segment it rates both likely silent (`no_speech_prob` > 0.6) and unsure (`avg_logprob` < -1) is dropped. Nothing heard comes back as empty text, which the app reports as "No speech was heard". Logs name the provider, the format, the length and the number of characters, never the words.
+5. **Reading aloud** (`apps/web/components/chat/read-aloud.tsx`): each answer has "Read aloud", using the browser's own voices (speechSynthesis), so the text stays on the device and costs nothing. The answer is read as words: code blocks, link addresses, citation marks and formatting are left out (`speakableText`), and it is spoken in pieces of about 220 characters, which Chrome reads to the end. One answer is read at a time; it stops when asked, or when the answer leaves the screen.
+
+Offline (`CHAT_MODEL=scripted`, development and tests only) a stand-in says what it was given ("This is the offline transcript of 3.1 seconds of Opus audio in WebM."), so the end-to-end tests check the whole path with Chromium's fake microphone.
+
 ## 10. Observability and evaluation
 
 - **Tracing:**

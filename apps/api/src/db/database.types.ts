@@ -1145,6 +1145,7 @@ export type Database = {
           documents_ingested: number;
           images_uploaded: number;
           messages: number;
+          speech_seconds: number;
           tokens: number;
           user_id: string;
           web_searches: number;
@@ -1156,6 +1157,7 @@ export type Database = {
           documents_ingested?: number;
           images_uploaded?: number;
           messages?: number;
+          speech_seconds?: number;
           tokens?: number;
           user_id: string;
           web_searches?: number;
@@ -1166,6 +1168,7 @@ export type Database = {
           documents_ingested?: number;
           images_uploaded?: number;
           messages?: number;
+          speech_seconds?: number;
           tokens?: number;
           user_id?: string;
           web_searches?: number;
@@ -1255,6 +1258,7 @@ export type Database = {
         Args: { p_document_id: string; p_ordinals: number[]; p_owner_id: string };
         Returns: Json;
       };
+      claim_speech: { Args: { p_owner_id: string; p_seconds: number }; Returns: Json };
       claim_web_search: { Args: { p_capacity_left?: number; p_owner_id: string }; Returns: number };
       complete_onboarding: {
         Args: {
@@ -1398,6 +1402,10 @@ export type Database = {
       };
       release_document_chunks: {
         Args: { p_document_id: string; p_owner_id: string };
+        Returns: undefined;
+      };
+      release_speech: {
+        Args: { p_day: string; p_owner_id: string; p_seconds: number };
         Returns: undefined;
       };
       resume_agent_run: {

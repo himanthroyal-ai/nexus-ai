@@ -50,6 +50,8 @@ import { ACCEPTED_EXTENSIONS } from '@/lib/documents/labels';
 import { requestScope, type DocsChoice } from '@/lib/documents/scope';
 import { rememberPicture } from '@/lib/images/file-cache';
 import { isPicture, PICTURE_ACCEPT } from '@/lib/images/prepare';
+import { VoiceError } from '@/lib/voice/record';
+import { appendTranscript } from '@/lib/voice/text';
 import {
   chatReducer,
   EMPTY_CHAT,
@@ -69,6 +71,7 @@ import {
   type ReadyPicture,
 } from './picture-attachments';
 import { UserMessage } from './user-message';
+import { useVoiceInput, VoiceControl } from './voice-input';
 import { webRequest, WebMenu, type WebChoice } from './web-menu';
 import { Welcome } from './welcome';
 
@@ -164,6 +167,24 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
   // Pictures for the next message, sent with it.
   const pictures = usePictureAttachments();
   const restorePictures = pictures.restore;
+  // Speaking a message: the words heard join the draft, to be checked before sending.
+  const voice = useVoiceInput({
+    onStart: () => {
+      setNotice(null);
+    },
+    onText: (text) => {
+      setDraft((current) => appendTranscript(current, text));
+      requestAnimationFrame(() => {
+        const box = composerRef.current;
+        if (!box) return;
+        box.focus();
+        box.setSelectionRange(box.value.length, box.value.length);
+      });
+    },
+    onProblem: (error) => {
+      setNotice(error instanceof VoiceError ? { text: error.message } : noticeFor(error));
+    },
+  });
   const userId = auth.status === 'signed_in' ? auth.user.id : null;
   const attachFiles = (files: readonly File[]) => {
     const picked = files.filter(isPicture);
@@ -709,6 +730,8 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
                 : undefined
             }
             textareaRef={composerRef}
+            beside={<VoiceControl voice={voice} disabled={creating || load.status !== 'ready'} />}
+            recording={voice.status === 'recording'}
             above={
               <>
                 <PictureChips pictures={pictures} />

@@ -101,7 +101,9 @@ that one); then, with Web on, a question it answers from Wikipedia, citing it. T
 often carries on in a second request, which Workers AI may take. Last, with Research, a
 question in two parts: it plans its searches, reads several pages and cites them. With
 Workers AI on, it also sends a picture and checks that Gemma 4 names its colour (about 3
-neurons). It checks what was streamed,
+neurons). Then it speaks a sentence into the microphone (Chromium plays `e2e/support/speech.wav`
+as the microphone) and checks that Whisper's words land in the message box (about 5 seconds of
+Groq's audio allowance; 10 of your day's 900 seconds). It checks what was streamed,
 saved and shown, that every web address cited is one a search or a read showed, and that no
 notes of the model's are glued to the answer. It is run by hand, never in CI.
 
@@ -166,7 +168,7 @@ always passes and says it is for testing only.
 | `pnpm test:coverage` | Unit tests with coverage (API tests run inside workerd) |
 | `pnpm build` | Static export (with per-page CSP) + Worker dry-run bundle |
 | `pnpm e2e` | Playwright against the production build on desktop and mobile, with axe accessibility checks (needs the local stack). Documents are added from the evaluation's fixture files, through the Knowledge page. Tasks that call tools run on the offline model: approving and denying, carrying on, stopping, a reload while a card waits, and the most steps a task may take |
-| `pnpm e2e:live` | The live check against the real providers: Groq, the model picker with the models set up here, tasks that call tools, an answer that searches the real web with Web on, one that researches it, and a picture answered by a model that can see (with Workers AI on) (needs your `GROQ_API_KEY`; by hand only, about twenty-one free requests a run) |
+| `pnpm e2e:live` | The live check against the real providers: Groq, the model picker with the models set up here, tasks that call tools, an answer that searches the real web with Web on, one that researches it, a picture answered by a model that can see (with Workers AI on), and a spoken sentence turned into text (needs your `GROQ_API_KEY`; by hand only, about twenty-two free requests a run) |
 | `pnpm --filter @nexus/api test:live` | Each model and search provider that is set up, against the real service; reading five public web pages; a research plan from each model; the memory and document relevance floors with the app's own embedder and reranker; and retrieval from documents over the indexed fixture corpus (by hand only; about 1,000 free Workers AI neurons). The reports are printed, for `packages/eval/reports` |
 | `pnpm --filter @nexus/eval eval:memory` | The memory extraction evaluation: precision and recall with the app's prompt, parser and memory policy. By hand only: about 40 free Groq requests. The report lands in `packages/eval/reports` |
 | `pnpm --filter @nexus/eval eval:documents` | Real answers from documents, from the running app (`pnpm dev`): the facts found, the citations, questions the documents can't answer, and instructions planted in documents. By hand only: about 40 free Groq answers, paced over half an hour. The report lands in `packages/eval/reports`. `EVAL_ONLY=injection` asks only about the planted files (7 answers, a few minutes); `EVAL_RESCORE=reports/<name>.json` scores a saved run again after the labels change, asking nothing |

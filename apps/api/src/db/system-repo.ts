@@ -2,6 +2,7 @@ import { AppError, isAppError, type AgentStep, type FoundPassage } from '@nexus/
 import {
   DOCUMENT_LIMITS,
   IMAGE_LIMITS,
+  SPEECH_LIMITS,
   type Check,
   type FallbackNotice,
   type MemoryKind,
@@ -478,6 +479,31 @@ const ATTACHMENT_ERRORS: Readonly<Record<string, () => AppError>> = {
     new AppError('conflict', 'This picture was sent, so it stays with its conversation.'),
 };
 
+/** The speech functions' named exceptions. */
+const SPEECH_ERRORS: Readonly<Record<string, () => AppError>> = {
+  onboarding_required: () =>
+    new AppError('forbidden', 'Finish setting up your account before you use the microphone.'),
+  invalid_speech: () => new AppError('bad_request', 'The recording’s length is invalid.'),
+  speech_daily_limit_reached: () =>
+    new AppError(
+      'quota_exhausted',
+      `You can turn up to ${count(SPEECH_LIMITS.secondsPerDay / 60)} minutes of speech into ` +
+        'text a day. It resets at midnight UTC; you can still type.',
+      { retryable: false },
+    ),
+};
+
+/** A claim of speech seconds: what is left today, and the UTC day it counted against. */
+export interface SpeechClaim {
+  readonly secondsLeft: number;
+  /** YYYY-MM-DD, for releaseSpeech. */
+  readonly day: string;
+}
+
+const SpeechClaimSchema = z
+  .object({ seconds_left: z.number().int(), day: z.string() })
+  .transform(({ seconds_left: secondsLeft, day }) => ({ secondsLeft, day }));
+
 function attachmentFailure(error: PostgrestError, status: number): Error {
   return (
     ATTACHMENT_ERRORS[error.message]?.() ??
@@ -614,6 +640,13 @@ export interface SystemRepo {
    * null keeps the full share.
    */
   claimWebSearch(ownerId: string, capacityLeft: number | null): Promise<number | 'limit'>;
+  /**
+   * Counts a recording's seconds (at least 10, as Groq counts) against the owner's day, before
+   * it is transcribed. Throws when the day's allowance can't hold them.
+   */
+  claimSpeech(ownerId: string, seconds: number): Promise<SpeechClaim>;
+  /** Gives back a claim no provider could transcribe, on the day it was made. */
+  releaseSpeech(ownerId: string, claim: SpeechClaim, seconds: number): Promise<void>;
 }
 
 export function systemRepo(env: Cloudflare.Env): SystemRepo {
@@ -986,6 +1019,24 @@ export function systemRepo(env: Cloudflare.Env): SystemRepo {
       if (error?.message === 'web_search_limit_reached') return 'limit';
       if (error) throw dbFailure(error, status);
       return data;
+    },
+
+    async claimSpeech(ownerId, seconds) {
+      const { data, error, status } = await db.rpc('claim_speech', {
+        p_owner_id: ownerId,
+        p_seconds: seconds,
+      });
+      if (error) throw SPEECH_ERRORS[error.message]?.() ?? dbFailure(error, status);
+      return SpeechClaimSchema.parse(data);
+    },
+
+    async releaseSpeech(ownerId, claim, seconds) {
+      const { error, status } = await db.rpc('release_speech', {
+        p_owner_id: ownerId,
+        p_day: claim.day,
+        p_seconds: seconds,
+      });
+      if (error) throw dbFailure(error, status);
     },
   };
 }

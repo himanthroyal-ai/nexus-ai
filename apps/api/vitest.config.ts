@@ -25,6 +25,7 @@ export default defineConfig({
         // is tested with a stand-in (test/messages.test.ts).
         ratelimits: {
           TURN_LIMITER: { namespace_id: '4001', simple: { limit: 10_000, period: 60 } },
+          SPEECH_LIMITER: { namespace_id: '4002', simple: { limit: 10_000, period: 60 } },
         },
       },
     }),

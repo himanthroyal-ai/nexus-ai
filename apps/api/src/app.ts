@@ -1,5 +1,7 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { AppError } from '@nexus/core';
+import { SPEECH_LIMITS, SPEECH_PROBLEMS } from '@nexus/shared';
+import type { MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { errorResponse, onError, onNotFound, validationHook } from './errors';
 import type { AuthOptions } from './middleware/auth';
@@ -14,12 +16,15 @@ import { knowledgeBaseRoutes } from './routes/knowledge-bases';
 import { meRoutes } from './routes/me';
 import { memoryRoutes } from './routes/memories';
 import { modelRoutes } from './routes/models';
+import { transcriptionRoutes } from './routes/transcriptions';
 import type { AppEnv } from './types';
 
 export const OPENAPI_PATH = '/api/v1/openapi.json';
 
 /** The largest request body the API reads: a full-length message with room for JSON escapes. */
 export const MAX_BODY_BYTES = 256 * 1024;
+/** Where recordings are sent, with a limit of their own (SPEECH_LIMITS.maxBytes). */
+const TRANSCRIPTIONS_PATH = '/api/v1/transcriptions';
 
 export interface AppOptions {
   /** Token verification settings; tests pass their own signing keys. */
@@ -32,14 +37,19 @@ export function createApp(options: AppOptions = {}): OpenAPIHono<AppEnv> {
   app.use('*', requestContext());
   app.use('/api/*', apiSecurityHeaders());
   app.use('/api/*', devCors());
-  app.use(
-    '/api/*',
-    bodyLimit({
-      maxSize: MAX_BODY_BYTES,
-      onError: (c) =>
-        errorResponse(c, new AppError('payload_too_large', 'The request body is too large.')),
-    }),
-  );
+  // Recordings are larger than any other request: up to 4 MB, and refused in their own words.
+  const speechLimit: MiddlewareHandler<AppEnv> = bodyLimit({
+    maxSize: SPEECH_LIMITS.maxBytes,
+    onError: (c) => errorResponse(c, new AppError('payload_too_large', SPEECH_PROBLEMS.too_large)),
+  });
+  const otherLimit: MiddlewareHandler<AppEnv> = bodyLimit({
+    maxSize: MAX_BODY_BYTES,
+    onError: (c) =>
+      errorResponse(c, new AppError('payload_too_large', 'The request body is too large.')),
+  });
+  const limitBody: MiddlewareHandler<AppEnv> = (c, next) =>
+    c.req.path === TRANSCRIPTIONS_PATH ? speechLimit(c, next) : otherLimit(c, next);
+  app.use('/api/*', limitBody);
 
   const v1 = new OpenAPIHono<AppEnv>({ defaultHook: validationHook });
   registerHealthRoutes(v1);
@@ -50,6 +60,7 @@ export function createApp(options: AppOptions = {}): OpenAPIHono<AppEnv> {
   v1.route('/memories', memoryRoutes(options.auth));
   v1.route('/documents', documentRoutes(options.auth));
   v1.route('/attachments', attachmentRoutes(options.auth));
+  v1.route('/transcriptions', transcriptionRoutes(options.auth));
   v1.route('/knowledge-bases', knowledgeBaseRoutes(options.auth));
   app.route('/api/v1', v1);
 

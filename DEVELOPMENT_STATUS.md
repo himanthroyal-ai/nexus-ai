@@ -104,7 +104,27 @@ _Last updated: 2026-12-15_
     - **Two web app test files timed out** in full runs: the model picker's and the document reader's first load of their modules took over their time limits while the computer was busy. They now load them once beforehand, with time of their own; three full runs in a row passed.
   - **Live** (`e2e/pictures.live.ts`, 2026-12-15): a red picture attached in the browser, uploaded to local Storage and asked about; Workers AI's Gemma 4 answered "Red". It is skipped where Workers AI is off.
   - Everything passes (2026-12-15): shared 25, core 975, eval 48, web app 359, API 611 and database 451 tests, with typecheck, lint and format clean. All 178 offline end-to-end tests pass on desktop and mobile (16 skipped by design), with no error-level server logs.
-- [ ] 6. **Voice:** a microphone button turns speech into text you can check before sending (Whisper on Groq, with Workers AI's as the fallback). Answers can be read aloud with your browser's own voices.
+- [x] 6. **Voice** (`apps/web/lib/voice`, `apps/web/components/chat/voice-input.tsx` and `read-aloud.tsx`, `apps/api/src/routes/transcriptions.ts`, `apps/api/src/speech`, `packages/core/src/speech`; migration `20261215140000_speech.sql`): built, and checked live. ARCHITECTURE §9 describes it in full.
+  - **In the message box:** a microphone button. Pressing it records (the browser asks for the microphone the first time), with a clock, **Done** and **Cancel**; it stops by itself at 2 minutes. The words heard are added to what is already written, for you to check and send: nothing is sent by itself. A blocked, missing or busy microphone is explained, and the button isn't shown in a browser that can't record. On a phone the clock takes the controls' room while recording, and the Web and Docs buttons show just their icons.
+  - **Reading aloud:** each answer has **Read aloud** (and **Stop reading**), using your browser's own voices: free, and the text stays on your device. Code, link addresses, citation numbers and formatting are left out.
+  - **On the server:** the recording's length is read from the file's own bytes (WebM, Ogg or MP4; Opus or AAC) before any provider hears it, so a file can't pass as shorter than it plays. Groq's Whisper hears it first, Workers AI's if Groq can't. Whisper's habit of writing words into silence is filtered out. The audio isn't kept, and logs never hold the words.
+  - **Limits:** 2 minutes and 4 MB a recording, 6 recordings a minute, and 15 minutes a person a day (a recording under 10 seconds counts as 10, as Groq bills it). The time is counted before transcription and given back if no provider could hear it.
+  - **Tests** (all new, except where said):
+    - 20 in the database (pgTAP): who may call the two functions, the daily 15 minutes, the 10-second floor, refusals (not signed up, terms not accepted, no length, over 2 minutes), and giving time back to the right day only.
+    - 9 in core: Opus packet lengths, and measuring real recordings from Chrome (WebM, MP4 with Opus, MP4 with AAC) and Firefox (WebM, Ogg); files whose timestamps or sample rate lie; damaged and unknown files refused.
+    - 9 in the Worker: Groq's request and answer, the silence filter, falling back to Workers AI, time given back when every provider fails, a file a provider can't read, refusals made before any provider is asked, the daily limit, the per-minute limit, and the offline stand-in refused in production.
+    - 24 in the web app: recording, Done, Cancel, the 2-minute stop, a microphone unplugged mid-recording, blocked, missing and busy microphones, nothing heard, the API's refusals, leaving the screen mid-recording or mid-request, MP4 where WebM isn't offered; reading aloud one answer at a time, stopping, and what is read.
+    - 4 end to end, on desktop and mobile (`e2e/voice.spec.ts`), with Chromium's fake microphone: speaking into a message that already has text, cancelling, a blocked microphone, and reading an answer aloud.
+    - Breaking the migration on purpose: at first 3 of 5 breaks were caught. A test of refused lengths stopped at its first value, so "over 2 minutes" was never tried, and nothing checked a person who confirmed their age but never accepted the terms. With 4 tests added, all 5 are caught.
+  - **Found on the way, and fixed:**
+    - **The API refused every recording at first:** its 256 KB request limit applied to all routes. Recordings now have their own 4 MB limit, the rest keep 256 KB.
+    - **Chrome records `audio/mp4` as Opus** unless asked for AAC by name, so AAC was tested with `codecs=mp4a.40.2`; Safari records AAC.
+    - **The phone layout:** the microphone overlapped the model picker, and the recording clock covered the controls (seen on screenshots). Fixed as described above.
+  - **Live** (2026-12-15):
+    - `e2e/voice.live.ts`: Chromium's microphone played a spoken sentence (`e2e/support/speech.wav`, made with Windows' own voice). Groq's Whisper wrote "Please remind me to water the plants on Saturday morning." into the message box.
+    - Workers AI's Whisper, on its own (Groq switched off for the check), heard that sentence word for word from Chrome's WebM, MP4/Opus and MP4/AAC recordings, through the app's route; the logs named the provider, format and length, not the words. Groq heard both MP4 kinds word for word too.
+  - Everything passes (2026-12-15): shared 25, core 984, eval 48, web app 383, API 620 and database 471 tests, with typecheck, lint and format clean. All 186 offline end-to-end tests pass on desktop and mobile (16 skipped by design), with no error-level server logs.
+  - **Also checked:** Firefox's WebM and Ogg recordings measure correctly (they are now test files too). Firefox and Safari themselves aren't in the end-to-end runs, which use Chromium.
 - [ ] 7. **Running code in your browser** (opt-in): a Run button on Python and JavaScript code, and analysis of CSV files, in a sandbox in your browser with no network access and a time limit. Nothing runs on the server.
 - [ ] 8. **Evaluation:** labelled research questions, to measure made-up addresses (the exit criterion is none), how citations hold up, and what poisoned web pages manage; smoke tests of images and speech on the real providers.
 - [ ] 9. **Tests, docs and the gate.**
@@ -115,7 +135,7 @@ _Last updated: 2026-12-15_
 |---|---|
 | The SSRF suite passes | ✅ locally (task 2): 115 tests of addresses refused however they are written, and the page reader's tests of redirects, refused addresses and limits. CI confirms it at the gate |
 | The research evaluation shows zero made-up URLs | ⏳ (task 8). The live web answer of task 3 and the live research answers of task 4 cited only pages they had been shown. |
-| Multimodal smoke tests pass on real providers | ⏳ Pictures ✅ (task 5: Gemma 4 on Workers AI named a picture's colour); speech waits for task 6 |
+| Multimodal smoke tests pass on real providers | ✅ locally. Pictures (task 5: Gemma 4 on Workers AI named a picture's colour) and speech (task 6: Groq's and Workers AI's Whisper each wrote a spoken sentence word for word). Task 8 adds them to the evaluation |
 
 **What I'll need from you:** three free accounts for the web search chain: Tavily, Exa and Firecrawl. None asks for a card. Their keys go in Windows user variables, never in the chat or in a file in the repository. The work goes on without them until a live check needs them.
 

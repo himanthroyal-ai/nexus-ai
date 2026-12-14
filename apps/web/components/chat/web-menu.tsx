@@ -74,7 +74,8 @@ export function WebMenu({
           )}
         >
           <Icon aria-hidden="true" />
-          {choice === 'research' ? 'Research' : 'Web'}
+          {/* A phone's narrow row shows the icon; the button's label still says it. */}
+          <span className="max-sm:hidden">{choice === 'research' ? 'Research' : 'Web'}</span>
           <ChevronDownIcon aria-hidden="true" className="size-3.5 opacity-70" />
         </Button>
       </DropdownMenuTrigger>

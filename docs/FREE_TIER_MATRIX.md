@@ -75,7 +75,7 @@ Google recommends **Gemini 4 Hydrogen** and **3.5 Flash-Lite** for new projects,
 | `openai/gpt-oss-20b` | 30 | 1K | 8K | 200K | same |
 | `qwen/qwen3.8-27b` *(preview)* | 30 | 1K | 8K | 200K | Parallel tool calls; 16K out |
 | `openai/gpt-oss-safeguard-20b` | 3 | 1K | 2K | 200K | Safety/policy classifier |
-| `whisper-large-v3(-turbo)` | 20 | 2K | 7.2K audio-s/h | 28.8K audio-s/day | 25 MB file cap |
+| `whisper-large-v3(-turbo)` | 20 | 2K | 7.2K audio-s/h | 28.8K audio-s/day | 25 MB file cap. **Voice uses `-turbo`**; a recording under 10 s is billed as 10 s. Heard Chrome's WebM/Opus, MP4/Opus and MP4/AAC recordings word for word (M, 2026-12-15) |
 | `canopylabs/orpheus-v1-english` *(TTS, preview)* | 10 | 100 | 1.2K | 3.6K | — |
 
 - **Not free any more:** Llama models are Enterprise-only now. Groq has no embedding models. (V)
@@ -110,7 +110,7 @@ Google recommends **Gemini 4 Hydrogen** and **3.5 Flash-Lite** for new projects,
 | `@cf/google/embeddinggemma-2` | **154 neurons/M tokens** (≈ 65M tokens/day) | **Standard embedding model**: 512 dims via `dimensions`/Matryoshka; multilingual; 8,192-token input |
 | `@cf/baai/bge-m3` | 1,075 neurons/M | Fallback embedding model (1024 dims; switching needs a full re-embed) |
 | `@cf/baai/bge-reranker-base` | 283 neurons/M; each passage is billed with the question, as long as the call's longest, up to 512 tokens (M) | Reranker for answers from documents: **at most ≈ 3 neurons a turn** (20 passages × 512 tokens), and for research at most ≈ 5 a run (24 passages, and 24 found pages' titles and quotes). Measured: 95 neurons for 47 questions × 14 passages, and 501 tokens for a live turn with 3 short passages (M, 2026-12-12). Its card says English and Chinese; we use it for every language, because the similarity floor catches what it misses: it was sure of Chinese and Hindi questions but blind to a Tamil and a Spanish one (ARCHITECTURE §9) |
-| `@cf/openai/whisper-large-v3-turbo` | 46.63 neurons/audio-min (≈ 214 min/day) | Speech-to-text fallback |
+| `@cf/openai/whisper-large-v3-turbo` | 46.63 neurons/audio-min (≈ 214 min/day) | Speech-to-text fallback, when Groq is limited or down. Takes the recording as base64; heard Chrome's WebM/Opus, MP4/Opus and MP4/AAC word for word, in 1–5 s for 5 s of speech (M, 2026-12-15) |
 | `@cf/myshell-ai/melotts` | 18.63 neurons/audio-min | Optional server TTS (browser speech is the default) |
 | `env.AI.toMarkdown()` | Free except image inputs | Server-side document conversion fallback (PDF, DOCX, XLSX, ODT, CSV…; not PPTX/DOC) |
 
@@ -256,6 +256,8 @@ Every provider's free quota is **shared by all users** (per project, organizatio
 | Research answers | Two model calls each (the plan, then the answer), so about two chat turns; 1–4 searches, 2 in most plans (M, 2026-12-14); the reranker at most ≈ 5 neurons (24 passages × 512 tokens, then 24 found pages' titles and quotes, ≈ 170 tokens each) | Through chat and search: about 7 research answers use up a person's 15 searches |
 | Supabase Storage | 1 GB in all, not per day | Not soon: 50 MB of documents and 100 MB of pictures per person. The browser shrinks pictures to 1,280 px first, so a phone photo is usually 100–400 KB, and pictures never sent are deleted after a day |
 | Pictures in answers (Workers AI, Gemma 4) | About 3 neurons a picture, beside the turn's own tokens; at most 4 in a prompt (M, 2026-12-15). Supabase egress: each picture is downloaded once per browser, then kept there | No, though a turn with pictures can only go to Gemma 4 |
+| Speech-to-text (Groq Whisper, then Workers AI) | Groq: 2 hours of audio an hour and 8 a day for everyone (20 recordings a minute). Each person: 15 minutes a day, 6 recordings a minute, a recording counting at least 10 s | No: 8 hours a day is 32 people's whole allowance. If Groq runs out, Workers AI costs ≈ 47 neurons a minute, so its fallback takes from chat's share |
+| Reading answers aloud | The browser's own voices: no provider, no quota | No |
 | **Chat turns overall (without Gemini)** | **≈ 250–450/day** | |
 
 **What that means:** at about 15 messages per active user per day, NEXUS AI serves **roughly 15–30 daily active users** on shared free quota, and more with Gemini opt-ins. That fits a portfolio project, a team or a small community. It isn't enough for a public launch, and we never claim otherwise.
@@ -265,7 +267,7 @@ Every provider's free quota is **shared by all users** (per project, organizatio
 2. **Cheapest-capable models for side tasks** (titles, summaries, memory extraction): `granite-4.0-h-micro` or `gpt-oss-20b`.
 3. **Fewer model calls:** selective memory extraction, token-budgeted context, and caching repeated work.
 
-**Default fair-share caps** (admin-configurable): 40 messages, 15 web searches, 40 pictures and 3,000 indexed document passages per user per day, with 25 documents and 50 MB of files per user, and 100 MB of pictures. Caps shrink automatically when remaining global quota is low.
+**Default fair-share caps** (admin-configurable): 40 messages, 15 web searches, 40 pictures, 15 minutes of speech and 3,000 indexed document passages per user per day, with 25 documents and 50 MB of files per user, and 100 MB of pictures. Caps shrink automatically when remaining global quota is low.
 
 ## 6. Open questions resolved by measurement (Phase 1 spike / later phases)
 

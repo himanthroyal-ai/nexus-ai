@@ -172,7 +172,8 @@ export function DocsControls({
             )}
           >
             <LibraryBigIcon aria-hidden="true" />
-            Docs
+            {/* A phone's narrow row shows the icon; the button's label still says it. */}
+            <span className="max-sm:hidden">Docs</span>
             <ChevronDownIcon aria-hidden="true" className="size-3.5 opacity-70" />
           </Button>
         </DropdownMenuTrigger>

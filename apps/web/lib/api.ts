@@ -44,6 +44,8 @@ export interface SendOptions extends RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Sent as JSON. */
   body?: unknown;
+  /** Sent as it is, with its own type, instead of a JSON body (a recording). */
+  upload?: Blob;
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -62,13 +64,20 @@ async function send<T>(
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
 
   const headers: Record<string, string> = { accept: 'application/json' };
-  if (options.body !== undefined) headers['content-type'] = 'application/json';
+  let body: BodyInit | undefined;
+  if (options.upload) {
+    headers['content-type'] = options.upload.type;
+    body = options.upload;
+  } else if (options.body !== undefined) {
+    headers['content-type'] = 'application/json';
+    body = JSON.stringify(options.body);
+  }
   if (accessToken !== undefined) headers.authorization = `Bearer ${accessToken}`;
 
   const response = await fetch(`${API_ORIGIN}${path}`, {
     method: options.method ?? 'GET',
     headers,
-    ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+    ...(body === undefined ? {} : { body }),
     signal,
   });
 

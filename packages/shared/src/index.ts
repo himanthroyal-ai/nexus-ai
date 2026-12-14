@@ -7,4 +7,5 @@ export * from './health';
 export * from './memories';
 export * from './messages';
 export * from './models';
+export * from './speech';
 export * from './sse';
