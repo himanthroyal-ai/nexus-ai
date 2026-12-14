@@ -103,7 +103,7 @@ nexus-ai/
 └─ docs/
 ```
 
-Still to come, as each phase needs them: Web Workers for document parsing and the code sandbox (Phases 6 and 8), and the RAG, agent and research engines in `packages/core` (Phases 6–8). Per-user limits use Cloudflare's Rate Limiting binding instead of a `UserLimiter` Durable Object (§7).
+Added as the phases needed them: Web Workers for document parsing (Phase 6), the code sandbox's frame and worker (`apps/web/lib/sandbox`, Phase 8, §9), and the RAG, agent and research engines in `packages/core` (Phases 6–8). Per-user limits use Cloudflare's Rate Limiting binding instead of a `UserLimiter` Durable Object (§7).
 
 **Ports and adapters.** `packages/core` holds all decision-making logic and depends only on interfaces: `ChatModel`, `EmbeddingModel`, `Reranker`, `SearchProvider`, `PageFetcher`, `Repositories`, `QuotaStore`, `Clock`, `Tracer`. Three things plug into them:
 - `apps/api` supplies the real implementations.
@@ -458,6 +458,31 @@ A message can be spoken: the message box's microphone records it, and the words 
 5. **Reading aloud** (`apps/web/components/chat/read-aloud.tsx`): each answer has "Read aloud", using the browser's own voices (speechSynthesis), so the text stays on the device and costs nothing. The answer is read as words: code blocks, link addresses, citation marks and formatting are left out (`speakableText`), and it is spoken in pieces of about 220 characters, which Chrome reads to the end. One answer is read at a time; it stops when asked, or when the answer leaves the screen.
 
 Offline (`CHAT_MODEL=scripted`, development and tests only) a stand-in says what it was given ("This is the offline transcript of 3.1 seconds of Opus audio in WebM."), so the end-to-end tests check the whole path with Chromium's fake microphone.
+
+### Running code *(Phase 8, task 7)*
+
+A Python or JavaScript block in a finished answer has **Run**: the code runs in the person's browser, never on a server (ADR-012), and what it prints shows under the block. It can be given files to read, such as a CSV to analyse.
+
+```
+chat page ──port──▶ sandbox frame (/sandbox/index.html, opaque origin) ──▶ worker
+ code-block.tsx       host.js: one worker, one run at a time, timers       runner.mjs: Pyodide | QuickJS
+ lib/sandbox/client.ts                                                     network APIs deleted
+```
+
+1. **Asking first:** the first Run on a device asks "Run code in your browser?" (what the sandbox can't reach, the time limit, Python's 13 MB download). Agreeing is remembered in `localStorage` (`nexus.sandbox.consent`); nothing is downloaded before it.
+2. **The frame** (`lib/sandbox/client.ts`): the first run adds a hidden `<iframe sandbox="allow-scripts">` loading `/sandbox/index.html`. Without `allow-same-origin` it is an opaque origin, so it shares nothing with the app (SECURITY §7). The frame says it has loaded; the page checks the message came from that frame's window with origin `null`, then hands it one end of a `MessageChannel`, and everything after goes over that port. A run that gets no answer ends by itself (the frame's load time plus the run's, plus 10 s).
+3. **The worker** (`lib/sandbox/host.ts`, bundled as `host.js`): the frame starts a classic worker from a `blob:` URL that imports `runner.mjs` from the site (Chromium won't start a module worker in an opaque origin). One run at a time; a new run or Stop ends the last. The worker gets 90 seconds to load a runtime, then the run's 30 seconds and one more; when time is up the frame ends the whole worker, as Python can't be interrupted, and the next run starts a new one.
+4. **The runner** (`lib/sandbox/runner.ts`, bundled as `runner.mjs`):
+   - **Python:** Pyodide 314.0.8 (CPython 3.14 in WebAssembly, 13.5 MB before compression, served from the site as `/sandbox/pyodide-<version>/` and cached for a year). Each run is a fresh `__main__` in `/data`, holding that run's files; `input()` raises, `sys.exit(0)` counts as done, and an error's traceback starts at the code's own lines (`File "<code>"`). The value of a last bare expression is shown after an arrow.
+   - **JavaScript:** QuickJS (quickjs-emscripten, most of `runner.mjs`'s 0.9 MB) in a new runtime per run, with 128 MB of memory, a 1 MB stack and an interrupt at the deadline. The code has `console` (`log`/`info`/`debug` print, `warn`/`error` print as errors) and `files` (each file's text by name), nothing from the browser.
+   - **No network:** before any code runs, `fetch`, `XMLHttpRequest`, the socket APIs, `importScripts`, `Worker`, `SharedWorker` and `BroadcastChannel` are deleted from the worker's global and its prototypes. They come back only while Python's runtime loads, once and before any Python has run; QuickJS needs nothing to load.
+   - **Output** is sent in batches every 100 ms and stops at 100,000 characters, which the status line says.
+5. **Limits:** 30 seconds a run, 100,000 characters of code and of output, 5 files of up to 10 MB each (file names are cut to their last part, with characters other than letters, marks, digits, `.`, `_`, `-` and spaces made `_`).
+6. **Build:** `apps/web/scripts/sandbox-assets.ts` runs before `next dev` and `next build`. It bundles `host.js` and `runner.mjs` with esbuild and copies Pyodide's five runtime files (with its MPL-2.0 notice) into `public/sandbox/`, which git ignores. `_headers` gives `/sandbox/*` its own policy and makes its files readable from the opaque origin (SECURITY §11); `postbuild.ts` leaves `/sandbox/index.html` without the app's `<meta>` policy.
+
+The worker is kept between runs, so Python loads once a page. A run's variables don't carry over, but something it leaves running in the worker (a JavaScript timer from Python) does, until Stop, a time-out or a reload. In Firefox, stopping a Python loop logs "uncaught exception: undefined" from Pyodide: Firefox reporting the worker being ended.
+
+Offline (`CHAT_MODEL=scripted`) the `[[code]]` marker answers with seven blocks for the end-to-end tests: Python that prints and returns a value, a CSV reader, JavaScript that prints both ways and returns, two that try the network, one that never ends, and one that leaves a timer behind to catch `fetch`.
 
 ## 10. Observability and evaluation
 

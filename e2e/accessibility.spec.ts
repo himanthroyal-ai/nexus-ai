@@ -119,7 +119,11 @@ for (const theme of ['dark', 'light'] as const) {
       'Remember that I like green tea. [[tool:save_memory {"content":"Likes green tea"}]]',
     );
     await composer.press('Enter');
-    await expect(page.getByRole('region', { name: 'Approve this?' })).toBeVisible();
+    const card = page.getByRole('region', { name: 'Approve this?' });
+    await expect(card).toBeVisible();
+    // The card shows before its answer ends, its buttons off; they fade in once it has. Measured
+    // before that, a fade could start after the wait for transitions (2026-12-15, one run).
+    await expect(card.getByRole('button', { name: 'Approve' })).toBeEnabled();
     expect(await seriousViolations(page)).toEqual([]);
   });
 }

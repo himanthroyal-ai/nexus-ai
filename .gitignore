@@ -9,6 +9,8 @@ dist/
 next-env.d.ts
 # pdf.js character maps, copied from node_modules by apps/web/scripts/pdfjs-assets.ts
 apps/web/public/pdfjs/
+# The code sandbox (Pyodide, QuickJS and its frame), built by apps/web/scripts/sandbox-assets.ts
+apps/web/public/sandbox/
 
 # test output
 coverage/

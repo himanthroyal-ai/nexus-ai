@@ -4,13 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node scripts/pdfjs-assets.ts && next dev --port 3100",
-    "build": "node scripts/pdfjs-assets.ts && next build && node scripts/postbuild.ts out",
+    "dev": "node scripts/pdfjs-assets.ts && node scripts/sandbox-assets.ts && next dev --port 3100",
+    "build": "node scripts/pdfjs-assets.ts && node scripts/sandbox-assets.ts && next build && node scripts/postbuild.ts out",
     "typecheck": "next typegen && tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0",
     "@nexus/core": "workspace:*",
     "@nexus/shared": "workspace:*",
     "@supabase/auth-js": "2.120.0",
@@ -22,6 +23,8 @@
     "next": "16.5.1",
     "papaparse": "5.7.1",
     "pdfjs-dist": "6.5.438",
+    "pyodide": "314.0.8",
+    "quickjs-emscripten-core": "0.32.0",
     "radix-ui": "1.8.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -42,6 +45,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitest/coverage-v8": "5.1.2",
+    "esbuild": "0.28.2",
     "happy-dom": "21.0.4",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",

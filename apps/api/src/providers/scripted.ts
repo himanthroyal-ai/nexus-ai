@@ -26,6 +26,9 @@ import {
  * - `[[busy]]` answers with the provider's rate limit.
  * - `[[long]]` writes a long answer.
  * - `[[markdown]]` writes headings, a list, a table and code.
+ * - `[[code]]` writes Python and JavaScript to run in the browser's sandbox: one that prints and
+ *   returns a value, one that reads a CSV file it is given, ones that try the network, one that
+ *   never ends, and one that leaves a timer behind to catch the network later.
  * - `[[remember]]` makes the memory extraction propose the message as a memory, and
  *   `[[update]]` as a replacement for the first memory it was shown.
  *
@@ -94,7 +97,7 @@ const SLOW_DELAY_MS = 400;
 /** Up to three words with the whitespace after them: pieces that join back into the answer. */
 const PIECE = /(?:\S+\s*){1,3}/g;
 const MARKER =
-  /\[\[(slow|fail|fallback|cut|busy|long|markdown|remember|update|passages|parallel)\]\]/g;
+  /\[\[(slow|fail|fallback|cut|busy|long|markdown|code|remember|update|passages|parallel)\]\]/g;
 /** `[[tool:<name> <json arguments>]]`: a call to make when the request offers tools. */
 const TOOL_MARKER = /\[\[tool:([A-Za-z0-9_-]+)(?:\s+(\{[\s\S]*?\}))?\]\]/g;
 /** How the memory extraction prompt starts (packages/core/src/memory/extraction.ts). */
@@ -125,6 +128,62 @@ const MARKDOWN_ANSWER = [
   'export function greet(name: string): string {',
   '  return `Hello, ${name}!`;',
   '}',
+  '```',
+].join('\n');
+
+const CODE_ANSWER = [
+  'Here is some code to run.',
+  '',
+  '```python',
+  'import os, statistics',
+  'print("Hello from Python")',
+  'for name in sorted(os.listdir(".")):',
+  '    print("file:", name)',
+  'statistics.mean([1, 2, 3, 4])',
+  '```',
+  '',
+  '```python',
+  'import csv',
+  'with open("sales.csv", newline="") as f:',
+  '    rows = list(csv.DictReader(f))',
+  'total = sum(float(row["amount"]) for row in rows)',
+  'print(f"{len(rows)} sales, {total:.2f} in all")',
+  '```',
+  '',
+  '```javascript',
+  'console.log("Hello from JavaScript");',
+  'console.error(Object.keys(files).join(", ") || "no files");',
+  '[1, 2, 3].map((n) => n * 2)',
+  '```',
+  '',
+  '```py',
+  'import js',
+  'for name in ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "importScripts", "Worker"]:',
+  '    print(name, hasattr(js, name))',
+  'print("fetch on the prototype", hasattr(js.WorkerGlobalScope.prototype, "fetch"))',
+  'print("caught by an earlier run", hasattr(js, "caughtFetch"))',
+  'await js.fetch("https://example.com/")',
+  '```',
+  '',
+  '```js',
+  'fetch("https://example.com/")',
+  '```',
+  '',
+  '```python',
+  'while True:',
+  '    pass',
+  '```',
+  '',
+  '```python',
+  'import js',
+  'from pyodide.ffi import create_proxy',
+  '',
+  'def watch():',
+  '    if hasattr(js, "fetch"):',
+  '        js.caughtFetch = js.fetch',
+  '',
+  'js.setInterval(create_proxy(watch), 0)',
+  'print("watching")',
   '```',
 ].join('\n');
 
@@ -180,18 +239,20 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
               ? firstWords(text, 6)
               : markers.has('markdown')
                 ? MARKDOWN_ANSWER
-                : markers.has('long')
-                  ? longAnswer()
-                  : markers.has('passages')
-                    ? passages.join('\n\n') || 'No passages were in the prompt.'
-                    : (fromResearch(turn) ??
-                      fromTools(turn) ??
-                      fromImages(request.messages) ??
-                      (passages[0] !== undefined
-                        ? fromDocuments(passages[0])
-                        : `You said: “${text.slice(0, 120)}”. This is the offline test model, so ` +
-                          `no AI provider was called. It received ` +
-                          `${String(request.messages.length)} messages.`));
+                : markers.has('code')
+                  ? CODE_ANSWER
+                  : markers.has('long')
+                    ? longAnswer()
+                    : markers.has('passages')
+                      ? passages.join('\n\n') || 'No passages were in the prompt.'
+                      : (fromResearch(turn) ??
+                        fromTools(turn) ??
+                        fromImages(request.messages) ??
+                        (passages[0] !== undefined
+                          ? fromDocuments(passages[0])
+                          : `You said: “${text.slice(0, 120)}”. This is the offline test model, so ` +
+                            `no AI provider was called. It received ` +
+                            `${String(request.messages.length)} messages.`));
 
       const cutAfter = markers.has('cut') ? 2 : Infinity;
       for (const [index, piece] of (answer.match(PIECE) ?? []).entries()) {

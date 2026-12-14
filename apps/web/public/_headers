@@ -20,3 +20,19 @@
 # pdf.js's character maps). Nothing else: no eval, no WebAssembly, no other origin.
 /_next/static/chunks/turbopack-worker-*
   Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'
+
+# The code sandbox (scripts/sandbox-assets.ts): a frame the chat opens with
+# sandbox="allow-scripts", so it runs in an opaque origin with no storage and no access to the
+# page. Only this site's pages may frame it. Its policy lets it load its runtimes from here and
+# compile WebAssembly, start its worker, and nothing else: no other site, no eval. The files
+# allow any origin to read them, as the frame's opaque origin must; they are public anyway.
+/sandbox/*
+  ! Content-Security-Policy
+  ! X-Frame-Options
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'
+  Access-Control-Allow-Origin: *
+  Cross-Origin-Resource-Policy: cross-origin
+
+# Pyodide's files are named by version: they never change.
+/sandbox/pyodide-*
+  Cache-Control: public, max-age=31536000, immutable

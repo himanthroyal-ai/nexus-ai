@@ -728,6 +728,7 @@ describe('scriptedModel', () => {
     ['[[markdown]]', '| Language | Typing |'],
     ['[[markdown]]', '```ts\nexport function greet'],
     ['[[long]]', 'Paragraph 40: a long scripted answer'],
+    ['[[code]]', '```python\nimport csv\nwith open("sales.csv"'],
   ])('writes the %s answer', async (marker, expected) => {
     const { chunks } = await collect(scriptedModel({ delayMs: 0 }).stream(ask(marker), live()));
     expect(textOf(chunks)).toContain(expected);

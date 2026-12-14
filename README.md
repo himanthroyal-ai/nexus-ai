@@ -79,6 +79,9 @@ same two pages on example.org, and reading one serves its fixed text to the real
 was shown, citing it. With **Research** chosen in the Web menu, it plans two searches (the
 question, and the question with "facts") and answers with the first sentence of each source,
 citing each.
+`[[code]]` answers with Python and JavaScript blocks to run in the browser's code sandbox
+(Run, on a finished answer). The build bundles the sandbox and copies Python's runtime (13.5 MB,
+Pyodide) into `apps/web/public/sandbox/` (`apps/web/scripts/sandbox-assets.ts`; git ignores it).
 
 ### Real answers locally (Groq)
 
@@ -167,7 +170,7 @@ always passes and says it is for testing only.
 | `pnpm check` | Type-check, lint, formatting check and unit tests |
 | `pnpm test:coverage` | Unit tests with coverage (API tests run inside workerd) |
 | `pnpm build` | Static export (with per-page CSP) + Worker dry-run bundle |
-| `pnpm e2e` | Playwright against the production build on desktop and mobile, with axe accessibility checks (needs the local stack). Documents are added from the evaluation's fixture files, through the Knowledge page. Tasks that call tools run on the offline model: approving and denying, carrying on, stopping, a reload while a card waits, and the most steps a task may take |
+| `pnpm e2e` | Playwright against the production build on desktop and mobile, with axe accessibility checks (needs the local stack). Documents are added from the evaluation's fixture files, through the Knowledge page. Tasks that call tools run on the offline model: approving and denying, carrying on, stopping, a reload while a card waits, and the most steps a task may take. Code runs in the real Python and JavaScript sandbox |
 | `pnpm e2e:live` | The live check against the real providers: Groq, the model picker with the models set up here, tasks that call tools, an answer that searches the real web with Web on, one that researches it, a picture answered by a model that can see (with Workers AI on), and a spoken sentence turned into text (needs your `GROQ_API_KEY`; by hand only, about twenty-two free requests a run) |
 | `pnpm --filter @nexus/api test:live` | Each model and search provider that is set up, against the real service; reading five public web pages; a research plan from each model; the memory and document relevance floors with the app's own embedder and reranker; and retrieval from documents over the indexed fixture corpus (by hand only; about 1,000 free Workers AI neurons). The reports are printed, for `packages/eval/reports` |
 | `pnpm --filter @nexus/eval eval:memory` | The memory extraction evaluation: precision and recall with the app's prompt, parser and memory policy. By hand only: about 40 free Groq requests. The report lands in `packages/eval/reports` |

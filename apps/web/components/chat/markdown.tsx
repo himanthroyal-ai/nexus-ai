@@ -6,7 +6,7 @@ import ReactMarkdown, { type Components, type Options } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
 import { remarkCitations } from '@/lib/chat/citations';
-import { CopyButton } from './copy-button';
+import { CodeBlock, RunnableContext } from './code-block';
 import { CitationMark, CitationsProvider, type OpenSource } from './sources';
 
 /** The parts of a syntax-tree node this file reads. */
@@ -60,16 +60,10 @@ const COMPONENTS: Components = {
   },
   pre({ node, children }) {
     const tree: TreeNode | undefined = node;
-    const language = languageOf(tree);
     return (
-      <div className="code-block">
-        <div className="code-block-header">
-          <span>{language ?? 'code'}</span>
-          <CopyButton text={() => textOf(tree).replace(/\n$/, '')} label="Copy code" />
-        </div>
-        {/* Focusable, so a keyboard can scroll a long line into view. */}
-        <pre tabIndex={0}>{children}</pre>
-      </div>
+      <CodeBlock language={languageOf(tree)} text={() => textOf(tree).replace(/\n$/, '')}>
+        {children}
+      </CodeBlock>
     );
   },
   // A citation mark (see remarkCitations); any other <sup> stays one.
@@ -134,15 +128,18 @@ export const Markdown = memo(function Markdown({
   return (
     <MarkdownBoundary text={text} fallback={<p className="whitespace-pre-wrap">{text}</p>}>
       <CitationsProvider value={context}>
-        <div className="markdown" data-streaming={streaming ? '' : undefined}>
-          <ReactMarkdown
-            remarkPlugins={cited.plugins}
-            rehypePlugins={streaming ? NONE : HIGHLIGHT}
-            components={COMPONENTS}
-          >
-            {text}
-          </ReactMarkdown>
-        </div>
+        {/* Code in an answer still being written can't be run yet. */}
+        <RunnableContext value={!streaming}>
+          <div className="markdown" data-streaming={streaming ? '' : undefined}>
+            <ReactMarkdown
+              remarkPlugins={cited.plugins}
+              rehypePlugins={streaming ? NONE : HIGHLIGHT}
+              components={COMPONENTS}
+            >
+              {text}
+            </ReactMarkdown>
+          </div>
+        </RunnableContext>
       </CitationsProvider>
     </MarkdownBoundary>
   );

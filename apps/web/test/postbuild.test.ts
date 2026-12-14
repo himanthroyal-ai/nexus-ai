@@ -114,6 +114,17 @@ describe('postbuild', () => {
     expect(html.indexOf('Content-Security-Policy')).toBeLessThan(html.indexOf('<script'));
   });
 
+  it('leaves the code sandbox’s frame to its own, stricter policy', async () => {
+    const frame = '<!doctype html><title>sandbox</title><script src="host.js"></script>';
+    await put('index.html', PAGE);
+    await put('sandbox/index.html', frame);
+
+    const result = await postbuild(outDir);
+
+    expect(result.pages.map((page) => page.file)).toEqual(['index.html']);
+    expect(await read('sandbox/index.html')).toBe(frame);
+  });
+
   it('builds the policy from the settings the pages were built with', async () => {
     await put('index.html', PAGE);
     await postbuild(outDir, { csp: { supabaseUrl: 'https://abc.supabase.co' } });

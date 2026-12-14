@@ -21,6 +21,8 @@ export default defineConfig(
     '**/next-env.d.ts',
     // Generated from the local database by `pnpm db:types`; CI checks it is current.
     'apps/api/src/db/database.types.ts',
+    // The code sandbox, bundled from apps/web/lib/sandbox by apps/web/scripts/sandbox-assets.ts.
+    'apps/web/public/sandbox/',
     // Throwaway measurement code (Phase 1 runtime spike); deleted after the report.
     'spikes/',
   ]),

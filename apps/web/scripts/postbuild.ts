@@ -5,7 +5,8 @@
  * 1. Stops if the output contains a secret (see leak-guard.ts).
  * 2. Moves segment-prefetch files to the flat names the client requests (Windows workaround,
  *    see segments.ts).
- * 3. Adds a per-page Content-Security-Policy to every exported HTML file (see csp.ts).
+ * 3. Adds a per-page Content-Security-Policy to every exported HTML file (see csp.ts), except
+ *    the code sandbox's frame, which has a stricter policy of its own (public/_headers).
  *
  * Settings come from the same .env files `next build` read, loaded the same way.
  */
@@ -92,13 +93,16 @@ async function flattenSegmentFiles(outDir: string, files: readonly string[]): Pr
   return moved;
 }
 
+/** The code sandbox's files (scripts/sandbox-assets.ts): its frame keeps its own policy. */
+export const isSandboxFile = (file: string): boolean => file.startsWith('sandbox/');
+
 async function addContentSecurityPolicy(
   outDir: string,
   files: readonly string[],
   settings: CspSettings,
 ): Promise<PostbuildResult['pages']> {
   const pages: PostbuildResult['pages'] = [];
-  for (const file of files.filter((name) => name.endsWith('.html'))) {
+  for (const file of files.filter((name) => name.endsWith('.html') && !isSandboxFile(name))) {
     const fullPath = path.join(outDir, file);
     const html = await readFile(fullPath, 'utf8');
     await writeFile(fullPath, injectCsp(html, settings), 'utf8');

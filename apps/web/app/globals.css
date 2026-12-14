@@ -284,6 +284,85 @@
     tab-size: 2;
   }
 
+  /* Running a code block (components/chat/code-block.tsx). */
+  .markdown .code-run {
+    border-top: 1px solid var(--border);
+    padding: 0.5rem 0.875rem 0.75rem;
+    font-size: 0.8125rem;
+  }
+  .markdown .code-run-files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    margin: 0 0 0.5rem;
+    padding: 0;
+    list-style: none;
+  }
+  .markdown .code-run-files li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin: 0;
+    border: 1px solid var(--border);
+    border-radius: 9999px;
+    padding: 0.125rem 0.25rem 0.125rem 0.625rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+  }
+  .markdown .code-run-files button {
+    display: inline-flex;
+    border-radius: 9999px;
+    padding: 0.125rem;
+    color: var(--muted-foreground);
+  }
+  .markdown .code-run-files button:hover {
+    color: var(--foreground);
+  }
+  .markdown .code-run-files svg {
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+  .markdown .code-run-problem {
+    margin: 0 0 0.5rem;
+    color: var(--destructive);
+  }
+  .markdown .code-run-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+  }
+  .markdown .code-run-status p {
+    margin: 0;
+  }
+  .markdown .code-run-status button {
+    color: var(--muted-foreground);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .markdown .code-run-status button:hover {
+    color: var(--foreground);
+  }
+  .markdown .code-run .code-run-output {
+    margin-top: 0.5rem;
+    max-height: 20rem;
+    overflow: auto;
+    border-radius: var(--radius-md);
+    background: var(--background);
+    padding: 0.625rem 0.75rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .markdown .code-run-stderr {
+    color: var(--destructive);
+  }
+  .markdown .code-run-value {
+    display: block;
+    color: var(--muted-foreground);
+  }
+
   .markdown .table-wrap {
     overflow-x: auto;
     border: 1px solid var(--border);

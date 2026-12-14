@@ -1,5 +1,7 @@
 'use client';
 
+// Before any validation runs: see the module.
+import '@/lib/zod-config';
 import type { MeResponse } from '@nexus/shared';
 import type { Session } from '@supabase/auth-js';
 import {

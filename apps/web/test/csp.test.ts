@@ -79,7 +79,8 @@ describe('buildCsp', () => {
 
   it('lets the Turnstile check load its script and frame, and nothing else frame', () => {
     const policy = directives(buildCsp([]));
-    expect(policy.get('frame-src')).toEqual(['https://challenges.cloudflare.com']);
+    // This site's own frame is the code sandbox; Turnstile's is the sign-up check.
+    expect(policy.get('frame-src')).toEqual(["'self'", 'https://challenges.cloudflare.com']);
     expect(policy.get('default-src')).toEqual(["'self'"]);
   });
 

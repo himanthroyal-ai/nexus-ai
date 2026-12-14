@@ -54,7 +54,7 @@ export function buildCsp(scriptHashes: readonly string[], settings: CspSettings 
     ["img-src 'self' data: blob:", ...AVATAR_ORIGINS].join(' '),
     "font-src 'self'",
     ["connect-src 'self'", ...supabaseSources(settings.supabaseUrl)].join(' '),
-    `frame-src ${TURNSTILE_ORIGIN}`,
+    `frame-src 'self' ${TURNSTILE_ORIGIN}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "object-src 'none'",

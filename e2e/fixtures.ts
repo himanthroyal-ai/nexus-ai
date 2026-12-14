@@ -22,8 +22,9 @@ export const AUTH_STORAGE_KEY = 'nexus-auth';
 export async function signInAs(page: Page, user: TestUser, origin: string): Promise<void> {
   await page.addInitScript(
     ({ key, value, appOrigin }) => {
-      // Init scripts also run in iframes (Turnstile); only seed the app itself.
-      if (window.location.origin !== appOrigin) return;
+      // Init scripts also run in iframes (Turnstile, and the code sandbox, whose origin is
+      // opaque though its address is the app's); only seed the app itself.
+      if (self.origin !== appOrigin) return;
       if (sessionStorage.getItem('e2e-session-seeded')) return;
       sessionStorage.setItem('e2e-session-seeded', '1');
       localStorage.setItem(key, value);
