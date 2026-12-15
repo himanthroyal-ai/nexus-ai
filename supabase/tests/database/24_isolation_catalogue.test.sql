@@ -5,7 +5,7 @@
 begin;
 \ir _helpers.psql
 
-select plan(31);
+select plan(32);
 
 -- ── the classification ────────────────────────────────────────────────────────────────────
 -- Every relation in public, and the column that names its user. "catalogue" tables are shared
@@ -354,6 +354,26 @@ select is_empty(
        and k.conkey <> array[(select attnum from pg_attribute
                               where attrelid = k.conrelid and attname = f.owner_col)] $$,
   'a user''s table names a user only in its owner column');
+
+-- A unique key is checked before the owner, so a user adding a row that collides with someone
+-- else's learns the row exists. Keys on tables users add to include the owner column, except
+-- these: each table's random id (SECURITY §3, accepted), and a knowledge base's documents, whose
+-- collision the API checks is the caller's own (Phase 10).
+select set_eq(
+  $$ select k.conrelid::regclass::text, pg_get_constraintdef(k.oid) from pg_constraint k
+     join tests.tenancy t on ('public.' || t.table_name)::regclass = k.conrelid and t.kind = 'owner'
+     where k.contype in ('p', 'u')
+       and exists (select 1 from information_schema.column_privileges p
+                   where p.grantee = 'authenticated' and p.table_schema = 'public'
+                     and p.table_name = t.table_name and p.privilege_type = 'INSERT')
+       and not (select attnum from pg_attribute
+                where attrelid = k.conrelid and attname = t.owner_col) = any (k.conkey) $$,
+  $$ values ('conversations', 'PRIMARY KEY (id)'), ('knowledge_bases', 'PRIMARY KEY (id)'),
+            ('memory_items', 'PRIMARY KEY (id)'), ('message_feedback', 'PRIMARY KEY (id)'),
+            ('messages', 'PRIMARY KEY (id)'),
+            ('messages', 'UNIQUE (id, conversation_id)'), ('projects', 'PRIMARY KEY (id)'),
+            ('knowledge_base_documents', 'PRIMARY KEY (knowledge_base_id, document_id)') $$,
+  'unique keys a user''s new row can collide with leave out the owner only where accepted');
 
 -- ── reading ───────────────────────────────────────────────────────────────────────────────
 select is_empty(

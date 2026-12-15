@@ -224,13 +224,25 @@ export function knowledgeBaseRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedE
   app.openapi(addDocumentRoute, async (c) => {
     const { user } = c.var;
     const { id, documentId } = c.req.valid('param');
-    const { error, status } = await userDb(c.env, user.accessToken)
+    const db = userDb(c.env, user.accessToken);
+    const { error, status } = await db
       .from('knowledge_base_documents')
       .insert({ knowledge_base_id: id, document_id: documentId });
-    // Already in it: the request's aim holds. Someone else's knowledge base or document fails
-    // the foreign keys, so it reads as not found.
+    // Someone else's knowledge base or document fails the foreign keys: not found.
     if (error && error.code !== '23505') {
       throw dbFailure(error, status, { notFound: MEMBER_NOT_FOUND });
+    }
+    if (error) {
+      // Already in it, which holds the request's aim, but only if the link is the caller's.
+      // The key on the pair is checked before the owner, so someone else's existing link
+      // collides too; answering 204 would tell the caller it exists.
+      const found = await db
+        .from('knowledge_base_documents')
+        .select('document_id')
+        .eq('knowledge_base_id', id)
+        .eq('document_id', documentId);
+      if (found.error) throw dbFailure(found.error, found.status);
+      if (found.data.length === 0) throw new AppError('not_found', MEMBER_NOT_FOUND);
     }
     return c.body(null, 204);
   });

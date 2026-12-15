@@ -119,11 +119,15 @@ export async function signInAgain(user: TestUser): Promise<TestUser> {
 }
 
 export async function deleteTestUser(user: TestUser): Promise<void> {
-  const response = await authRequest(
-    `/admin/users/${user.id}`,
-    { method: 'DELETE' },
-    localSupabase().secretKey,
-  );
+  const remove = () =>
+    authRequest(`/admin/users/${user.id}`, { method: 'DELETE' }, localSupabase().secretKey);
+  let response = await remove();
+  // A test can end while its last answer is still being saved, and deleting the user then can
+  // deadlock with it; the second try goes through (as the API's account deletion does).
+  if (response.status >= 500) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    response = await remove();
+  }
   if (!response.ok && response.status !== 404) {
     throw new Error(`Could not delete a test user: ${String(response.status)}`);
   }

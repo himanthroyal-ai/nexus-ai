@@ -56,7 +56,15 @@ Defense in depth — each layer alone should prevent cross-user access:
    - It runs each turn with the caller's own token, so RLS checks every query. A request naming someone else's conversation fails at `begin_turn`.
    - It keeps no conversation data in memory between turns.
 
-Isolation is proven by automated tests: pgTAP RLS tests per table/RPC, and API tests that attempt IDOR on every route with a second user's IDs.
+7. **Someone else's id reads as no id at all** *(Phase 10)*. For an id that isn't the caller's, every route answers exactly as for an id that doesn't exist: the same status (404) and the same message. So a request can't even tell that another user's thing is there.
+   - Phase 10 found one route that didn't. Adding a document to a knowledge base answered 204 for another user's existing link, because the key on the pair is checked before the owner. It now checks that the link it collided with is the caller's.
+   - **Accepted residual risk:** a user who sends the Data API a row whose id is already taken learns that the id exists. That is the database's key on the id, and it reveals nothing else. The user would need the id first, and ids are random (122 bits) and never shown to another user.
+
+Isolation is proven by automated tests, read from the schema and the route list so new tables, functions and routes are covered too:
+
+- `supabase/tests/database/24_isolation_catalogue.test.sql`: every table classified; every policy, grant, key and user-callable function checked; and two users probed in every table and through every function.
+- `apps/api/test/authorization.test.ts`: every route refuses each kind of bad token, the admin routes refuse members, and no route takes a user id.
+- `e2e/authorization.spec.ts`: the Worker against the real database. A second user tries the first user's ids on every route that takes one, and in every request body that carries one.
 
 ## 4. Input validation
 

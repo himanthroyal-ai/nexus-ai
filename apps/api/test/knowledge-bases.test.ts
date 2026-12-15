@@ -215,8 +215,31 @@ describe('/api/v1/knowledge-bases/{id}/documents/{documentId}', () => {
     expectAsUser(requests[0]);
     expect(bodyOf(requests[0])).toEqual({ knowledge_base_id: KB_ID, document_id: DOC_ID });
 
-    answer = () => refusal('duplicate key value violates unique constraint', '23505');
+    answer = () =>
+      requests.at(-1)?.method === 'GET'
+        ? json([{ document_id: DOC_ID }])
+        : refusal('duplicate key value violates unique constraint', '23505');
     expect((await call(MEMBER, { method: 'PUT' })).status).toBe(204);
+    // The link was looked up, as the user, to see it is theirs.
+    expect(requests.at(-1)?.method).toBe('GET');
+    expectAsUser(requests.at(-1));
+    expect(requests.at(-1)?.url.searchParams.get('knowledge_base_id')).toBe(`eq.${KB_ID}`);
+    expect(requests.at(-1)?.url.searchParams.get('document_id')).toBe(`eq.${DOC_ID}`);
+  });
+
+  it('reports someone else’s existing link as not found, not as already there', async () => {
+    // Their link has the same pair, so the insert collides before the owner is checked.
+    interceptFetch((request) => {
+      if (!request.url.href.startsWith(MEMBERS)) return unexpected(request);
+      return request.method === 'GET'
+        ? json([])
+        : refusal('duplicate key value violates unique constraint', '23505');
+    });
+
+    const response = await call(MEMBER, { method: 'PUT' });
+
+    expect(response.status).toBe(404);
+    expect((await errorOf(response)).message).toBe(MEMBER_NOT_FOUND);
   });
 
   it('reports someone else’s knowledge base or document as not found', async () => {

@@ -7,7 +7,7 @@ _Last updated: 2026-12-15_
 **Phase 10 — Testing & security: in progress** (started 2026-12-15, on your go-ahead; branch `phase-10-testing-security`, which starts from Phase 9's). Earlier phases tested each control as it was built; this phase checks all of them again against SECURITY §15 and OWASP ASVS Level 1, closes the gaps, measures performance, and gathers the results in `TEST_REPORT.md`. Tasks, each to be verified on its own:
 
 - [x] 1. **Tenant isolation, everywhere:** built and checked (2026-12-15). No gap found: every table, rule and function already kept each user's data to its owner. The new test makes sure that stays true as the schema grows.
-  - **The test:** `supabase/tests/database/24_isolation_catalogue.test.sql`, 31 checks. It reads the database's own catalogue (its tables, rules, grants, keys and functions) instead of a hand-made list. A table or function added later fails the test until it is classified, and is then checked like the rest.
+  - **The test:** `supabase/tests/database/24_isolation_catalogue.test.sql`, 32 checks. It reads the database's own catalogue (its tables, rules, grants, keys and functions) instead of a hand-made list. A table or function added later fails the test until it is classified, and is then checked like the rest.
   - **Every table is classified:** 19 belong to a user (each with the column naming that user), 4 are shared lists (models, providers, tools, switches) and 1 is for admins only (daily model totals).
   - **Rules (row-level security):**
     - Every rule applies to signed-in users only.
@@ -19,6 +19,7 @@ _Last updated: 2026-12-15_
     - No user can write the column that says whose a row is.
     - A row a user adds defaults to them.
     - The tables users may change (9) and delete from (7) are pinned, so a new grant needs a probe.
+    - A unique key on a table users add to must include the owner column. Otherwise a new row colliding with someone else's would tell the user that row exists. The accepted exceptions are pinned: each table's random id, and a knowledge base's documents, where the API checks the collision (task 2).
   - **Keys:** every link between two users' tables pairs the owner columns, so even the server's secret key can't tie A's row to B's. The 3 exceptions stay inside one conversation and are pinned.
   - **Two users, a row in every table each** (the test checks none is empty):
     - **Reading:** each user sees exactly their own rows. That includes rows left behind by a deleted account, which nobody sees.
@@ -31,7 +32,7 @@ _Last updated: 2026-12-15_
     - 13 that read data were called with A's ids. As A they show A's data, so the probe is real. As B they show nothing of A's: not the word planted in A's rows, not A's ids, not A's user id, session or message count.
     - The 9 that write, aimed at A's data by B, are refused: starting a turn, regenerating, attaching images, opening a turn, and admin tasks.
     - Afterwards every row of A's is still there.
-  - **Checked by planting bugs:** 17 of 17 caught. They include:
+  - **Checked by planting bugs:** 18 of 18 caught. They include:
     - a read-everything rule;
     - an OR that opens documents;
     - a write rule without its check;
@@ -47,9 +48,46 @@ _Last updated: 2026-12-15_
     - the sessions list without the user check;
     - a function switched to bypass the rules;
     - a trigger function made callable;
-    - a file rule that reads every document.
-  - **Result:** database tests 607 passed (576 before, plus 31). The database lint finds no issues.
-- [ ] 2. **API authorization on every route,** from the route list: no token, an expired, forged or wrong-audience token, another user's ids (IDOR), and attempts to become an administrator.
+    - a file rule that reads every document;
+    - a unique key without the owner.
+  - **Result:** database tests 608 passed (576 before, plus 32). The database lint finds no issues.
+- [x] 2. **API authorization on every route:** built and checked (2026-12-15). One gap found and fixed.
+  - **Bad sign-ins, on every route** (`apps/api/test/authorization.test.ts`, 30 tests). The routes come from the router's own list, so a new route is covered without a test of its own.
+    - The list is checked against the OpenAPI document: no route is served without being documented.
+    - Every route except health answers 401 to each of 19 bad requests:
+      - no header, an empty header, another scheme, a lower-case scheme, something that isn't a token, a token with something after it;
+      - an unsigned token, an HS256 token (algorithm confusion), a forged token, an unknown key id;
+      - an expired token, a token that never expires, one not valid yet;
+      - another project's token, a token for another audience;
+      - the anon or service role, an anonymous user, a subject that isn't a user id.
+    - A token still waiting for its second factor gets 403 on every route. Tokens without our Auth hook's claim get 503, so two-factor sign-in can't be skipped.
+    - None of these reaches the database or a provider.
+  - **Administrator routes:** a member is refused (403) before anything is looked up. So is a member who set role admin in their own user metadata, put it elsewhere in the token, spelt it "Admin", or listed it in roles.
+  - **No route takes a user id:** not in its path, its query or its body, read from the OpenAPI document.
+  - **Another user's ids, on the real stack** (`e2e/authorization.spec.ts`, 2 tests; the Worker against the local database). User A owns one of everything: a project, conversation, messages, agent run, memory, document, knowledge base and picture. User B is signed in properly.
+    - **Every route that takes an id (27):** B sends A's ids. On routes that take two ids, B also sends their own first id with A's second. Each answer must match what an id belonging to nobody gets: the same status (404) and message, and never A's text.
+      - The one exception is pinned: Stop. Each user has their own answer runner per conversation, so B's Stop reaches only B's runner and answers "nothing to stop" for any id.
+    - **Every id a request body can carry (9),** read from the OpenAPI document: a project, the branch shown, a reply's parent, pictures, and documents or knowledge bases chosen for an answer or a new answer. B's attempts with A's ids are refused as not found, or find nothing of A's.
+    - Afterwards A's data export is unchanged.
+  - **Found and fixed:** adding a document to a knowledge base answered 204 ("done") when B sent A's knowledge base and A's document that was already in it. The database checks the key on the pair before the owner, and the API read the collision as "already there". Nothing changed hands, but the answer told B that A's link exists, given both random ids. The API now checks that the link it collided with is the caller's, and answers 404 otherwise. A unit test covers it.
+  - **Also found, by the full end-to-end run:** deleting an account can deadlock with an answer being saved at that moment. The deletion removes the conversation's messages while saving the answer holds them in the other order, and the database stops one of the two. The person saw "Your account couldn't be deleted right now. Try again", and trying again worked. Now the API tries once more by itself after a server error, 250 ms later, and so does the tests' cleanup. Unit tests cover the retry, and that a refusal isn't retried.
+  - **Accepted, and written into SECURITY §3:** sending the Data API a new row with an id that is already taken reveals that the id exists. It reveals nothing else, it needs the id first, and ids are random and never shown to another user.
+  - **Checked by planting bugs:** 14 of 14 caught by the unit tests:
+    - the audience, expiry and clock checks loosened;
+    - the role, anonymous and second-factor checks weakened;
+    - admin read from anywhere in the token, or in any case;
+    - a looser authorization header;
+    - a missing token let through;
+    - a router without its sign-in check;
+    - an admin check that checks nothing;
+    - an undocumented route;
+    - a user id in a request body.
+
+    4 of 4 caught by the real-stack test:
+    - the fix undone;
+    - a conversation read with the secret key;
+    - a document renamed with the secret key;
+    - a database function deleting a document without checking its owner.
 - [ ] 3. **Abuse and quotas:** every rate limit and daily cap, a provider's 429s, and fair shares of the free allowances.
 - [ ] 4. **Hostile inputs:** SSRF cases not yet covered, malformed files (broken PDFs, zip bombs, oversized CSVs, the wrong file type), and malformed request bodies.
 - [ ] 5. **Headers, CSP, dependencies and secrets:** checked on every page and API response; a dependency audit; the secret scan.

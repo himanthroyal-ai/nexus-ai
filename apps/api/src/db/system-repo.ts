@@ -668,6 +668,8 @@ const AccountFilesSchema = z.object({
 });
 
 export const ACCOUNT_NOT_DELETED = 'Your account couldn’t be deleted right now. Try again.';
+/** How long deleting an account waits before its one retry. */
+const ACCOUNT_RETRY_MS = 250;
 
 export function systemRepo(env: Cloudflare.Env): SystemRepo {
   const db = systemDb(env);
@@ -676,6 +678,13 @@ export function systemRepo(env: Cloudflare.Env): SystemRepo {
       let response: Response;
       try {
         response = await systemAuth(env).deleteUser(ownerId);
+        // Once more after a server error: deleting the account can deadlock with an answer
+        // being saved at that moment (Phase 10), and the second try then goes through.
+        if (response.status >= 500) {
+          await response.body?.cancel();
+          await new Promise((resolve) => setTimeout(resolve, ACCOUNT_RETRY_MS));
+          response = await systemAuth(env).deleteUser(ownerId);
+        }
       } catch (error) {
         throw new AppError('provider_unavailable', ACCOUNT_NOT_DELETED, { cause: error });
       }

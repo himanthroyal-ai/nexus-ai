@@ -220,7 +220,7 @@ describe('DELETE /api/v1/me', () => {
     expect(find(requests, DELETED_RPC)).toBeDefined();
   });
 
-  it('answers 503, deleting nothing else, when Auth fails', async () => {
+  it('answers 503, deleting nothing else, when Auth fails twice', async () => {
     const requests = fakeDeletion(() => json({ msg: 'down' }, { status: 500 }));
     const response = await deleteAccount({ token: await signedInToken(2), body: CONFIRMED });
     expect(response.status).toBe(503);
@@ -228,7 +228,32 @@ describe('DELETE /api/v1/me', () => {
       code: 'provider_unavailable',
       message: 'Your account couldn’t be deleted right now. Try again.',
     });
-    expect(requests.map((request) => request.url.href)).toEqual([SESSION_OK_RPC, ADMIN_USER]);
+    expect(requests.map((request) => request.url.href)).toEqual([
+      SESSION_OK_RPC,
+      ADMIN_USER,
+      ADMIN_USER,
+    ]);
+  });
+
+  it('tries once more after a server error, such as a deadlock with an answer being saved', async () => {
+    let tries = 0;
+    const requests = fakeDeletion(() => {
+      tries += 1;
+      return tries === 1
+        ? json({ error_code: 'unexpected_failure' }, { status: 500 })
+        : new Response(null, { status: 200 });
+    });
+    const response = await deleteAccount({ token: await signedInToken(2), body: CONFIRMED });
+    expect(response.status).toBe(204);
+    expect(requests.filter((request) => request.url.href === ADMIN_USER)).toHaveLength(2);
+    expect(find(requests, DELETED_RPC)).toBeDefined();
+  });
+
+  it('doesn’t try again after a refusal that another try wouldn’t change', async () => {
+    const requests = fakeDeletion(() => json({ msg: 'forbidden' }, { status: 403 }));
+    const response = await deleteAccount({ token: await signedInToken(2), body: CONFIRMED });
+    expect(response.status).toBe(503);
+    expect(requests.filter((request) => request.url.href === ADMIN_USER)).toHaveLength(1);
   });
 
   it.each([
