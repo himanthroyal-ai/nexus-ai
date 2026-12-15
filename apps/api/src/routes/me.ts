@@ -14,7 +14,9 @@ import {
   ProfileSchema,
   RECENT_SIGN_IN_MINUTES,
   TERMS_VERSION,
+  UsageHistorySchema,
   type DeviceSession,
+  type UsageHistory,
   type MeResponse,
   type Preferences,
   type PreferencesPatch,
@@ -26,7 +28,7 @@ import { verifyTurnstile } from '../auth/turnstile';
 import type { Tables, TablesUpdate } from '../db/database.types';
 import { dbFailure } from '../db/errors';
 import { attachmentFiles, documentFiles, systemRepo } from '../db/system-repo';
-import { turnRepo } from '../db/turn-repo';
+import { capacity, turnRepo } from '../db/turn-repo';
 import { exportMyData, userDb } from '../db/user-db';
 import { validationHook } from '../errors';
 import { log, serializeError } from '../log';
@@ -262,6 +264,25 @@ export const deleteAccountRoute = createRoute({
   },
 });
 
+export const usageHistoryRoute = createRoute({
+  method: 'get',
+  path: '/usage/history',
+  tags: ['Account'],
+  summary: 'Your last 30 days of use, against the daily limits',
+  description:
+    'Messages, tokens, web searches, speech and pictures for each UTC day of the last 30, ' +
+    'oldest first and ending today, with zeros for days without use; and the daily limits. ' +
+    'Today’s message cap is lower than the usual one while the free models run low.',
+  security: BEARER,
+  responses: {
+    200: {
+      description: 'The days and the limits.',
+      content: { 'application/json': { schema: UsageHistorySchema } },
+    },
+    ...SIGNED_IN_ERRORS,
+  },
+});
+
 export const sessionsRoute = createRoute({
   method: 'get',
   path: '/sessions',
@@ -306,6 +327,52 @@ async function checkAccountRate(env: Cloudflare.Env, userId: string, traceId: st
 }
 
 export const SESSION_ENDED = 'Your session has ended. Sign in again.';
+
+/** Days the Usage page shows. */
+export const USAGE_HISTORY_DAYS = 30;
+
+const UsageRowSchema = z.object({
+  today: z.string(),
+  days: z.array(
+    z.object({
+      day: z.string(),
+      messages: z.number(),
+      tokens: z.number(),
+      web_searches: z.number(),
+      speech_seconds: z.number(),
+      pictures: z.number(),
+    }),
+  ),
+  limits: z.object({
+    messages: z.number(),
+    messages_full: z.number(),
+    web_searches: z.number(),
+    speech_seconds: z.number(),
+    pictures: z.number(),
+  }),
+});
+
+function toUsageHistory(row: z.infer<typeof UsageRowSchema>, resetsAt: string): UsageHistory {
+  return {
+    today: row.today,
+    resetsAt,
+    days: row.days.map((day) => ({
+      day: day.day,
+      messages: day.messages,
+      tokens: day.tokens,
+      webSearches: day.web_searches,
+      speechSeconds: day.speech_seconds,
+      pictures: day.pictures,
+    })),
+    limits: {
+      messages: row.limits.messages,
+      messagesFull: row.limits.messages_full,
+      webSearches: row.limits.web_searches,
+      speechSeconds: row.limits.speech_seconds,
+      pictures: row.limits.pictures,
+    },
+  };
+}
 
 const SessionRowSchema = z.object({
   id: z.uuid(),
@@ -517,6 +584,19 @@ export function meRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
     if (error) throw dbFailure(error, status);
     const rows = z.array(SessionRowSchema).parse(data);
     return c.json({ sessions: rows.map(toDeviceSession) }, 200);
+  });
+
+  app.openapi(usageHistoryRoute, async (c) => {
+    const { user, traceId } = c.var;
+    const { available } = modelChoices(c.env);
+    const { capacityLeft } = await modelHealth(c.env).snapshot(traceId, available);
+    const { data, error, status } = await userDb(c.env, user.accessToken).rpc('my_usage', {
+      p_days: USAGE_HISTORY_DAYS,
+      p_capacity_left: capacity({ capacityLeft }),
+    });
+    if (error) throw dbFailure(error, status);
+    const history = toUsageHistory(UsageRowSchema.parse(data), nextUtcMidnight(new Date()));
+    return c.json(history, 200);
   });
 
   app.openapi(usageRoute, async (c) => {

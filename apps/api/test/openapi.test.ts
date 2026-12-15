@@ -55,6 +55,7 @@ describe('GET /api/v1/openapi.json', () => {
         'PATCH /api/v1/me/profile',
         'GET /api/v1/me/sessions',
         'GET /api/v1/me/usage',
+        'GET /api/v1/me/usage/history',
         'GET /api/v1/models',
         'GET /api/v1/memories',
         'DELETE /api/v1/memories',

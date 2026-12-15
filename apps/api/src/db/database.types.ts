@@ -1399,6 +1399,7 @@ export type Database = {
         Returns: Json;
       };
       my_sessions: { Args: Record<PropertyKey, never>; Returns: Json };
+      my_usage: { Args: { p_capacity_left?: number; p_days?: number }; Returns: Json };
       purge_expired_memories: { Args: Record<PropertyKey, never>; Returns: number };
       record_usage: {
         Args: { p_calls: Json; p_owner_id: string; p_trace_id: string };

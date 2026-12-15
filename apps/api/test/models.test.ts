@@ -1,5 +1,10 @@
 import { MODELS, QUOTA, type ModelHealth, type ModelQuota, type ProviderId } from '@nexus/core';
-import { DailyUsageSchema, ErrorEnvelopeSchema, ModelListSchema } from '@nexus/shared';
+import {
+  DailyUsageSchema,
+  ErrorEnvelopeSchema,
+  ModelListSchema,
+  UsageHistorySchema,
+} from '@nexus/shared';
 import { env } from 'cloudflare:workers';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
@@ -193,6 +198,82 @@ describe('GET /api/v1/me/usage', () => {
 
     expect(usage).toMatchObject({ messages: 12, cap: 10, fullCap: 40 });
     expect(JSON.parse(requests[0]?.body ?? 'null')).toEqual({ p_capacity_left: 0 });
+  });
+});
+
+describe('GET /api/v1/me/usage/history', () => {
+  const day = (date: string, messages = 0) => ({
+    day: date,
+    messages,
+    tokens: messages * 1000,
+    web_searches: 1,
+    speech_seconds: 95,
+    pictures: 2,
+  });
+  const ROW = {
+    today: '2026-12-15',
+    days: [day('2026-12-14'), day('2026-12-15', 7)],
+    limits: {
+      messages: 40,
+      messages_full: 40,
+      web_searches: 15,
+      speech_seconds: 900,
+      pictures: 40,
+    },
+  };
+
+  it('returns the days and the limits, read as the user, for 30 days', async () => {
+    const requests = interceptFetch((request) =>
+      request.url.pathname === '/rest/v1/rpc/my_usage' ? json(ROW) : unexpected(request),
+    );
+    const before = Date.now();
+
+    const response = await call('/me/usage/history');
+
+    expect(response.status).toBe(200);
+    const history = UsageHistorySchema.parse(await response.json());
+    expect(history.today).toBe('2026-12-15');
+    expect(history.days).toEqual([
+      { day: '2026-12-14', messages: 0, tokens: 0, webSearches: 1, speechSeconds: 95, pictures: 2 },
+      {
+        day: '2026-12-15',
+        messages: 7,
+        tokens: 7000,
+        webSearches: 1,
+        speechSeconds: 95,
+        pictures: 2,
+      },
+    ]);
+    expect(history.limits).toEqual({
+      messages: 40,
+      messagesFull: 40,
+      webSearches: 15,
+      speechSeconds: 900,
+      pictures: 40,
+    });
+    const resets = Date.parse(history.resetsAt);
+    expect(resets % QUOTA.dayMs).toBe(0);
+    expect(resets).toBeGreaterThan(before);
+    expect(JSON.parse(requests[0]?.body ?? 'null')).toEqual({ p_days: 30, p_capacity_left: 1 });
+    expect(requests[0]?.headers.get('authorization')).toBe(`Bearer ${token}`);
+  });
+
+  it('asks for today’s cap with the share of free capacity left', async () => {
+    const requests = interceptFetch(() =>
+      json({ ...ROW, limits: { ...ROW.limits, messages: 10 } }),
+    );
+    await useUpDay(GROQ);
+    await useUpDay(GROQ_SMALL);
+
+    const history = UsageHistorySchema.parse(await (await call('/me/usage/history')).json());
+
+    expect(history.limits).toMatchObject({ messages: 10, messagesFull: 40 });
+    expect(JSON.parse(requests[0]?.body ?? 'null')).toEqual({ p_days: 30, p_capacity_left: 0 });
+  });
+
+  it('says to sign in again when the database refuses the token', async () => {
+    interceptFetch(() => json({ code: 'PGRST303', message: 'JWT expired' }, { status: 401 }));
+    expect((await call('/me/usage/history')).status).toBe(401);
   });
 });
 

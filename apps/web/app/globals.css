@@ -57,6 +57,8 @@
   --success: #15803d;
   --warning: #c2410c;
   --info: #1d4ed8;
+  /* The Usage page's columns and meters: one series, one hue, 3:1 or more on the card. */
+  --chart-bar: #935a06;
 }
 
 .dark {
@@ -97,6 +99,8 @@
   --success: #34d399;
   --warning: #fb923c;
   --info: #60a5fa;
+  /* The brand yellow is too light for the band a chart mark needs on the dark card. */
+  --chart-bar: #b8890a;
 }
 
 @theme inline {
@@ -141,6 +145,7 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);
+  --color-chart-bar: var(--chart-bar);
 
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);

@@ -126,6 +126,37 @@ export const DailyUsageSchema = z.object({
 });
 export type DailyUsage = z.infer<typeof DailyUsageSchema>;
 
+/** One UTC day's use (GET /api/v1/me/usage/history). */
+export const UsageDaySchema = z.object({
+  day: z.iso.date(),
+  messages: z.number().int().nonnegative(),
+  tokens: z.number().int().nonnegative(),
+  webSearches: z.number().int().nonnegative(),
+  /** Speech heard, in seconds. */
+  speechSeconds: z.number().int().nonnegative(),
+  pictures: z.number().int().nonnegative(),
+});
+export type UsageDay = z.infer<typeof UsageDaySchema>;
+
+/** The last days of use, oldest first and ending today, with the daily limits. */
+export const UsageHistorySchema = z.object({
+  /** Today, as a UTC day: the limits count UTC days. */
+  today: z.iso.date(),
+  /** When today's counts start again: the next midnight UTC. */
+  resetsAt: z.iso.datetime(),
+  days: z.array(UsageDaySchema),
+  limits: z.object({
+    /** Today's message cap: lower than `messagesFull` while the free models run low. */
+    messages: z.number().int().positive(),
+    messagesFull: z.number().int().positive(),
+    /** The usual number a day; a day's share is lower while free searches run low. */
+    webSearches: z.number().int().positive(),
+    speechSeconds: z.number().int().positive(),
+    pictures: z.number().int().positive(),
+  }),
+});
+export type UsageHistory = z.infer<typeof UsageHistorySchema>;
+
 export const OnboardingRequestSchema = z.strictObject({
   /** Token from the Turnstile widget on the onboarding page. */
   turnstileToken: z.string().min(1).max(2048),

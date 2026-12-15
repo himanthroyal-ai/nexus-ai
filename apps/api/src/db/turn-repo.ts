@@ -300,7 +300,7 @@ function searchText(text: string): string {
 }
 
 /** The share of the allowance left, to three places; undefined (left out) when unknown. */
-function capacity(options: BeginOptions | undefined): number | undefined {
+export function capacity(options: BeginOptions | undefined): number | undefined {
   const share = options?.capacityLeft;
   if (share === undefined || !Number.isFinite(share)) return undefined;
   return Math.round(Math.min(1, Math.max(0, share)) * 1000) / 1000;

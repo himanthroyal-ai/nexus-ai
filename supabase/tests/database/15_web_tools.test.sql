@@ -15,11 +15,15 @@ select ok(
   not bool_or(has_function_privilege(r, 'public.claim_web_search(uuid, real)', 'execute')),
   'only the server may claim a web search')
 from unnest(array['anon', 'authenticated']) as r;
+-- The daily cap itself is a plain number the Usage page shows (Phase 9): signed-in users may
+-- read it, visitors may not. The share, which depends on what is left of the month, stays the
+-- server's.
 select ok(
-  not bool_or(has_function_privilege(r, f, 'execute')),
-  'and only it reads the share')
-from unnest(array['anon', 'authenticated']) as r,
-     unnest(array['private.daily_web_search_cap()', 'private.web_search_share(real)']) as f;
+  not bool_or(has_function_privilege(r, 'private.web_search_share(real)', 'execute'))
+    and not has_function_privilege('anon', 'private.daily_web_search_cap()', 'execute')
+    and has_function_privilege('authenticated', 'private.daily_web_search_cap()', 'execute'),
+  'and only it reads the share; signed-in users read the cap')
+from unnest(array['anon', 'authenticated']) as r;
 
 -- ── the share ─────────────────────────────────────────────────────────────────────────────
 select results_eq(

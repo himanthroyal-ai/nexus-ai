@@ -7,8 +7,10 @@ import {
   MeResponseSchema,
   PreferencesSchema,
   ProfileSchema,
+  UsageHistorySchema,
   type DailyUsage,
   type DeviceSession,
+  type UsageHistory,
   type ErrorBody,
   type HealthResponse,
   type MeResponse,
@@ -275,6 +277,11 @@ export async function deleteMyAccount(options: RequestOptions = {}): Promise<voi
     method: 'DELETE',
     body: { confirmation: DELETE_ACCOUNT_CONFIRMATION },
   });
+}
+
+/** The last 30 days of use, against the daily limits (the Usage page). */
+export function fetchUsageHistory(options?: RequestOptions): Promise<UsageHistory> {
+  return apiRequest('/api/v1/me/usage/history', UsageHistorySchema, options);
 }
 
 /** The devices signed in to the account, this one first. */

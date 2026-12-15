@@ -2,6 +2,7 @@
 
 import {
   BrainIcon,
+  GaugeIcon,
   LayoutDashboardIcon,
   LibraryBigIcon,
   PanelLeftCloseIcon,
@@ -26,6 +27,7 @@ const NAV_ITEMS = [
   { href: '/', label: 'Overview', icon: LayoutDashboardIcon },
   { href: '/knowledge', label: 'Knowledge', icon: LibraryBigIcon },
   { href: '/memory', label: 'Memory', icon: BrainIcon },
+  { href: '/usage', label: 'Usage', icon: GaugeIcon },
   { href: '/settings', label: 'Settings', icon: SettingsIcon },
 ] as const;
 
