@@ -10,6 +10,10 @@ const ASKED: readonly RegExp[] = [
   /\b(?:don'?t|do not) forget\b/i,
   /\b(?:keep|bear) in mind\b/i,
   /\b(?:note|make a note) (?:that|of)\b/i,
+  // "Make a note in your memory of…", "add this to your memory" (Phase 10): not a question.
+  /\b(?:in|to|into) your memor(?:y|ies)\b(?![^?]*\?)/i,
+  // "Save my deposit to memory", but not "save a file to memory" or "load it into memory".
+  /\b(?:save|store|add|put|keep)\s+(?:this|that|these|my)\b[^.?!\n]{0,60}\b(?:to|in|into)\s+(?:my\s+)?memor(?:y|ies)\b/i,
   /\b(?:from now on|going forward|in (?:the )?future)\b/i,
   /\b(?:always|never) (?:answer|reply|respond|use|write|call|give|include|explain|show|format|keep|start|end|add|mention|say|speak|talk|suggest|recommend)\b/i,
 ];

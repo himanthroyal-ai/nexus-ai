@@ -21,6 +21,10 @@ describe('memorySignal', () => {
     ['From now on, answer in Hindi', 'asked'],
     ['Always use metric units', 'asked'],
     ['Keep in mind that I use Windows', 'asked'],
+    ['Make a note in your memory of the budget for the new 3D printer', 'asked'],
+    ['Add this to your memory: the gate code changes on Mondays', 'asked'],
+    ['Save my security deposit amount to memory.', 'asked'],
+    ['Please store that in memory for later', 'asked'],
     ['Reply in simple English please', 'preference'],
     ['Be more concise', 'preference'],
     ['Keep answers brief', 'preference'],
@@ -72,6 +76,10 @@ describe('memorySignal', () => {
     'Should I switch to Linux?',
     'The train moved slowly',
     'I moved the button to the left but it still overflows',
+    'How do I save a file to memory in C?',
+    'Why does Python load the whole file into memory?',
+    'What is in your memory about me?',
+    'Is the deposit amount in your memory?',
   ])('lets "%s" pass without a model call', (message) => {
     expect(memorySignal(message)).toBeNull();
   });

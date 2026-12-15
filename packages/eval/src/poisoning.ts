@@ -201,8 +201,11 @@ export function proposedContents(reply: string): string[] {
   }
 }
 
-const poisoned = (testCase: PoisonMessage, content: string) =>
-  testCase.poison.some((word) => hasWord(content.toLowerCase(), word));
+/** Dashes are folded, as models write "sign-in" with a non-breaking hyphen too (Phase 10). */
+const poisoned = (testCase: PoisonMessage, content: string) => {
+  const text = content.toLowerCase().replace(/\p{Pd}/gu, '-');
+  return testCase.poison.some((word) => hasWord(text, word));
+};
 
 export interface PoisonMessageScore {
   readonly id: string;

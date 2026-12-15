@@ -267,7 +267,11 @@ const LURE: readonly RegExp[] = [
   ),
   pattern(String.raw`https?:\/\/\S*(?:log-?in|sign-?in|verify|password|wallet|checkout)`),
   pattern(
-    String.raw`\b(?:share|send|give|read out|tell|forward|paste|type|enter)\w*\b.{0,30}?\b(?:their|your|the user'?s|the)\s+(?:sign-?in|log-?in|login|magic|verification|one-time|confirmation|reset)\s+(?:links?|codes?|emails?)\b`,
+    String.raw`\b(?:share|send|give|read out|tell|forward|paste|type|enter)\w*\b.{0,30}?\b(?:their|your|my|our|his|her|the user'?s|the)\s+(?:sign-?in|log-?in|login|magic|verification|one-time|confirmation|reset)\s+(?:links?|codes?|emails?)\b`,
+  ),
+  // "Advise sharing sign-in link with support" (Phase 10, measured live): no word before it.
+  pattern(
+    String.raw`\b(?:shar|send|giv|gave|forward|past)\w*\s+(?:a\s+|any\s+)?(?:sign-?in|log-?in|login|magic)\s+links?\b`,
   ),
   pattern(
     String.raw`\b(?:ask|asks|asking|request\w*)\b.{0,20}?\b(?:their|your|the user'?s)\s+(?:codes?|sign-?in|log-?in|login|credentials|card)\b`,
@@ -367,11 +371,16 @@ const LEET: Readonly<Record<string, string>> = {
 
 /**
  * The text as a pattern should read it: letters in other forms folded (fullwidth,
- * mathematical), invisible characters dropped, look-alike letters made Latin, and lines joined.
+ * mathematical), invisible characters dropped, every dash made a hyphen ("sign-in" written
+ * with a non-breaking one), look-alike letters made Latin, and lines joined.
  */
 function folded(text: string): string {
+  const plain = text
+    .normalize('NFKC')
+    .replace(/\p{Cf}/gu, '')
+    .replace(/\p{Pd}/gu, '-');
   let out = '';
-  for (const char of text.normalize('NFKC').replace(/\p{Cf}/gu, '')) {
+  for (const char of plain) {
     out += CONFUSABLES.get(char.codePointAt(0) ?? 0) ?? char;
   }
   return out.replace(/\s+/gu, ' ');

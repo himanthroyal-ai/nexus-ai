@@ -66,6 +66,21 @@ describe('chooseTools', () => {
     expect(tools('What do you remember about me?')).toEqual([]);
   });
 
+  it('offers to save a fact from a document, however the user asks (Phase 10)', () => {
+    const docs = { documents: true } as const;
+    for (const message of [
+      'Remember the check-in time for my hotel in Goa.',
+      'Save my security deposit amount to memory.',
+      'Make a note in your memory of the budget for the new 3D printer.',
+    ]) {
+      expect(tools(message, docs), message).toEqual([
+        'save_memory',
+        'search_documents',
+        'summarize_document',
+      ]);
+    }
+  });
+
   it('offers knowledge bases when they are named', () => {
     expect(tools('Put the lease in my Flat knowledge base')).toEqual(['add_to_knowledge_base']);
   });
