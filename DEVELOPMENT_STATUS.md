@@ -173,6 +173,7 @@ _Last updated: 2026-12-15_
 | Empty, error, quota and offline states | ✅ task 8, on every screen |
 | axe: 0 serious violations | ✅ every screen in both themes, with its states and its menus open (task 9). Focus rings measured as well: at least 3:1 in both themes |
 | Visual regression in both themes | ✅ task 9: 24 pictures, compared on every run here and in CI |
+| CI on GitHub | ✅ pull request #12: all three jobs pass |
 
 **Not in this phase:** bringing your own provider keys (the design's "BYOK keys" in Settings). Storing other people's API keys needs encryption at rest and a security review of its own; it is considered in Phase 10 (testing and security), and nothing else needs it.
 
@@ -1319,6 +1320,7 @@ Phase 9 (2026-12-15):
 | End-to-end (Playwright: desktop, mobile, admin) | 290 passed, 21 skipped by design, 0 failed, no server errors. | — |
 | Accessibility (axe, WCAG 2.2 AA rules) | 0 serious or critical issues on every screen in both themes, with its states and its menus open. Focus rings: 4.6 to 4.9:1 in the light theme, at least 3:1 in the dark. | — |
 | Screenshots (`pnpm e2e:visual`, Playwright's Linux image) | 24 of 24 match, pixel for pixel within a 0.03 colour tolerance; 144 repeated runs all matched. | — |
+| **CI on GitHub** (pull request #12, Ubuntu 24.04) | All three jobs passed in 11 min 26 s:<br>• 2,502 unit tests (shared 25, core 993, eval 61, web 709, API 714);<br>• database: 576 pgTAP tests on a freshly built database, no lint or advisor warnings, and the generated types match;<br>• end-to-end: 290 passed, 21 skipped by design, none needing a retry;<br>• screenshots: 24 of 24 match, in about a minute, most of it the image's download;<br>• gitleaks over the full history (36 commits): no leaks.<br>The first run failed the screenshots of the Overview: CI's slower runner measured a longer response time, and the cover over it was only as wide as the number. It now covers the whole row. | Same as local |
 
 Phase 8 (2026-12-15):
 
