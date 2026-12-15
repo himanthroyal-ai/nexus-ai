@@ -808,6 +808,28 @@ export type Database = {
         };
         Relationships: [];
       };
+      model_switches: {
+        Row: {
+          changed_at: string;
+          changed_by: string | null;
+          enabled: boolean;
+          model_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          changed_at?: string;
+          changed_by?: string | null;
+          enabled: boolean;
+          model_id: string;
+        };
+        Update: {
+          changed_at?: string;
+          changed_by?: string | null;
+          enabled?: boolean;
+          model_id?: string;
+        };
+        Relationships: [];
+      };
       model_usage: {
         Row: {
           created_at: string;
@@ -1227,6 +1249,8 @@ export type Database = {
     };
     Functions: {
       account_deleted: { Args: { p_user_id: string }; Returns: Json };
+      admin_database_size: { Args: Record<PropertyKey, never>; Returns: number };
+      admin_model_stats: { Args: { p_days?: number }; Returns: Json };
       agent_checkpoint: {
         Args: {
           p_answer?: string;
@@ -1460,6 +1484,7 @@ export type Database = {
         }[];
       };
       session_ok: { Args: Record<PropertyKey, never>; Returns: boolean };
+      switch_model: { Args: { p_enabled: boolean; p_model_id: string }; Returns: undefined };
     };
     Enums: {
       [_ in never]: never;

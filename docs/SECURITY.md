@@ -50,8 +50,8 @@ Defense in depth — each layer alone should prevent cross-user access:
 1. **API layer:** `owner_id` always comes from the verified JWT; request schemas do not contain an `owner_id` field (Zod `.strict()` rejects unknown fields).
 2. **Database RLS:** every application table has RLS enabled with `owner_id = (select auth.uid())` policies; the Worker queries user data *with the user's own token*, so RLS applies to the backend too.
 3. **Schema constraints:** composite foreign keys `(parent_id, owner_id)` make cross-tenant references impossible even under the secret key (DATABASE_DESIGN §1).
-4. **Secret-key quarantine:** the Supabase secret key is used only in a small `system-repo` module (usage, quotas, audit, tool executions, admin). ESLint rules enforce it: only `apps/api/src/db/system-db.ts` may read `SUPABASE_SECRET_KEY`, and only `system-repo.ts` may import that module.
-5. **Admin** = `app_metadata.role = 'admin'` in the verified JWT (only settable with the secret key). Every admin action writes an audit log.
+4. **Secret-key quarantine:** the Supabase secret key is used only in a small `system-repo` module (usage, quotas, audit, tool executions). ESLint rules enforce it: only `apps/api/src/db/system-db.ts` may read `SUPABASE_SECRET_KEY`, and only `system-repo.ts` may import that module.
+5. **Admin** = `app_metadata.role = 'admin'` in the verified JWT (only settable with the secret key). Every admin action writes an audit log. *(Phase 9)* The admin page needs no secret key: the API refuses anyone else's token, then queries with the administrator's own, and the database checks the role again, with the session (`private.require_admin`, and RLS on `model_switches`). A role claimed in `user_metadata`, which users can edit, counts for nothing.
 6. **Turn runner (ADR-015).** The `TurnRunner` Durable Object is reachable only through the Worker's binding, never from the internet.
    - It runs each turn with the caller's own token, so RLS checks every query. A request naming someone else's conversation fails at `begin_turn`.
    - It keeps no conversation data in memory between turns.

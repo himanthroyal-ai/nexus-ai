@@ -971,6 +971,32 @@ describe('runTurn: choosing and replacing models', () => {
     expect(first.requests).toEqual([]);
   });
 
+  it('never calls a model an administrator switched off, chosen or not', async () => {
+    const first = fakeModel('chat-model', [text('Never.'), stop]);
+    const { deps } = harness(first, fakeModel('s', []), { more: [answered('backup')] });
+    const off: TurnDeps = { ...deps, switchedOff: new Set(['scripted:chat-model']) };
+    const { writes, done } = run(off);
+    await done;
+    expect(writes[0]?.[0]).toMatchObject({ model: { id: 'scripted:backup' } });
+    expect(first.requests).toEqual([]);
+
+    // Chosen for the conversation, it is passed over, and the user is told.
+    const chosen = fakeModel('chat-model', [text('Never.'), stop]);
+    const pinned = harness(chosen, fakeModel('s', []), { more: [answered('backup')] });
+    const told = run(
+      { ...pinned.deps, switchedOff: new Set(['scripted:chat-model']) },
+      began({ model_preference: 'scripted:chat-model' }),
+    );
+    await told.done;
+    expect(told.writes[1]?.[0]).toEqual({
+      type: 'fallback',
+      model: { id: 'scripted:backup', provider: 'scripted' },
+      from: 'scripted:chat-model',
+      reason: 'unavailable',
+    });
+    expect(chosen.requests).toEqual([]);
+  });
+
   it('ends with a plain error, and records no model, when no model can answer', async () => {
     const health: HealthSnapshot = {
       health: new Map([['scripted:chat-model', { breaker: 'open' as const }]]),

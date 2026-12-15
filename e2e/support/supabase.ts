@@ -67,7 +67,10 @@ async function authRequest(pathname: string, init: RequestInit, key: string): Pr
 }
 
 /** Creates a confirmed user with a random password and signs them in. */
-export async function createTestUser(label: string): Promise<TestUser> {
+export async function createTestUser(
+  label: string,
+  { admin = false }: { admin?: boolean } = {},
+): Promise<TestUser> {
   const { secretKey, publishableKey } = localSupabase();
   const email = `e2e-${label}-${randomUUID()}@example.test`;
   const password = randomBytes(24).toString('base64url');
@@ -81,6 +84,8 @@ export async function createTestUser(label: string): Promise<TestUser> {
         password,
         email_confirm: true,
         user_metadata: { full_name: `Test ${label}` },
+        // Only the service key can set app_metadata: what makes an administrator.
+        ...(admin ? { app_metadata: { role: 'admin' } } : {}),
       }),
     },
     secretKey,

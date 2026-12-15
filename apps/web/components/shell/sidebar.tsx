@@ -7,11 +7,13 @@ import {
   LibraryBigIcon,
   PanelLeftCloseIcon,
   SettingsIcon,
+  ShieldCheckIcon,
   SquarePenIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Suspense, type Ref } from 'react';
+import { useAuth } from '@/components/auth/auth-provider';
 import {
   ConversationList,
   ConversationListFallback,
@@ -31,6 +33,9 @@ const NAV_ITEMS = [
   { href: '/settings', label: 'Settings', icon: SettingsIcon },
 ] as const;
 
+/** Only for administrators: the server refuses everyone else's token anyway. */
+const ADMIN_ITEM = { href: '/admin', label: 'Admin', icon: ShieldCheckIcon } as const;
+
 interface SidebarContentProps {
   /** Desktop only: collapses the sidebar column. The drawer has its own close button. */
   onCollapse?: () => void;
@@ -41,6 +46,9 @@ interface SidebarContentProps {
 
 export function SidebarContent({ onCollapse, collapseButtonRef, onNavigate }: SidebarContentProps) {
   const pathname = usePathname();
+  const { state: auth } = useAuth();
+  const isAdmin = auth.status === 'signed_in' && auth.me?.isAdmin === true;
+  const items = isAdmin ? [...NAV_ITEMS, ADMIN_ITEM] : NAV_ITEMS;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -86,7 +94,7 @@ export function SidebarContent({ onCollapse, collapseButtonRef, onNavigate }: Si
 
       <nav aria-label="Main" className="px-3 pt-2">
         <ul className="space-y-0.5">
-          {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+          {items.map(({ href, label, icon: Icon }) => {
             const active = pathname === href;
             return (
               <li key={href}>

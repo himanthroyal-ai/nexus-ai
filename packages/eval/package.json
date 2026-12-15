@@ -9,6 +9,7 @@
     "./answers": "./src/answers.ts",
     "./documents": "./src/documents.ts",
     "./indexing": "./src/indexing.ts",
+    "./latest": "./src/latest.ts",
     "./retrieval": "./src/retrieval.ts",
     "./report": "./src/report.ts",
     "./users": "./src/users.ts",

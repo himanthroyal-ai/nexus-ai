@@ -10,6 +10,8 @@ export interface PickerContext {
   /** Where the request came from (Cloudflare's country); unknown in local runs. */
   readonly country: string | undefined;
   readonly now: number;
+  /** The models an administrator has switched off (model_switches). */
+  readonly switchedOff?: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -58,7 +60,11 @@ function modelOption(
     status,
     availableAt: status === 'limited' && until !== undefined ? new Date(until).toISOString() : null,
     answersLeft: perDay === undefined ? null : Math.floor(perDay * (quota?.headroom ?? 1)),
-    blocked: mayTrain ? blockOf(context) : null,
+    blocked: context.switchedOff?.has(model.id)
+      ? 'switched_off'
+      : mayTrain
+        ? blockOf(context)
+        : null,
   };
 }
 

@@ -236,6 +236,9 @@ importers:
       '@nexus/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@nexus/eval':
+        specifier: workspace:*
+        version: link:../../packages/eval
       '@nexus/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -258,9 +261,6 @@ importers:
       '@cloudflare/vitest-plugin':
         specifier: 1.11.3
         version: 1.11.3(@types/node@24.19.5)(vitest@5.1.2)
-      '@nexus/eval':
-        specifier: workspace:*
-        version: link:../../packages/eval
       '@types/papaparse':
         specifier: 5.5.2
         version: 5.5.2

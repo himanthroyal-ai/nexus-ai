@@ -10,10 +10,10 @@ export const ModelStatusSchema = z.enum(['ready', 'limited', 'unavailable']);
 export type ModelStatus = z.infer<typeof ModelStatusSchema>;
 
 /**
- * Why the user can't choose a model (ADR-016): it may train on prompts, and they haven't opted
- * in, or their region is one where it isn't offered.
+ * Why the user can't choose a model: it may train on prompts, and they haven't opted in, or
+ * their region is one where it isn't offered (ADR-016); or an administrator switched it off.
  */
-export const ModelBlockSchema = z.enum(['no_consent', 'region']);
+export const ModelBlockSchema = z.enum(['no_consent', 'region', 'switched_off']);
 export type ModelBlock = z.infer<typeof ModelBlockSchema>;
 
 /** A model NEXUS can call now, as the model picker shows it. */

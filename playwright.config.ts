@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 const CI = Boolean(process.env.CI);
 const PORT = 8787;
+/** The admin page's tests, which switch models off for every user. */
+const ADMIN_SPEC = /admin\.spec\.ts$/u;
 
 /**
  * End-to-end tests run against the production build: the static export served by the real
@@ -21,8 +23,15 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
-    { name: 'mobile', use: { ...devices['Pixel 7'] } },
+    { name: 'desktop', testIgnore: ADMIN_SPEC, use: { ...devices['Desktop Chrome'] } },
+    { name: 'mobile', testIgnore: ADMIN_SPEC, use: { ...devices['Pixel 7'] } },
+    // Switching models off applies to everyone: only once every other test has finished.
+    {
+      name: 'admin',
+      testMatch: ADMIN_SPEC,
+      dependencies: ['desktop', 'mobile'],
+      use: { ...devices['Desktop Chrome'] },
+    },
   ],
   webServer: {
     command: 'pnpm --filter @nexus/web build && pnpm --filter @nexus/api preview',

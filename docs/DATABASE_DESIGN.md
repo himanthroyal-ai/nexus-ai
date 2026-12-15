@@ -102,8 +102,9 @@ The **memory policy** (what may be stored) lives in code and is enforced before 
 | `model_providers` | `id` (`gemini`/`groq`/`workers-ai`/`ollama`), `display_name`, `enabled`, `data_policy` (`no_training`/`may_train_free_tier`), `notes` | Admin-editable overrides on top of the typed registry in code. |
 | `models` | `id` (e.g. `groq:llama-3.3-70b-versatile`), `provider_id`, `display_name`, `context_window`, `max_output_tokens`, `capabilities` text[] (`tools`, `vision`, `json`, `audio_in`…), `tier` (`fast`/`balanced`/`reasoning`), `free_limits` jsonb (rpm/rpd/tpm/tpd), `enabled` | Router reads these (cached in the Worker). |
 | `model_usage` | `bigint identity` id, `owner_id` (nullable for system work), `provider_id`, `model_id`, `purpose` (`chat`/`title`/`summary`/`memory_extract`/`embed`/`rerank`/`plan`/`verify`/`research`), `input_tokens`, `output_tokens`, `latency_ms`, `outcome` (`ok`/`error`/`rate_limited`/`timeout`/`fallback`), `fallback_from`, `trace_id` | Server-written. Raw rows kept 30 days, then rolled up into `model_usage_daily` (provider, model, day, purpose, counts, tokens, p50/p95 latency). |
+| `model_switches` *(Phase 9)* | PK `model_id` (the registry id, `provider:model`), `enabled`, `changed_by` (`auth.users`, `on delete set null`), `changed_at` | Models an administrator switched off or on again, for everyone. A model with no row is on. `changed_by` and `changed_at` are set by a trigger, whatever the request says; every change writes an `admin.model_switch` audit entry. Read at each message, and by the model list. |
 | `user_daily_usage` | PK `(user_id, day)`, `messages`, `tokens`, `web_searches`, `documents_ingested`, `chunks_indexed`, `images_uploaded`, `speech_seconds` *(Phase 8)* | Fair-share caps so one user cannot exhaust the shared free quota. Server-written. |
-| `audit_logs` | `bigint identity` id, `actor_id`, `action` (e.g. `memory.delete`, `document.delete`, `tool.approve`, `account.delete`, `admin.model.disable`), `target_type`, `target_id`, `ip_hash` (salted), `metadata` jsonb (no content, no secrets) | Insert-only (no update/delete policy for anyone but retention cron). Users can read their own entries. Kept 180 days. |
+| `audit_logs` | `bigint identity` id, `actor_id`, `action` (e.g. `memory.delete`, `document.delete`, `tool.approve`, `account.delete`, `admin.model_switch`), `target_type`, `target_id`, `ip_hash` (salted), `metadata` jsonb (no content, no secrets) | Insert-only (no update/delete policy for anyone but retention cron). Users can read their own entries. Kept 180 days. |
 
 ## 4. Row Level Security matrix
 
@@ -121,6 +122,7 @@ All tables have RLS **enabled**; `anon` has no grants on any application table.
 | document_chunks | own | — (service) | — (service) | cascade |
 | knowledge_base_documents | own | own | — | own |
 | tool_definitions, model_providers, models | all authenticated | — (service) | admin² | — |
+| model_switches *(Phase 9)* | all authenticated | admin² (`switch_model`) | admin² (`enabled` only) | — |
 | agent_runs, tool_executions | own (runs: every column but `state` and `memory_ids`) | — (service) | — (service) | cascade |
 | model_usage, user_daily_usage | own | — (service) | — (service) | — |
 | audit_logs | own | — (service) | — | — (retention cron) |
@@ -144,6 +146,7 @@ A request gets at most 50 external subrequests, and every round trip to Postgres
 **Execution grants:**
 - **User RPCs** are `security invoker`, so RLS applies, and are called with the user's JWT.
 - **System RPCs** are executable **only by `service_role`**. The Worker calls them with the secret key, passing the owner id taken from the verified JWT; composite FKs guarantee the rows are consistent.
+- **Admin RPCs** *(Phase 9)* are called with an administrator's JWT and refuse any other (`admin_only`, 42501): `app_metadata.role` is set only with the secret key, never by the user.
 - Every function sets `search_path = ''`.
 
 | Function | Caller | Purpose |
@@ -168,6 +171,9 @@ A request gets at most 50 external subrequests, and every round trip to Postgres
 | `session_ok()` | user | *(Phase 9)* Whether the caller's session is still allowed (the check above). The Worker asks it before deleting an account, which it does with the secret key, past the policies. |
 | `my_sessions()` | user | *(Phase 9)* The devices signed in to the caller's account, from `auth.sessions`: when each signed in, when it was last active, its browser's description and whether it is the caller's. This device first, at most 50, no addresses. Empty for a session that isn't allowed. |
 | `my_usage(p_days, p_capacity_left)` | user | *(Phase 9)* The caller's use for the Usage page: each of the last `p_days` UTC days (30 by default, 1 to 90), oldest first, with days of no use as zeros. Messages, tokens, web searches, voice seconds and pictures. Also the daily limits from the same functions that enforce them, today's message limit lowered as the free models run low, and the usual one. |
+| `switch_model(p_model_id, p_enabled)` | admin | *(Phase 9)* Switches a model off or on for everyone: an upsert into `model_switches` that RLS allows only an administrator². The API refuses first when it would leave no configured model on. |
+| `admin_model_stats(p_days)` | admin | *(Phase 9)* Each model's calls over the last `p_days` (7 by default, held to 1 to 30, as long as `model_usage` keeps its raw rows): calls, errors (`error`, `rate_limited`, `timeout`) and the p50 and p95 latency of the calls that answered, busiest first. Runs with its owner's rights inside `private`, after `private.require_admin()`; its public wrapper is invoker. |
+| `admin_database_size()` | admin | *(Phase 9)* The database's size in bytes (`pg_database_size`), against the free plan's 500 MB. Built as `admin_model_stats` is. |
 | `custom_access_token_hook(event)` | Auth | *(Phase 9)* Supabase Auth's custom access token hook: adds `mfa_enrolled` (a verified factor exists) to every token it issues. Only `supabase_auth_admin` may run it. |
 | `forget_memories(owner_id, memory_id?)` | system | *(Phase 5)* Forgets one memory or all of them, and writes the audit log entry (a count, never the text). |
 | `rollup_usage()`, `purge_expired_memories()`, `document_cleanup(limit?)`, `agent_cleanup(limit?)`, `keepalive()` | system (cron) | Maintenance done inside Postgres, because cron Workers also get only 10 ms of CPU. *(Phase 6)* `document_cleanup` deletes documents left unfinished for a day and returns the files no document owns, for the Worker to delete (§6, §11). *(Phase 7)* `agent_cleanup` ends runs left behind and deletes runs that ended over 30 days ago (§12). |

@@ -159,6 +159,8 @@ export interface TurnDeps {
   readonly models: ModelCatalog;
   /** Model health and limits as the turn began: what the router knows (ARCHITECTURE §7). */
   readonly health: HealthSnapshot;
+  /** The models an administrator has switched off: never routed to. */
+  readonly switchedOff?: ReadonlySet<string> | undefined;
   /**
    * Reserves what a model call may use, as it starts. Never fails; resolves true once the
    * reservation is recorded.
@@ -929,6 +931,7 @@ function pinnedModel(began: TurnContext): string | undefined {
 function routeContext(deps: TurnDeps, request: TurnCaller, began: TurnContext): RouteContext {
   return {
     available: deps.models.available,
+    disabled: deps.switchedOff,
     trainingConsent: began.preferences?.allow_training_providers === true,
     country: request.country,
     health: deps.health.health,

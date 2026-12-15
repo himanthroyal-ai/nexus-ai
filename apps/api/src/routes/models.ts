@@ -7,6 +7,7 @@ import { requireUser, type AuthOptions } from '../middleware/auth';
 import { modelChoices } from '../providers';
 import { modelHealth } from '../routing/health';
 import { modelOptions } from '../routing/picker';
+import { switchedOffModels } from '../routing/switches';
 import type { AuthedEnv } from '../types';
 import { requestCountry } from './request';
 import { BEARER, SIGNED_IN_ERRORS } from './responses';
@@ -38,19 +39,22 @@ export function modelRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
   app.openapi(listModelsRoute, async (c) => {
     const { user, traceId } = c.var;
     const choices = modelChoices(c.env);
-    const [snapshot, preferences] = await Promise.all([
+    const db = userDb(c.env, user.accessToken);
+    const [snapshot, preferences, switchedOff] = await Promise.all([
       modelHealth(c.env).snapshot(traceId, choices.available),
-      userDb(c.env, user.accessToken)
+      db
         .from('user_preferences')
         .select('allow_training_providers')
         .eq('user_id', user.id)
         .maybeSingle(),
+      switchedOffModels(db, traceId),
     ]);
     if (preferences.error) throw dbFailure(preferences.error, preferences.status);
     const models = modelOptions(choices, snapshot, {
       trainingConsent: preferences.data?.allow_training_providers === true,
       country: requestCountry(c.req.raw),
       now: Date.now(),
+      switchedOff,
     });
     return c.json({ models }, 200);
   });

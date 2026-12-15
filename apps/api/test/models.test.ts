@@ -134,6 +134,20 @@ describe('modelOptions', () => {
     expect(blocked(true, undefined)).toEqual(gemini.map(() => 'region'));
     expect(blocked(true, 'IN')).toEqual(gemini.map(() => null));
   });
+
+  it('blocks a model an administrator switched off, before anything else', () => {
+    const choices = { models: MODELS, available: new Set<ProviderId>(['groq', 'gemini']) };
+    const gemini = MODELS.find((model) => model.provider === 'gemini')?.id ?? '';
+    const options = modelOptions(choices, none, {
+      ...context,
+      trainingConsent: false,
+      switchedOff: new Set([GROQ, gemini]),
+    });
+    const blockOf = (id: string) => options.find((option) => option.id === id)?.blocked;
+    expect(blockOf(GROQ)).toBe('switched_off');
+    expect(blockOf(gemini)).toBe('switched_off');
+    expect(blockOf(GROQ_SMALL)).toBeNull();
+  });
 });
 
 describe('GET /api/v1/models', () => {
@@ -141,7 +155,9 @@ describe('GET /api/v1/models', () => {
     const requests = interceptFetch((request) =>
       request.url.pathname === '/rest/v1/user_preferences'
         ? json({ allow_training_providers: false })
-        : unexpected(request),
+        : request.url.pathname === '/rest/v1/model_switches'
+          ? json([])
+          : unexpected(request),
     );
     await useUpDay(GROQ);
 
@@ -155,11 +171,48 @@ describe('GET /api/v1/models', () => {
     expect(Date.parse(models[0]?.availableAt ?? '')).toBeGreaterThan(Date.now());
     expect(models[1]).toMatchObject({ status: 'ready', answersLeft: 80, blocked: null });
 
-    expect(requests).toHaveLength(1);
-    expect(requests[0]?.url.origin).toBe(PROJECT_URL);
-    expect(requests[0]?.url.searchParams.get('select')).toBe('allow_training_providers');
-    expect(requests[0]?.url.searchParams.get('user_id')).toBe(`eq.${USER_ID}`);
-    expect(requests[0]?.headers.get('authorization')).toBe(`Bearer ${token}`);
+    expect(requests).toHaveLength(2);
+    const preferences = requests.find((r) => r.url.pathname === '/rest/v1/user_preferences');
+    expect(preferences?.url.origin).toBe(PROJECT_URL);
+    expect(preferences?.url.searchParams.get('select')).toBe('allow_training_providers');
+    expect(preferences?.url.searchParams.get('user_id')).toBe(`eq.${USER_ID}`);
+    expect(preferences?.headers.get('authorization')).toBe(`Bearer ${token}`);
+  });
+
+  it('reads the switches as the user, and blocks a model switched off', async () => {
+    const requests = interceptFetch((request) =>
+      request.url.pathname === '/rest/v1/user_preferences'
+        ? json({ allow_training_providers: false })
+        : request.url.pathname === '/rest/v1/model_switches'
+          ? json([{ model_id: GROQ_SMALL }])
+          : unexpected(request),
+    );
+
+    const response = await call('/models');
+
+    const { models } = ModelListSchema.parse(await response.json());
+    expect(models.map((model) => [model.id, model.blocked])).toEqual([
+      [GROQ, null],
+      [GROQ_SMALL, 'switched_off'],
+    ]);
+    const switches = requests.find((r) => r.url.pathname === '/rest/v1/model_switches');
+    expect(switches?.url.searchParams.get('select')).toBe('model_id');
+    expect(switches?.url.searchParams.get('enabled')).toBe('eq.false');
+    expect(switches?.headers.get('authorization')).toBe(`Bearer ${token}`);
+  });
+
+  it('counts every model as on when the switches can’t be read', async () => {
+    interceptFetch((request) =>
+      request.url.pathname === '/rest/v1/user_preferences'
+        ? json({ allow_training_providers: false })
+        : json({ message: 'down' }, { status: 503 }),
+    );
+
+    const response = await call('/models');
+
+    expect(response.status).toBe(200);
+    const { models } = ModelListSchema.parse(await response.json());
+    expect(models.map((model) => model.blocked)).toEqual([null, null]);
   });
 });
 

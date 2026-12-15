@@ -318,6 +318,7 @@ A comment heartbeat every 15 s keeps idle connections open. If the connection dr
 1. **Hard filters**
    - Required capabilities: tools, vision, JSON, and a context window ≥ estimated prompt + output.
    - Provider enabled and circuit breaker not open.
+   - *(Phase 9)* Not switched off by an administrator (`model_switches`, read with the user's token at the start of each turn, a resumed task's included). A switched-off model the conversation chose falls back with the usual notice ("was unavailable"). If the switches can't be read, every model counts as on.
    - Quota headroom, **including tokens-per-minute** (Groq's 8K TPM means a 6K-token RAG prompt can't go there if the minute is half used).
    - **Privacy and consent** (ADR-016): training-tier providers (Gemini free) only for users who opted in, only for requests from outside the EEA/UK/CH, and never when the prompt contains private context (memories, documents, attachments, transcripts). Nor for any later turn of a conversation once an answer in it was written from memories or documents (`conversations.private_context`): its history, and its rolling summary, hold them.
 2. **Task classification** (heuristics, no extra LLM call): chat · code · long-document · research · vision · side task. Side tasks (title, summary, extraction, rewrite) always go to the cheapest capable model.

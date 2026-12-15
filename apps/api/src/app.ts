@@ -8,6 +8,7 @@ import type { AuthOptions } from './middleware/auth';
 import { devCors } from './middleware/dev-cors';
 import { requestContext } from './middleware/request-context';
 import { apiSecurityHeaders } from './middleware/security-headers';
+import { adminRoutes } from './routes/admin';
 import { attachmentRoutes } from './routes/attachments';
 import { conversationRoutes } from './routes/conversations';
 import { documentRoutes } from './routes/documents';
@@ -58,6 +59,7 @@ export function createApp(options: AppOptions = {}): OpenAPIHono<AppEnv> {
   v1.route('/me', meRoutes(options.auth));
   v1.route('/conversations', conversationRoutes(options.auth));
   v1.route('/projects', projectRoutes(options.auth));
+  v1.route('/admin', adminRoutes(options.auth));
   v1.route('/models', modelRoutes(options.auth));
   v1.route('/memories', memoryRoutes(options.auth));
   v1.route('/documents', documentRoutes(options.auth));

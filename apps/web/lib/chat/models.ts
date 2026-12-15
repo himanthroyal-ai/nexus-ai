@@ -21,6 +21,7 @@ export function contextSize(tokens: number): string {
 export const BLOCKED_TEXT: Record<ModelBlock, string> = {
   no_consent: 'May train on chats; you haven’t opted in',
   region: 'Not offered in your region',
+  switched_off: 'Switched off by the administrator',
 };
 
 /**

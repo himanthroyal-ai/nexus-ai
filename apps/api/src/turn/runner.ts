@@ -15,6 +15,7 @@ import { largestLimits, modelCatalog } from '../providers';
 import { embedderFor } from '../providers/embeddings';
 import { rerankerFor } from '../providers/reranker';
 import { modelHealth } from '../routing/health';
+import { switchedOffModels } from '../routing/switches';
 import { coordinatorSearchState, webAccess, webPort } from '../web';
 import { findPassages, judgePassages, SEARCH_COUNT, type Retrieval } from './documents';
 import { eventStream, SSE_HEADERS } from './events';
@@ -108,12 +109,14 @@ export class TurnRunner extends DurableObject {
       };
       // First the models' state: how much of today's free allowance is left sets the daily
       // cap that saving the message checks (fair share). Beside it, a new message's
-      // embedding, with which saving it also finds the user's memories.
-      const [snapshot, query] = await Promise.all([
+      // embedding, with which saving it also finds the user's memories. And the models an
+      // administrator has switched off.
+      const [snapshot, query, switchedOff] = await Promise.all([
         health.snapshot(request.traceId, models.available),
         action.kind === 'send' && embeds
           ? embedQuery(embedder, action.content, request.traceId, embedding)
           : undefined,
+        switchedOffModels(userDb(this.env, request.accessToken), request.traceId),
       ]);
       // The search needs only the message and its embedding: it runs beside saving them.
       const searching =
@@ -184,6 +187,7 @@ export class TurnRunner extends DurableObject {
       const deps: TurnDeps = {
         models,
         health: snapshot,
+        switchedOff,
         reserveCall: (reservation) => health.reserve(reservation, request.traceId),
         reportCalls: (report) => health.report(report, request.traceId),
         turns,
@@ -225,7 +229,7 @@ export class TurnRunner extends DurableObject {
       const health = modelHealth(this.env);
       const system = systemRepo(this.env);
       // The run is the caller's, in this conversation, and waits for this: else nothing starts.
-      const [snapshot, resumed] = await Promise.all([
+      const [snapshot, resumed, switchedOff] = await Promise.all([
         health.snapshot(request.traceId, models.available),
         system.resumeAgentRun(
           request.userId,
@@ -233,6 +237,7 @@ export class TurnRunner extends DurableObject {
           request.runId,
           request.decision,
         ),
+        switchedOffModels(userDb(this.env, request.accessToken), request.traceId),
       ]);
       const db = userDb(this.env, request.accessToken);
       const turns = turnRepo(db);
@@ -250,6 +255,7 @@ export class TurnRunner extends DurableObject {
       const deps: TurnDeps = {
         models,
         health: snapshot,
+        switchedOff,
         reserveCall: (reservation) => health.reserve(reservation, request.traceId),
         reportCalls: (report) => health.report(report, request.traceId),
         turns,

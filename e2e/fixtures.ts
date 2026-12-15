@@ -41,6 +41,8 @@ interface Fixtures {
   member: TestUser;
   /** The page, signed in as `member`. */
   memberPage: Page;
+  /** A fresh, onboarded administrator (app_metadata.role); deleted after the test. */
+  admin: TestUser;
 }
 
 /**
@@ -84,6 +86,14 @@ export const test = base.extend<Fixtures>({
   // eslint-disable-next-line no-empty-pattern -- Playwright fixtures must destructure.
   member: async ({}, use, testInfo) => {
     const user = await createTestUser(`member-${String(testInfo.workerIndex)}`);
+    await completeOnboarding(user, TERMS_VERSION);
+    await use(user);
+    await deleteTestUser(user);
+  },
+
+  // eslint-disable-next-line no-empty-pattern -- Playwright fixtures must destructure.
+  admin: async ({}, use, testInfo) => {
+    const user = await createTestUser(`admin-${String(testInfo.workerIndex)}`, { admin: true });
     await completeOnboarding(user, TERMS_VERSION);
     await use(user);
     await deleteTestUser(user);

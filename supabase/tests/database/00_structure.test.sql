@@ -14,7 +14,8 @@ select tables_are(
     'documents', 'document_chunks', 'knowledge_bases', 'knowledge_base_documents',
     'attachments', 'message_attachments',
     'tool_definitions', 'agent_runs', 'tool_executions',
-    'model_providers', 'models', 'model_usage', 'model_usage_daily', 'user_daily_usage', 'audit_logs'
+    'model_providers', 'models', 'model_switches', 'model_usage', 'model_usage_daily',
+    'user_daily_usage', 'audit_logs'
   ],
   'public has exactly the designed tables'
 );

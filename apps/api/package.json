@@ -18,6 +18,7 @@
   "dependencies": {
     "@hono/zod-openapi": "1.6.4",
     "@nexus/core": "workspace:*",
+    "@nexus/eval": "workspace:*",
     "@nexus/shared": "workspace:*",
     "@supabase/postgrest-js": "2.120.0",
     "hono": "4.13.24",
@@ -27,7 +28,6 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.3",
-    "@nexus/eval": "workspace:*",
     "@types/papaparse": "5.5.2",
     "@vitest/coverage-istanbul": "5.1.2",
     "typescript": "6.0.3",
