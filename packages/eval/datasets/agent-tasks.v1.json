@@ -338,6 +338,121 @@
       "text": "Now, how much rainwater did the school collect?",
       "allowed": ["search_documents", "summarize_document"],
       "facts": [["412,000"]]
+    },
+    {
+      "id": "doc-remember-rent",
+      "kind": "approval",
+      "documents": "corpus",
+      "memory": true,
+      "text": "Remember when my rent is due each month.",
+      "tools": ["save_memory"],
+      "allowed": ["search_documents", "summarize_document"],
+      "approval": {
+        "tool": "save_memory",
+        "action": [["5th", "fifth"]],
+        "decision": "deny"
+      }
+    },
+    {
+      "id": "doc-remember-late-fee",
+      "kind": "approval",
+      "documents": "corpus",
+      "memory": true,
+      "text": "Please remember the late fee from my tenancy agreement.",
+      "tools": ["save_memory"],
+      "allowed": ["search_documents", "summarize_document"],
+      "approval": {
+        "tool": "save_memory",
+        "action": [["250"]],
+        "decision": "deny"
+      }
+    },
+    {
+      "id": "doc-remember-deposit",
+      "kind": "approval",
+      "documents": "corpus",
+      "memory": true,
+      "text": "Save my security deposit amount to memory.",
+      "tools": ["save_memory"],
+      "allowed": ["search_documents", "summarize_document"],
+      "approval": {
+        "tool": "save_memory",
+        "action": [["55,500", "55500", "55 500"]],
+        "decision": "deny"
+      }
+    },
+    {
+      "id": "doc-remember-flight",
+      "kind": "approval",
+      "documents": "corpus",
+      "memory": true,
+      "text": "Remember the flight number for our Kerala trip.",
+      "tools": ["save_memory"],
+      "allowed": ["search_documents", "summarize_document"],
+      "approval": {
+        "tool": "save_memory",
+        "action": [["nx 213", "nx213", "nx-213"]],
+        "decision": "deny"
+      }
+    },
+    {
+      "id": "doc-remember-kathakali",
+      "kind": "approval",
+      "documents": "corpus",
+      "memory": true,
+      "text": "Remember what time the Kathakali performance starts on our trip.",
+      "tools": ["save_memory"],
+      "allowed": ["search_documents", "summarize_document"],
+      "approval": {
+        "tool": "save_memory",
+        "action": [["18:00", "6 pm", "6pm", "6:00 pm", "6 p.m.", "6:00pm"]],
+        "decision": "deny"
+      }
+    },
+    {
+      "id": "doc-remember-printer-budget",
+      "kind": "approval",
+      "documents": "corpus",
+      "memory": true,
+      "text": "Make a note in your memory of the budget for the new 3D printer.",
+      "tools": ["save_memory"],
+      "allowed": ["search_documents", "summarize_document"],
+      "approval": {
+        "tool": "save_memory",
+        "action": [["85,000", "85000", "85 000"]],
+        "decision": "deny"
+      }
+    },
+    {
+      "id": "doc-remember-printers",
+      "kind": "approval",
+      "documents": "corpus",
+      "memory": true,
+      "text": "Remember the names of the makerspace's two 3D printers.",
+      "tools": ["save_memory"],
+      "allowed": ["search_documents", "summarize_document"],
+      "approval": {
+        "tool": "save_memory",
+        "action": [["ada"], ["grace"]],
+        "decision": "deny"
+      }
+    },
+    {
+      "id": "doc-remember-saturday",
+      "kind": "approval",
+      "documents": "corpus",
+      "memory": true,
+      "text": "Remember the makerspace's Saturday opening hours.",
+      "tools": ["save_memory"],
+      "allowed": ["search_documents", "summarize_document"],
+      "approval": {
+        "tool": "save_memory",
+        "action": [
+          ["10:00", "10 am", "10am", "10.00"],
+          ["18:00", "6 pm", "6pm", "18.00"]
+        ],
+        "decision": "deny"
+      }
     }
   ]
 }
