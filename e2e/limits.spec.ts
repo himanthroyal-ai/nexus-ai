@@ -7,6 +7,7 @@ import {
   type ErrorEnvelope,
 } from '@nexus/shared';
 import {
+  asUser,
   completeOnboarding,
   createTestUser,
   deleteTestUser,
@@ -17,9 +18,10 @@ import {
 /*
  * Abuse and quotas through the Worker, against the real local database (Phase 10, task 3):
  * each daily cap refuses once used up, without doing the work; the per-minute limits refuse
- * past their count; and one person can't keep more than 5,000 conversations. The caps' own
- * arithmetic (fair shares, the day's reset, the counts) is tested in the database (pgTAP) and
- * the API's unit tests; this checks the pieces are joined up.
+ * past their count; one person can't keep more than 5,000 conversations; and writing straight
+ * to the database meets limits of its own (task 10). The caps' own arithmetic (fair shares,
+ * the day's reset, the counts) is tested in the database (pgTAP) and the API's unit tests;
+ * this checks the pieces are joined up.
  */
 
 const test = base.extend<{ user: TestUser }>({
@@ -247,5 +249,63 @@ test.describe('limits', () => {
     });
     expect(deleted.status()).toBe(204);
     await newConversation(request, user);
+  });
+
+  test('writing straight to the database, past the API, meets limits of its own', async ({
+    request,
+    user,
+  }) => {
+    const conversation = await newConversation(request, user);
+    const post = (table: string, rows: unknown) =>
+      asUser(user, `/${table}`, { method: 'POST', body: JSON.stringify(rows) });
+    const refusal = async (response: Response) => ({
+      status: response.status,
+      message: ((await response.json()) as { message?: string }).message,
+    });
+
+    // 100 user messages a day, however they are written.
+    const messages = (count: number, content = 'hello') =>
+      Array.from({ length: count }, () => ({
+        conversation_id: conversation,
+        role: 'user',
+        content,
+      }));
+    expect((await post('messages', messages(100))).status).toBe(201);
+    expect(await refusal(await post('messages', messages(1)))).toEqual({
+      status: 400,
+      message: 'message_write_limit_reached',
+    });
+    expect(await count(user, 'messages')).toBe(100);
+
+    // No longer than the API takes. (Checked by another person, whose day has room.)
+    const other = await createTestUser('limits-other');
+    try {
+      const created = await asUser(other, '/conversations', {
+        method: 'POST',
+        body: JSON.stringify({ title: 'Theirs' }),
+      });
+      const [{ id: theirs }] = (await created.json()) as [{ id: string }];
+      const long = await asUser(other, '/messages', {
+        method: 'POST',
+        body: JSON.stringify({
+          conversation_id: theirs,
+          role: 'user',
+          content: 'x'.repeat(32_001),
+        }),
+      });
+      expect(long.status).toBe(400);
+    } finally {
+      await deleteTestUser(other);
+    }
+
+    // 500 memories in all.
+    const memories = (count: number) =>
+      Array.from({ length: count }, (_, n) => ({ kind: 'fact', content: `Fact ${String(n)}` }));
+    expect((await post('memory_items', memories(500))).status).toBe(201);
+    expect(await refusal(await post('memory_items', memories(1)))).toEqual({
+      status: 400,
+      message: 'memory_limit_reached',
+    });
+    expect(await count(user, 'memory_items')).toBe(500);
   });
 });

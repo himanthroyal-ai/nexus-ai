@@ -9,14 +9,35 @@ const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
  * within `include` when given (an open modal dialog, whose page behind is inert and dimmed).
  */
 export async function seriousViolations(page: Page, exclude: string[] = [], include?: string) {
-  // Transitions end first: a button fading in as it is enabled would be measured half faded.
+  // Transitions end first: a menu fading in would be measured half faded. An element just
+  // shown may start its animation a frame or two later (a menu sets its open state once it is
+  // placed), so look again after each wait until two frames pass with none running.
   await page.evaluate(async () => {
-    await Promise.all(
-      document
+    const frames = () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
+    for (let round = 0; round < 20; round += 1) {
+      await frames();
+      const running = document
         .getAnimations()
         .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
-        .map((animation) => animation.finished.catch(() => undefined)),
-    );
+        .filter((animation) => animation.playState === 'running');
+      if (running.length === 0) break;
+      await Promise.all(running.map((animation) => animation.finished.catch(() => undefined)));
+    }
+    // And an open menu, list or dialog has faded all the way in (measured, not assumed: its
+    // fade isn't always among the animations listed when the scan starts).
+    const opaque = () =>
+      [...document.querySelectorAll('[role="menu"], [role="listbox"], [role="dialog"]')].every(
+        (element) => {
+          for (let node: Element | null = element; node; node = node.parentElement) {
+            if (getComputedStyle(node).opacity !== '1') return false;
+          }
+          return true;
+        },
+      );
+    for (let round = 0; round < 60 && !opaque(); round += 1) await frames();
   });
   let builder = new AxeBuilder({ page }).withTags(WCAG_TAGS);
   if (include !== undefined) builder = builder.include(include);

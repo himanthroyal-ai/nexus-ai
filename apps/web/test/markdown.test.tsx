@@ -63,9 +63,14 @@ describe('Markdown', () => {
     const highlighted = show(text);
     expect(highlighted.querySelector('.code-block-header span')?.textContent).toBe('ts');
     expect(highlighted.querySelector('pre')?.textContent).toBe('const answer = 42;\n');
-    await waitFor(() => {
-      expect(highlighted.querySelector('.hljs-keyword')?.textContent).toBe('const');
-    });
+    // The highlighter is a module of its own, loaded on first use: slow when the machine is
+    // busy with other tests.
+    await waitFor(
+      () => {
+        expect(highlighted.querySelector('.hljs-keyword')?.textContent).toBe('const');
+      },
+      { timeout: 10_000 },
+    );
     cleanup();
     // Loaded once, it highlights the next answer straight away.
     expect(show(text).querySelector('.hljs-keyword')?.textContent).toBe('const');
@@ -74,7 +79,7 @@ describe('Markdown', () => {
     const streaming = show(text, true);
     expect(streaming.querySelector('[class*="hljs-"]')).toBeNull();
     expect(streaming.querySelector('pre')?.textContent).toBe('const answer = 42;\n');
-  });
+  }, 15_000);
 
   it('marks an answer that is still being written', () => {
     expect(show('Partial', true).querySelector('.markdown')?.hasAttribute('data-streaming')).toBe(
