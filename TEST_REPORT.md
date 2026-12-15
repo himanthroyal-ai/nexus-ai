@@ -13,7 +13,7 @@ Everything here ran locally, on branch `phase-10-testing-security`: the Worker u
   - Cloudflare's own logs would have kept IP addresses and the words of chat searches.
 - **10 risks accepted and written down** (§5), each with what limits it.
 - **Every test passes:**
-  - 2,747 unit tests;
+  - 2,750 unit tests;
   - 662 database tests;
   - 313 end-to-end tests, with 38 skipped (they need real providers, or are API checks run in one browser only);
   - the licence check, the dependency audit and the secret scan.
@@ -27,8 +27,8 @@ Everything here ran locally, on branch `phase-10-testing-security`: the Worker u
 | Unit tests, `packages/shared` | `pnpm test` (part of `pnpm check`) | 49 passed |
 | Unit tests, `packages/core` | same | 1,104 passed |
 | Unit tests, `packages/eval` | same | 79 passed |
-| Unit tests, `apps/api` (in workerd) | same | 796 passed |
-| Unit tests, `apps/web` | same | 719 passed |
+| Unit tests, `apps/api` (in workerd) | same | 797 passed |
+| Unit tests, `apps/web` | same | 721 passed |
 | Types, lint, formatting | `pnpm check` | clean |
 | Licences of the 437 packages that ship | `pnpm licenses:check` | all permissive (one pinned exception, never shipped) |
 | Known vulnerabilities in all 869 packages | `pnpm audit` | none |
@@ -144,7 +144,7 @@ Who enforces each limit: **B** = browser, **W** = Worker (and the Durable Object
 | Conversation title (new, renamed) | 200 chars | W, B, D | shared `limits` |
 | Automatic title | 80 chars | W | core `conversation` |
 | Conversation search | 200 chars; 1–50 results | W, D | api `conversations`; db `05_chat_search` |
-| Conversation list page | 100 a page; cursor 400 chars | W | api `conversations` (a tampered cursor is refused); the sizes: none |
+| Conversation list page | 100 a page; cursor 400 chars | W | api `conversations` |
 | Custom instructions | 4,000 chars; 1,000 tokens in the prompt | W, D | shared `limits`; core `conversation` |
 | Display name | 80 chars | W, D | api `profile`; shared `limits` |
 | Time zone, model ids, Turnstile token | 64, 128, 2,048 chars | W, D | shared `limits` |
@@ -190,7 +190,7 @@ Who enforces each limit: **B** = browser, **W** = Worker (and the Durable Object
 | Limit | Value | Enforced | Tests |
 | --- | --- | --- | --- |
 | Recording length | 2 minutes (measured from its bytes) | B, W, D | web `voice-input`; api `transcriptions`; db `17_speech` |
-| Recording size | 4 MB | W, B | api `transcriptions`; the browser's: none |
+| Recording size | 4 MB | W, B | api `transcriptions`; web `voice-input` |
 | Recording bitrate | 32 kbit/s | B | web `voice-input` |
 | Transcription timeout | 30 s (Worker), 75 s (browser) | W, B | none |
 
@@ -254,7 +254,7 @@ Who enforces each limit: **B** = browser, **W** = Worker (and the Durable Object
 | Run time | 30 s, then the worker is ended | web `sandbox-host`, `sandbox-runner` |
 | Runtime load / frame connect | 90 s / 20 s | web `sandbox-host` (load); connect: none |
 | Output / code | 100,000 / 100,000 chars | web `sandbox-runner`, `sandbox-client` |
-| Files | 5, 10 MB each | web `code-block` (the size); the count: none |
+| Files | 5, 10 MB each | web `code-block` |
 | QuickJS memory / stack | 128 MB / 1 MB | web `sandbox-runner` (memory); stack: none |
 
 ### Per minute (Cloudflare's rate-limit bindings, in the Worker)
@@ -296,7 +296,7 @@ Who enforces each limit: **B** = browser, **W** = Worker (and the Durable Object
 | `attachments` bucket | 10 MB; PNG, JPEG, WebP, GIF. Tighter in the Worker and database: 5 MB, and no GIF | db `00_structure`; e2e `hostile-input`; api `attachments` |
 | Database size | 500 MB (shown on the admin page, not enforced) | web `admin` |
 
-**Limits with no test of their own**, listed above as "none". Each is a time-out, a ceiling the code applies in one place, or a cap behind another that is tested: the 60 pages a run, the calls-at-once count, the transcription and side-task time-outs, the browser's recording size, the sandbox's file count, stack and frame connect, and the recording limiter end to end. None guards data or money on its own, so none was added in Phase 10; each is a candidate for a later test. Five that were listed here at first now have tests: the CSV query tool's caps and the plan's steps (`packages/core/test/agent-limits.test.ts`, 15 of 15 planted bugs caught); the database's three memories a turn (`09_memory`, 2 of 2); a run's saved-state sizes and a checkpoint's 50 steps (`13_agent_runs`, 10 of 10, each limit loosened and tightened by one); and the document search's 100 document and 100 knowledge-base ids (`10_documents`, 4 of 4). The first run of the 50 steps missed a tightened cap, as only 51 was tried; 50 was added.
+**Limits with no test of their own**, listed above as "none". Each is a time-out, a ceiling the code applies in one place, or a cap behind another that is tested: the 60 pages a run, the calls-at-once count, the transcription and side-task time-outs, the sandbox's stack and frame connect, and the recording limiter end to end. None guards data or money on its own, so none was added in Phase 10; each is a candidate for a later test. Eight that were listed here at first now have tests: the CSV query tool's caps and the plan's steps (`packages/core/test/agent-limits.test.ts`, 15 of 15 planted bugs caught); the database's three memories a turn (`09_memory`, 2 of 2); a run's saved-state sizes and a checkpoint's 50 steps (`13_agent_runs`, 10 of 10, each limit loosened and tightened by one); the document search's 100 document and 100 knowledge-base ids (`10_documents`, 4 of 4); the browser's 4 MB recording (`voice-input`, 3 of 3); the sandbox's 5 files, the largest 10 MB (`code-block`, 3 of 3); and the conversation list's 100 a page and 400-character cursor (api `conversations`, 4 of 4). The first run of the 50 steps missed a tightened cap, as only 51 was tried; 50 was added.
 
 ## 8. Still to check
 

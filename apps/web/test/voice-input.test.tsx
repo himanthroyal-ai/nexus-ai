@@ -22,6 +22,8 @@ class FakeRecorder extends EventTarget {
   static supported = ['audio/webm;codecs=opus'];
   static last: FakeRecorder | null = null;
   static isTypeSupported = (type: string) => FakeRecorder.supported.includes(type);
+  /** The recording's size, in bytes. */
+  static bytes = 64;
 
   state: RecordingState = 'inactive';
   readonly mimeType: string;
@@ -43,7 +45,9 @@ class FakeRecorder extends EventTarget {
     this.state = 'inactive';
     queueMicrotask(() => {
       const event = new Event('dataavailable');
-      Object.assign(event, { data: new Blob([new Uint8Array(64)], { type: this.mimeType }) });
+      Object.assign(event, {
+        data: new Blob([new Uint8Array(FakeRecorder.bytes)], { type: this.mimeType }),
+      });
       this.dispatchEvent(event);
       this.dispatchEvent(new Event('stop'));
     });
@@ -81,6 +85,7 @@ beforeEach(() => {
   problems.length = 0;
   track.stop.mockReset();
   FakeRecorder.last = null;
+  FakeRecorder.bytes = 64;
   getUserMedia.mockReset().mockResolvedValue(stream);
   api.transcribe
     .mockReset()
@@ -171,6 +176,24 @@ describe('speaking a message', () => {
     });
     expect(problems[1]).toBe(refusal);
     expect(draft()).toBe('');
+  });
+
+  it('sends a recording of up to 4 MB, and never a byte more (Phase 10)', async () => {
+    render(<Harness />);
+    FakeRecorder.bytes = SPEECH_LIMITS.maxBytes;
+    fireEvent.click(await record());
+    await waitFor(() => {
+      expect(draft()).toBe('Hello there.');
+    });
+    expect(api.transcribe.mock.calls[0]?.[0].size).toBe(SPEECH_LIMITS.maxBytes);
+
+    FakeRecorder.bytes = SPEECH_LIMITS.maxBytes + 1;
+    fireEvent.click(await record());
+    await waitFor(() => {
+      expect(problems).toHaveLength(1);
+    });
+    expect(problems[0]).toHaveProperty('message', SPEECH_PROBLEMS.too_large);
+    expect(api.transcribe).toHaveBeenCalledOnce();
   });
 
   it('stops by itself at 2 minutes', async () => {

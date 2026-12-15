@@ -227,4 +227,21 @@ describe('code blocks in an answer', () => {
     fireEvent.click(inBlock(0).getByRole('button', { name: 'Remove sales.csv' }));
     expect(inBlock(0).queryByRole('list', { name: 'Files for the code' })).toBeNull();
   });
+
+  it('take up to 5 files, the largest 10 MB (Phase 10)', async () => {
+    localStorage.setItem(RUN_CONSENT_KEY, '1');
+    show();
+    const input = blocks()[0]?.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error('no file input');
+    const largest = new File([new Uint8Array(SANDBOX_LIMITS.fileBytes)], 'f1.csv');
+    const rest = [2, 3, 4, 5, 6].map((n) => new File(['a\n1\n'], `f${String(n)}.csv`));
+    fireEvent.change(input, { target: { files: [largest, ...rest] } });
+    const list = await inBlock(0).findByRole('list', { name: 'Files for the code' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['f1.csv', 'f2.csv', 'f3.csv', 'f4.csv', 'f5.csv']);
+    expect(inBlock(0).getByRole('alert').textContent).toBe('Code can be given up to 5 files.');
+  });
 });

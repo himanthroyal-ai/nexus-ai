@@ -144,6 +144,25 @@ describe('GET /api/v1/conversations', () => {
     expect((await call('?limit=0')).status).toBe(400);
     expect((await call('?limit=101')).status).toBe(400);
   });
+
+  it('takes 100 a page and a cursor of 400 characters, and no more (Phase 10)', async () => {
+    const requests = interceptFetch(() => json([]));
+    expect((await call('?limit=100')).status).toBe(200);
+    expect(requests[0]?.url.searchParams.get('limit')).toBe('101');
+
+    // A cursor padded with spaces, which JSON allows: 300 bytes are 400 characters of base64.
+    const last = row(0);
+    const padded = (bytes: number) => {
+      const json = `[false,"${last.updated_at}","${last.id}"]`;
+      const text = json.replace(',', ','.padEnd(bytes - json.length + 1, ' '));
+      return btoa(text).replace(/=+$/, '');
+    };
+    expect(padded(300)).toHaveLength(400);
+    expect((await call(`?cursor=${padded(300)}`)).status).toBe(200);
+    expect(requests).toHaveLength(2);
+    expect((await call(`?cursor=${padded(301)}`)).status).toBe(400);
+    expect(requests).toHaveLength(2);
+  });
 });
 
 describe('GET /api/v1/conversations/search', () => {
