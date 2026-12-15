@@ -484,6 +484,74 @@ describe('checkCitations: claims checked against their passages', () => {
     ).toBe(true);
   });
 
+  describe('a source in another language than the answer', () => {
+    // A Hindi handbook page, and an English answer about it.
+    const hindi: CitableSource = {
+      n: 5,
+      title: 'सदस्य पुस्तिका',
+      headingPath: null,
+      pageStart: 3,
+      pageEnd: 3,
+      language: 'hi',
+      content: 'सदस्य एक बार में पाँच औज़ार ले सकते हैं। देर से लौटाने पर 50 रुपये प्रतिदिन लगते हैं।',
+    };
+    const english =
+      'Members can take five tools at a time, and the library is open to all members of the ' +
+      'workshop who have finished their induction. A late return costs 50 rupees a day [5].';
+    const check = (answer: string, source: CitableSource = hindi) =>
+      checkCitations(answer, [source]).citations[0]?.verified;
+
+    it("isn't checked when its words can't be compared, but its numbers still are", () => {
+      expect(check(english)).toBeNull();
+      // An invented figure shows in any language.
+      expect(check(english.replace('50 rupees', '80 rupees'))).toBe(false);
+    });
+
+    it('tells the languages apart by their script, however short the answer', () => {
+      expect(check('A late return costs 50 rupees a day [5].')).toBeNull();
+      // Without a known language: judged from the passage's own text.
+      expect(
+        check('A late return costs 50 rupees a day [5].', { ...hindi, language: null }),
+      ).toBeNull();
+      // Chinese against an English passage: the words fail, the script differs.
+      expect(check('迟还每天罚款50卢比【1】。', { ...handbook, language: 'en' })).toBeNull();
+    });
+
+    it('tells apart languages written in the same letters by the whole answer', () => {
+      const spanish: CitableSource = {
+        ...handbook,
+        n: 6,
+        language: 'es',
+        content: 'Una devolución tardía cuesta 50 rupias al día.',
+      };
+      expect(check(english.replace('[5]', '[6]'), spanish)).toBeNull();
+      // A short answer is too little to judge its language: unconfirmed, as before.
+      expect(check('A late return costs a lot [6].', spanish)).toBe(false);
+      // Without a known language, a long enough passage tells its own.
+      const unlabelled = {
+        ...spanish,
+        language: null,
+        content:
+          'Una devolución tardía cuesta 50 rupias al día, y los socios pueden llevar hasta ' +
+          'cinco herramientas a la vez si han terminado la formación del taller de la ciudad.',
+      };
+      expect(check(english.replace('[5]', '[6]'), unlabelled)).toBeNull();
+    });
+
+    it('goes by the script most of the text is in, not the first letter', () => {
+      // A Hindi page that starts with a name in Latin letters, and a Hindi claim it doesn't make.
+      const named = { ...hindi, language: null, content: `NEXUS: ${hindi.content}` };
+      expect(check('सदस्यों को हर दिन 50 रुपये की मुफ़्त कॉफ़ी मिलती है [5]।', named)).toBe(false);
+    });
+
+    it('is checked as usual when the claim is found, or both are in one language', () => {
+      expect(check('देर से लौटाने पर 50 रुपये प्रतिदिन लगते हैं [5]।')).toBe(true);
+      expect(check('Members get free coffee daily [1].', { ...handbook, language: 'en' })).toBe(
+        false,
+      );
+    });
+  });
+
   it("can't verify a claim too short to check", () => {
     expect(verdicts('Yes [1].')).toEqual({ 1: false });
   });
@@ -555,6 +623,39 @@ describe('documentChecks', () => {
     expect(
       documentChecks({ outcome: 'found', passages: [passage], report: report({}) })[1],
     ).toEqual({ id: 'citations', label: 'No passage cited', status: 'info' });
+  });
+
+  it('counts a citation in another language as not checked, not as unconfirmed', () => {
+    const checks = (citations: { n: number; verified: boolean | null; quote: string }[]) =>
+      documentChecks({ outcome: 'found', passages: [passage], report: report({ citations }) })[1];
+    expect(
+      checks([
+        { n: 1, verified: true, quote: '' },
+        { n: 2, verified: null, quote: '' },
+      ]),
+    ).toEqual({
+      id: 'citations',
+      label:
+        '1 of 1 citation checked against their passages; 1 citation in another language, not checked',
+      status: 'info',
+    });
+    expect(checks([{ n: 1, verified: null, quote: '' }])).toEqual({
+      id: 'citations',
+      label: '1 citation in another language, not checked',
+      status: 'info',
+    });
+    expect(
+      checks([
+        { n: 1, verified: false, quote: '' },
+        { n: 2, verified: null, quote: '' },
+        { n: 3, verified: null, quote: '' },
+      ]),
+    ).toEqual({
+      id: 'citations',
+      label:
+        '0 of 1 citation checked against their passages; 2 citations in another language, not checked',
+      status: 'warn',
+    });
   });
 
   it('says why there were no passages', () => {

@@ -136,6 +136,15 @@ describe('SourceList', () => {
     expect(within(card).getByText('Couldn’t be confirmed in the passage')).toBeTruthy();
   });
 
+  it('says a passage in another language was not checked, without a warning', async () => {
+    render(<SourceList citations={[{ ...FEES, verified: null }]} checks={[]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Source 1: handbook, page 1' }));
+    const card = await screen.findByRole('dialog');
+    const note = within(card).getByText('Not checked: the passage is in another language');
+    expect(note.querySelector('svg')?.getAttribute('class')).not.toMatch(/text-(warning|success)/);
+    expect(note.querySelector('svg')?.getAttribute('class')).toContain('lucide-languages');
+  });
+
   it('shows nothing for an answer without sources or checks', () => {
     const { container } = render(<SourceList citations={[]} checks={[]} />);
     expect(container.textContent).toBe('');
@@ -182,6 +191,9 @@ describe('a web page cited', () => {
     expect(webSite(FEES)).toBe('');
     expect(verifiedText({ ...MOON, verified: false })).toBe(
       'Couldn’t be confirmed in what was read of the page',
+    );
+    expect(verifiedText({ ...MOON, verified: null })).toBe(
+      'Not checked: the page is in another language',
     );
   });
 });

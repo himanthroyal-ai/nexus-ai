@@ -73,7 +73,7 @@ export function ProjectSwitcher() {
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="flex h-9 w-full items-center gap-2 rounded-lg border border-input px-2.5 text-left text-[13px] font-medium transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-sidebar-accent"
+            className="flex h-9 w-full items-center gap-2 rounded-lg border border-input px-2.5 text-left text-[13px] font-medium transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring aria-expanded:bg-sidebar-accent dark:focus-visible:ring-ring/50"
           >
             <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             <span className="sr-only">Project: </span>

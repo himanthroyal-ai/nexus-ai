@@ -104,10 +104,16 @@ export function deletedSource(citation: Citation): boolean {
 
 /**
  * What the server found when it checked the cited passage: for a web page, against what was
- * read of it (the search's quote, and the parts read).
+ * read of it (the search's quote, and the parts read). A source in another language than the
+ * answer isn't checked: its words can't be compared.
  */
 export function verifiedText(citation: Citation): string | null {
   if (citation.verified === undefined) return null;
+  if (citation.verified === null) {
+    return citation.sourceType === 'web'
+      ? 'Not checked: the page is in another language'
+      : 'Not checked: the passage is in another language';
+  }
   if (citation.sourceType === 'web') {
     return citation.verified
       ? 'Checked against what was read of the page'

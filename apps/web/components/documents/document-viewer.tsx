@@ -92,7 +92,7 @@ function ViewerBody({ target }: { readonly target: ViewerTarget }) {
                 type="button"
                 aria-pressed={view === option}
                 className={cn(
-                  'rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+                  'rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none dark:focus-visible:ring-ring/50',
                   view === option
                     ? 'bg-primary/15 text-accent-text'
                     : 'text-muted-foreground hover:bg-surface-3',
@@ -112,7 +112,7 @@ function ViewerBody({ target }: { readonly target: ViewerTarget }) {
         role="region"
         aria-label={view === 'page' ? 'Pages' : 'Passages'}
         tabIndex={0}
-        className="min-h-0 flex-1 overflow-y-auto p-4 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset"
+        className="min-h-0 flex-1 overflow-y-auto p-4 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset dark:focus-visible:ring-ring/50"
       >
         {view === 'page' ? (
           <PdfPages documentId={target.documentId} title={target.title} page={target.page ?? 1} />

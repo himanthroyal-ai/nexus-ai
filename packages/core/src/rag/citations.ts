@@ -1,5 +1,6 @@
 import type { Check } from '@nexus/shared';
 import { graphemes } from '../conversation/text';
+import { detectLanguage } from './language';
 import type { RankedPassage, RetrievalOutcome } from './retrieval';
 
 /**
@@ -7,8 +8,10 @@ import type { RankedPassage, RetrievalOutcome } from './retrieval';
  * name a passage the answer's prompt really held: marks for any other number are taken out.
  * Then each claim, the words a mark ends, is checked against the passages it cites: its
  * numbers must all be there, and most of its words. That is a word check, not understanding:
- * it catches invented figures and claims the passage doesn't mention, not a reversed meaning,
- * and a claim made in another language than its passage can't be checked.
+ * it catches invented figures and claims the passage doesn't mention, not a reversed meaning.
+ * Words can't be compared across languages: a citation whose source is in another language
+ * than the answer is not checked (null), unless its numbers are wrong, which shows whatever
+ * the language.
  */
 
 /** A numbered source, as the answer's prompt held it. */
@@ -19,13 +22,19 @@ export interface CitableSource {
   readonly headingPath: string | null;
   readonly pageStart: number | null;
   readonly pageEnd: number | null;
+  /** Its document's language (ISO 639-1) when known; otherwise it is judged from its text. */
+  readonly language?: string | null | undefined;
 }
 
 /** A source the answer cites. */
 export interface CheckedCitation {
   readonly n: number;
-  /** Every claim that cites it is found in its passages. */
-  readonly verified: boolean;
+  /**
+   * true: every claim that cites it is found in its passages. false: one isn't, or has a
+   * number they don't hold. null: not checked, as the source is in another language than
+   * the answer and its words can't be compared; its numbers were, and are all there.
+   */
+  readonly verified: boolean | null;
   /** The sentence of the passage most like what the answer said with it, cut short. */
   readonly quote: string;
 }
@@ -498,20 +507,31 @@ function quoteFor(source: CitableSource, claims: readonly Terms[]): string {
 export function checkCitations(answer: string, sources: readonly CitableSource[]): CitationReport {
   const byNumber = new Map(sources.map((source) => [source.n, source]));
   const { text, invented } = rewriteMarks(answer, new Set(byNumber.keys()));
-  const claims = claimsOf(text).map((claim) => ({ ...claim, terms: termsOf(claim.text) }));
+  const claims = claimsOf(text).map((claim) => ({
+    ...claim,
+    terms: termsOf(claim.text),
+    evidence: new Evidence(claim.cites.flatMap((m) => byNumber.get(m) ?? [])),
+  }));
+  const answerLanguage = detectLanguage(maskCode(text)).language;
 
   const cited = [...new Set(claims.flatMap((claim) => claim.cites))].sort((a, b) => a - b);
   const citations = cited.flatMap((n): CheckedCitation[] => {
     const source = byNumber.get(n);
     if (!source) return [];
     const own = claims.filter((claim) => claim.cites.includes(n));
-    const verified = own.every((claim) =>
-      supports(claim.terms, new Evidence(claim.cites.flatMap((m) => byNumber.get(m) ?? []))),
+    const found = own.every((claim) => supports(claim.terms, claim.evidence));
+    const numbersFound = own.every((claim) =>
+      claim.terms.numbers.every((number) => claim.evidence.numbers.has(number)),
+    );
+    const elsewhere = otherLanguage(
+      source,
+      answerLanguage,
+      own.map((claim) => claim.text).join(' '),
     );
     return [
       {
         n,
-        verified,
+        verified: found ? true : elsewhere && numbersFound ? null : false,
         quote: quoteFor(
           source,
           own.map((claim) => claim.terms),
@@ -520,6 +540,54 @@ export function checkCitations(answer: string, sources: readonly CitableSource[]
     ];
   });
   return { text, invented, citations };
+}
+
+/** The writing system most of a text's letters are in, or null when it has none. */
+function mainScript(text: string): string | null {
+  const counts = new Map<string, number>();
+  for (const character of text) {
+    const script = WRITING_SYSTEMS.find((pattern) => pattern.test(character));
+    if (script) counts.set(script.source, (counts.get(script.source) ?? 0) + 1);
+  }
+  let best: string | null = null;
+  for (const [script, count] of counts) {
+    if (best === null || count > (counts.get(best) ?? 0)) best = script;
+  }
+  return best;
+}
+
+/** Scripts that tell languages apart; Chinese and Japanese share Han, and are compared so. */
+const WRITING_SYSTEMS = [
+  /\p{Script=Latin}/u,
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u,
+  /\p{Script=Hangul}/u,
+  /\p{Script=Cyrillic}/u,
+  /\p{Script=Greek}/u,
+  /\p{Script=Arabic}/u,
+  /\p{Script=Hebrew}/u,
+  /\p{Script=Devanagari}/u,
+  /\p{Script=Bengali}/u,
+  /\p{Script=Tamil}/u,
+  /\p{Script=Telugu}/u,
+  /\p{Script=Thai}/u,
+];
+
+/**
+ * The source is in another language than the answer: their languages are known and differ,
+ * or the claims citing it are written in another script than the source.
+ */
+function otherLanguage(
+  source: CitableSource,
+  answerLanguage: string | null,
+  claims: string,
+): boolean {
+  const sourceLanguage = source.language ?? detectLanguage(source.content).language;
+  if (answerLanguage !== null && sourceLanguage !== null && answerLanguage !== sourceLanguage) {
+    return true;
+  }
+  const claimScript = mainScript(claims);
+  const sourceScript = mainScript(source.content);
+  return claimScript !== null && sourceScript !== null && claimScript !== sourceScript;
 }
 
 // ── What the trust strip shows ──────────────────────────────────────────────────────────────
@@ -581,12 +649,24 @@ export function documentChecks(input: {
     });
   }
   if (report.citations.length > 0) {
-    const verified = report.citations.filter((citation) => citation.verified).length;
-    const total = count(report.citations.length, 'citation');
+    const verified = report.citations.filter((citation) => citation.verified === true).length;
+    const notChecked = report.citations.filter((citation) => citation.verified === null).length;
+    const checkable = report.citations.length - notChecked;
+    const parts = [
+      ...(checkable > 0
+        ? [
+            `${String(verified)} of ${count(checkable, 'citation')} checked against their ${source}s`,
+          ]
+        : []),
+      ...(notChecked > 0
+        ? [`${count(notChecked, 'citation')} in another language, not checked`]
+        : []),
+    ];
     checks.push({
       id: 'citations',
-      label: `${String(verified)} of ${total} checked against their ${source}s`,
-      status: verified === report.citations.length ? 'pass' : 'warn',
+      label: parts.join('; '),
+      // Not checked is not wrong: only a claim that was checked and not found warns.
+      status: verified < checkable ? 'warn' : notChecked > 0 ? 'info' : 'pass',
     });
   } else if (input.passages.length > 0) {
     checks.push({ id: 'citations', label: `No ${source} cited`, status: 'info' });

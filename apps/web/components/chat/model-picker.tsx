@@ -1,7 +1,14 @@
 'use client';
 
 import { AUTO_MODEL, type ModelOption, type ModelStatus } from '@nexus/shared';
-import { ChevronDownIcon, LoaderCircleIcon, RotateCwIcon, SparklesIcon } from 'lucide-react';
+import {
+  ChevronDownIcon,
+  LoaderCircleIcon,
+  RotateCwIcon,
+  SettingsIcon,
+  SparklesIcon,
+} from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -123,6 +130,18 @@ export function ModelPicker({ value, onChange, disabled = false }: ModelPickerPr
             <ModelItem key={option.id} option={option} now={loaded.at} />
           ))}
         </DropdownMenuRadioGroup>
+        {loaded?.models.some((option) => option.blocked === 'no_consent') ? (
+          <>
+            <DropdownMenuSeparator />
+            {/* A model you haven't opted in to can't be chosen here: Settings is where. */}
+            <DropdownMenuItem asChild className="text-xs">
+              <Link href="/settings#privacy">
+                <SettingsIcon aria-hidden="true" />
+                Opt in to models that may train, in Settings
+              </Link>
+            </DropdownMenuItem>
+          </>
+        ) : null}
 
         {loaded === null && !failed ? (
           <p

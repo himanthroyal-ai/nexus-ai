@@ -8,6 +8,7 @@ import {
   FileTextIcon,
   GlobeIcon,
   InfoIcon,
+  LanguagesIcon,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -56,7 +57,7 @@ export function CitationMark({ n }: { readonly n: number }) {
         type="button"
         aria-label={`Source ${String(n)}: ${sourceName(citation)}`}
         className={cn(
-          'mx-0.5 inline-flex h-[1.15rem] min-w-[1.15rem] -translate-y-px items-center justify-center rounded-md px-1 align-middle text-[11px] leading-none font-semibold tabular-nums transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+          'mx-0.5 inline-flex h-[1.15rem] min-w-[1.15rem] -translate-y-px items-center justify-center rounded-md px-1 align-middle text-[11px] leading-none font-semibold tabular-nums transition-colors focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none dark:focus-visible:ring-ring/50',
           deletedSource(citation)
             ? 'bg-surface-3 text-subtle-foreground line-through'
             : 'bg-primary/15 text-accent-text hover:bg-primary/25',
@@ -100,7 +101,7 @@ export function SourceList({
                   type="button"
                   aria-label={`Source ${String(citation.n)}: ${sourceName(citation)}`}
                   className={cn(
-                    'flex h-7 max-w-64 items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 text-xs transition-colors hover:bg-surface-3 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+                    'flex h-7 max-w-64 items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 text-xs transition-colors hover:bg-surface-3 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none dark:focus-visible:ring-ring/50',
                     deletedSource(citation) && 'text-subtle-foreground',
                   )}
                 >
@@ -248,7 +249,9 @@ function SourceCard({
       )}
       {verified === null ? null : (
         <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
-          {citation.verified ? (
+          {citation.verified === null ? (
+            <LanguagesIcon aria-hidden="true" className="size-3.5" />
+          ) : citation.verified ? (
             <CircleCheckIcon aria-hidden="true" className="size-3.5 text-success" />
           ) : (
             <CircleAlertIcon aria-hidden="true" className="size-3.5 text-warning" />

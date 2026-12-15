@@ -790,6 +790,52 @@ describe('answers from documents (Docs in the message box)', () => {
     });
   });
 
+  it('says a citation of a passage in another language is not checked, and saves it so', async () => {
+    const conversationId = crypto.randomUUID();
+    const requests = interceptFetch(
+      backend(conversationId, {
+        search: () =>
+          json([
+            // In Spanish, which the document's language says: its text is too short to tell.
+            passageRow({
+              language: 'es',
+              document_title: 'Horario',
+              heading_path: null,
+              content: 'La biblioteca abre a las 9 de la mañana entre semana.',
+            }),
+          ]),
+        answer: (request) =>
+          groqAnswer(
+            [
+              delta('Good question. The library is a quiet place where the members of the club '),
+              delta('can read, study and borrow books during the week. '),
+              delta('The library opens at 9 am on weekdays [1].'),
+              finish,
+              usage(400, 20),
+              DONE,
+            ],
+            request,
+          ),
+      }),
+    );
+
+    const list = await events(
+      await ask(conversationId, { scope: 'chosen', documentIds: [DOCUMENT_ID] }),
+    ).rest();
+
+    const citations = list.find((event) => event.type === 'citations');
+    expect(citations).toMatchObject({ citations: [{ n: 1, verified: null }] });
+    const checks = list.find((event) => event.type === 'checks');
+    expect(checks).toMatchObject({
+      checks: expect.arrayContaining([
+        { id: 'citations', label: '1 citation in another language, not checked', status: 'info' },
+      ]) as unknown,
+    });
+    expect(bodyOf(rpc(requests, 'finalize_turn')[0])).toMatchObject({
+      p_citations: [{ ordinal: 1, chunk_id: CHUNK_ID, verified: null }],
+    });
+  });
+
   it('searches all documents, and says when nothing in them is about the message', async () => {
     const conversationId = crypto.randomUUID();
     const requests = interceptFetch(backend(conversationId));
@@ -1113,7 +1159,7 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
       url?: string | null;
       title?: string | null;
       quote?: string | null;
-      verified?: boolean;
+      verified?: boolean | null;
       document_chunks?: {
         document_id: string;
         page_start: number | null;
@@ -1219,6 +1265,16 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
                 verified: true,
                 memory_items: null,
               },
+              // Not checked: the passage is in another language than the answer.
+              {
+                ordinal: 5,
+                source_type: 'chunk',
+                title: 'Pustika',
+                quote: 'पुस्तकालय सुबह 9 बजे खुलता है।',
+                verified: null,
+                document_chunks: { document_id: DOCUMENT_ID, page_start: 3, ordinal: 7 },
+                memory_items: null,
+              },
             ],
             { items: checks },
           ),
@@ -1319,6 +1375,16 @@ describe('GET /api/v1/conversations/{id}/messages', () => {
         url: 'https://en.wikipedia.org/wiki/Moon',
         snippet: 'The Moon is Earth’s only natural satellite.',
         verified: true,
+      },
+      {
+        n: 5,
+        sourceType: 'chunk',
+        title: 'Pustika',
+        documentId: DOCUMENT_ID,
+        page: 3,
+        passage: 7,
+        snippet: 'पुस्तकालय सुबह 9 बजे खुलता है।',
+        verified: null,
       },
     ]);
     expect(list.messages[2]?.checks).toEqual(checks);

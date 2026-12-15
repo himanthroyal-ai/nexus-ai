@@ -4,7 +4,7 @@ import { BrandWordmark } from '@/components/shell/brand';
 import { ThemeToggle } from '@/components/theme-toggle';
 
 const linkClass =
-  'rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+  'rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring dark:focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /** The page around sign-in and onboarding: no sidebar, content centred. */
 export function AuthFrame({ children }: { children: ReactNode }) {

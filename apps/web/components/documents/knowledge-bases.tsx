@@ -120,7 +120,7 @@ export function KnowledgeBases({
                     aria-pressed={shown === base.id}
                     aria-label={`${base.name}: show only its documents`}
                     className={cn(
-                      'max-w-full truncate rounded text-left text-sm font-medium hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+                      'max-w-full truncate rounded text-left text-sm font-medium hover:underline focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none dark:focus-visible:ring-ring/50',
                       shown === base.id && 'text-accent-text',
                     )}
                     onClick={() => {
@@ -136,7 +136,7 @@ export function KnowledgeBases({
                     {base.description ? ` · ${base.description}` : ''}
                   </p>
                 </div>
-                <DropdownMenu>
+                <DropdownMenu modal={false}>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${base.name}`}>
                       <EllipsisIcon aria-hidden="true" />

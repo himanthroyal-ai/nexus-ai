@@ -47,7 +47,7 @@ export function Welcome({
           <li key={title}>
             <button
               type="button"
-              className="w-full rounded-xl border border-border bg-surface-1 px-4 py-3 text-left transition-colors hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+              className="w-full rounded-xl border border-border bg-surface-1 px-4 py-3 text-left transition-colors hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none dark:focus-visible:ring-ring/50"
               onClick={() => {
                 onPick(prompt);
               }}

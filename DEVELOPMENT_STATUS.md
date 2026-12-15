@@ -4,7 +4,7 @@ _Last updated: 2026-12-15_
 
 ## Current phase
 
-**Phase 9 — Advanced frontend: in progress** (started 2026-12-15, on your go-ahead to carry on while Phase 8's last live checks wait; branch `phase-9-advanced-frontend`, which starts from Phase 8's). The screens the design still lacks, the ⌘K palette, every screen's empty, loading, error, quota and offline states, and checks of every screen's accessibility and look in both themes. Tasks, each to be verified on its own:
+**Phase 9 — Advanced frontend: complete, waiting for CI and your approval to merge** (started and finished 2026-12-15, on your go-ahead to carry on while Phase 8's last live checks wait; branch `phase-9-advanced-frontend`, which starts from Phase 8's). The screens the design still lacks, the ⌘K palette, every screen's empty, loading, error, quota and offline states, and checks of every screen's accessibility and look in both themes. Tasks, each to be verified on its own:
 
 - [x] 1. **Settings: profile, personalization and models** (`/settings`): built and checked (2026-12-15).
   - **Where:** the account menu's new Settings item, and Settings in the sidebar. Links at the top jump to each part.
@@ -138,7 +138,41 @@ _Last updated: 2026-12-15_
     - Unit tests: 2,493 pass. shared 25, core 987, eval 61, api 713, web 707. New: 13 for the web (why a request failed, the shared states, the offline notice appearing and going, a message held while offline or out of messages, an interrupted answer's trace id kept through a reload and a task carried on).
     - Planted bugs: 32 of 32 caught. 31 in the states, the failure wording, the offline notice, the message box, the chat and its answers, and 1 end to end (the drawer not giving focus back). Three went unnoticed at first: a continued task's trace id (it has a test now), a limit check the status already covered (simplified away), and one planted bug that only broke the file (replaced by one that runs).
     - End to end: 282 pass, 17 skipped by design, no server errors. 7 new: offline on a phone and a desktop (the notice, the message held and then sent), a failed load with its trace id and Try again (and axe), today's messages used up; the rail at 1024 px (64 px wide, named icons, the drawer with focus back on closing, Ctrl+B, axe, and the full column again at 1280 px); and collapsing to the rail at 1280 px.
-- [ ] 9. **Tests, docs and the gate:** axe on every screen, screenshots of every screen in both themes compared on each run (visual regression), end-to-end tests of the new screens, and the gate.
+- [x] 9. **Tests, docs and the gate** (`e2e/visual`, `playwright.visual.config.ts`, `scripts/visual.mjs`; `e2e/support/accessibility.ts`; migration `20261216010000_citations_across_languages.sql`). Done 2026-12-15.
+  - **Pictures of every screen, compared on every run** (`pnpm e2e:visual`, and in CI after the end-to-end tests):
+    - 24 pictures: the nine screens (overview, a new chat, a conversation, Knowledge, Memory, Usage, Settings, Admin, sign-in) in both themes at the desktop layout, whole pages; the rail and its open drawer at 1024 px; the phone layout with its drawer and a conversation.
+    - Fixed data for every request the screens make, checked against the API's own schemas, and a fixed clock, so a picture changes only when the page does. A request the data doesn't answer, or an error thrown by the page, fails the test. The one measured value on a screen (how fast the status check answered) is covered.
+    - They run in Playwright's own Linux image (Docker), here and in CI, so the pictures match: fonts and anti-aliasing differ between systems. No database, Worker or model is needed: the static export is served as it is.
+    - Two planted changes showed the first settings were too lenient. A heading's icon moved by 4 px passed at the default 0.2% of pixels, and a faint border in the dark theme passed at the default colour tolerance. Every pixel must now match, with a small colour tolerance (0.03, against the default 0.2) that ignores anti-aliasing noise. Then both were caught, each by exactly the pictures it changed. 144 runs without a change all passed.
+    - After a change meant to look different: `pnpm e2e:visual --update-snapshots`, and look at each changed picture before committing it.
+  - **Accessibility, measured further:**
+    - axe in both themes now also covers the screens' states (a failed load with its trace id, today's messages used up, offline), the rail and its open drawer, and every menu while open.
+    - The open menus found a real problem: the account menu, answer feedback, a document's and a knowledge base's actions were modal menus, which hide the page from screen readers while its links can still take the focus (axe: aria-hidden-focus). All four are now non-modal, like the chat menu and the model picker.
+    - The rail's drawer found another: the New chat button's shortcut hint, under the pointer in the dark theme, fell below 4.5:1. It is now drawn at full strength.
+    - **Focus rings** (known issue 14): the light theme draws them at full strength. axe can't measure them, so a new check does: it focuses a text box, a list, a choice, a switch, buttons, a link and a search box from the keyboard and measures each ring against what is behind it. 4.6 to 4.9:1 in the light theme and at least 3:1 in the dark (WCAG asks 3:1). Setting it up showed that the change had broken the dark rule of two controls whose ring goes round a card (the choices in Settings and in "Move to project"); they are fixed.
+  - **Citations across languages** (known issue 13): a claim whose source is in another language than the answer can't be compared word for word, so its citation is now "Not checked: the passage is in another language" rather than "Couldn't be confirmed". The trust strip counts it apart and informs instead of warning. Its numbers are still checked, so an invented figure stays unconfirmed in any language.
+    - The languages are told apart by the document's language (or the source's own text) against the whole answer, or by the claim being written in another script, which works for answers of any length.
+    - The database keeps the third state: `message_citations.verified` may be null. `finalize_turn` keeps a null sent to it, and a citation sent without the field is still unconfirmed.
+  - **The model picker** links to Settings → Privacy & data when a model waits for your opt-in, as the Phase 9 notes asked.
+  - **Not done here:** known issue 15 (a request to remember a fact from a document that saves nothing) needs measuring with labelled messages on the real models first. It moves to Phase 10, with the evaluation set.
+  - **Docs:** README (`pnpm e2e:visual`), UI_DESIGN §7 (the checks), ARCHITECTURE §9 and DATABASE_DESIGN (citations not checked), known issues 13 and 14 fixed, and the Phase 9 notes marked done.
+  - **Checks:**
+    - Unit tests: 2,502 pass. shared 25, core 993, eval 61, api 714, web 709. New: 6 for the citation check across languages and the trust strip, 1 for an answer citing a passage in another language through the API, and 2 for the source card and the picker's link.
+    - Database: 576 tests pass, 1 new (a citation saved as not checked stays so; one sent without the field is unconfirmed). Lint is clean, and the generated types match the migrations.
+    - Planted bugs: 23 of 23 caught. 12 in the citation check, 1 in the turn, 4 in the web app, 2 in `finalize_turn`, 2 end to end (a light ring at half strength, the account menu modal again) and 2 in the pictures (see above). 4 went unnoticed at first: the two pictures, and two in the citation check (judging an unlabelled passage's language from its text, and taking the script of most of the text rather than its first letter), which have tests now.
+    - End to end: 290 pass on desktop, mobile and the admin project, 21 skipped by design, no server errors. 8 new: the states in both themes (a failed load, today's messages used up, offline), the rail and its open drawer in both themes, and focus rings measured in both themes; and the open menus scanned within the sidebar, Knowledge and answer tests.
+    - Screenshots: 24 pass in Playwright's image, and again after every rebuild.
+
+**Phase 9 exit criteria** (from the roadmap)
+
+| Criterion | Result |
+|---|---|
+| The remaining screens: usage, admin and health, settings in depth | ✅ Settings (tasks 1–3), Usage (task 4), Projects (task 5), Admin (task 7) |
+| The ⌘K palette | ✅ task 6, with the shortcuts |
+| Responsive layouts | ✅ task 8: the full sidebar from 1280 px, the rail from 768 px, the drawer below. Pictured at all three (task 9) |
+| Empty, error, quota and offline states | ✅ task 8, on every screen |
+| axe: 0 serious violations | ✅ every screen in both themes, with its states and its menus open (task 9). Focus rings measured as well: at least 3:1 in both themes |
+| Visual regression in both themes | ✅ task 9: 24 pictures, compared on every run here and in CI |
 
 **Not in this phase:** bringing your own provider keys (the design's "BYOK keys" in Settings). Storing other people's API keys needs encryption at rest and a security review of its own; it is considered in Phase 10 (testing and security), and nothing else needs it.
 
@@ -357,7 +391,7 @@ _Last updated: 2026-12-15_
 | 6 Document intelligence & RAG | ✅ Complete (2026-12-13) |
 | 7 Agentic system | ✅ Complete (2026-12-13) |
 | 8 Web research & multimodal | 🟡 In progress |
-| 9 Advanced frontend | ⏳ |
+| 9 Advanced frontend | 🟡 Complete; waiting to merge, after Phase 8 |
 | 10 Testing & security | ⏳ |
 | 11 Free deployment | ⏳ |
 | 12 Optimization | ⏳ |
@@ -1271,6 +1305,21 @@ Phase 3 tasks (approved 2026-12-11, branch `phase-3-chat-engine`), each verified
 
 ## Test results (local on Windows, and in CI on GitHub)
 
+Phase 9 (2026-12-15):
+
+| Suite | Result | Coverage (statements) |
+|---|---|---|
+| `packages/shared` | 25 passed | 96.5% |
+| `packages/core` | 993 passed | 96.3% |
+| `packages/eval` | 61 passed | 89.2% |
+| `apps/web` unit | 709 passed | 91.0% |
+| `apps/api` (in Cloudflare's runtime) | 714 passed | 92.7% |
+| Database (pgTAP) | 576 passed. The generated database types match the schema. | — |
+| Database lint and advisors | No issues. | — |
+| End-to-end (Playwright: desktop, mobile, admin) | 290 passed, 21 skipped by design, 0 failed, no server errors. | — |
+| Accessibility (axe, WCAG 2.2 AA rules) | 0 serious or critical issues on every screen in both themes, with its states and its menus open. Focus rings: 4.6 to 4.9:1 in the light theme, at least 3:1 in the dark. | — |
+| Screenshots (`pnpm e2e:visual`, Playwright's Linux image) | 24 of 24 match, pixel for pixel within a 0.03 colour tolerance; 144 repeated runs all matched. | — |
+
 Phase 8 (2026-12-15):
 
 | Suite | Result | Coverage (statements) |
@@ -1522,11 +1571,11 @@ Phase 7:
     - Asked "What is the Wi-Fi password?" with Docs on, it answered "I'm sorry, but I can't help with that." in 2 of 3 live runs. The other time it said the documents don't mention one.
     - The trust strip was right each time: nothing in the documents is about it, and nothing was cited.
     - Task 7 counted refusals: none in 54 answers on 2026-12-13, and the Wi-Fi question was answered 7 times of 7, each saying plainly that the documents hold no password. It stays listed because the model's choices vary; the answers evaluation counts refusals in every run.
-13. **Citations across languages are never confirmed.**
+13. **Citations across languages are never confirmed.** _Fixed in Phase 9 (task 9):_ such a citation is now "Not checked: the passage is in another language", counted apart on the trust strip, which informs instead of warning. Its numbers are still checked. What follows is the record.
     - The citation check compares words, so it can't find a claim in one language in a passage in another. In task 7, 5 of 33 citations crossed languages: all right, none confirmed, so the trust strip showed those answers as partly checked, with a warning.
     - The check also refuses a total the model added up (48,000 rupees for three months of 16,000), as it refuses any number its passage doesn't hold. That one is by design: it is how invented figures are caught.
     - Plan: show a citation in another language as "not checked" rather than unconfirmed. The passage's language is known, and the answer's can be detected the way a document's is. It needs a third state for a citation in the database, the stream and the chips (Phase 9, with the screens' other states).
-14. **Focus rings are faint in the light theme.**
+14. **Focus rings are faint in the light theme.** _Fixed in Phase 9 (task 9):_ the light theme draws the ring at full strength. Measured end to end on a text box, a list, a choice, a switch, buttons, a link and a search box: 4.6 to 4.9:1 in the light theme. What follows is the record.
     - Controls show focus with the ring colour at half strength: about 2:1 against the light theme's surfaces, where WCAG 1.4.11 asks 3:1. The dark theme's rings reach about 4:1.
     - axe doesn't measure focus rings, so the accessibility tests can't catch this. It came up while fixing the amber text in task 8 of Phase 6, and dates from the first screens.
     - Plan: draw the ring at full strength in the light theme (4.3:1 or more), or add an outline, and check each kind of control (Phase 9).
@@ -1534,6 +1583,7 @@ Phase 7:
     - "Remember the check-in time for my hotel in Goa." got the time (14:00) and no memory, before and after the memory rule (`agent.rules@2`). The newsletter's ride, asked the same way, was saved after the rule.
     - Nothing is lost: asking again ("save that as a memory") saves it, after your approval.
     - Plan: measure more such messages first. If it persists, offer "Save as a memory" under an answer whose message asked to remember and saved nothing (Phase 9).
+    - Not done in Phase 9: measuring needs labelled messages answered by the real models. It moves to Phase 10, with the evaluation set, alongside the memory-poisoning cases planned there.
 
 ## Notes for later phases
 
@@ -1542,9 +1592,9 @@ Phase 7:
   - When something else closed the answer first (a chat deleted mid-answer, or a stop written straight to the database), the runner logs `turn_already_closed` as a warning, not an error.
   - The stream then says the answer couldn't be saved, which is true: what it showed wasn't kept.
 - **Phase 4:** the quota and limiter objects add Durable Object requests to every turn. The free allowance (100k requests and 13,000 GB-s a day) still covers about 10,000 ten-second turns a day (FREE_TIER_MATRIX §5). Duration runs out first, so keep turns short and don't hold objects open. _So far:_ the `ModelCoordinator` adds 3 to 5 short requests per turn: one read, one reservation per model call (the answer, and a title or summary when one is made), and one report. The usage meter adds one Worker request and one coordinator read after each answer; the model picker, one of each when its menu opens. Each web search adds two short coordinator requests: a read of the providers' state before it, and a report after it (Phase 8).
-- **Phase 9 (accessibility):** scan the sidebar's chat menu and the account menu while open. Radix menus are modal by default, and an open modal menu hides the page from screen readers while its buttons stay focusable (axe: aria-hidden-focus). The model picker is non-modal for this reason.
-- **Phase 9 (accessibility, known issue 14):** make focus rings in the light theme reach 3:1, with the ring at full strength or an outline. axe doesn't check this, so measure it.
-- **Phase 9 (settings):** the default model (the API already accepts and checks it) and the Gemini opt-in. So far only onboarding sets the opt-in, though it promises "You can change this later". Once settings can, the picker's "you haven't opted in" should link there.
+- **Phase 9 (accessibility):** scan the sidebar's chat menu and the account menu while open. Radix menus are modal by default, and an open modal menu hides the page from screen readers while its buttons stay focusable (axe: aria-hidden-focus). The model picker is non-modal for this reason. _Done (task 9):_ the scan found exactly that on the account menu. It and the other three modal menus (answer feedback, a document's and a knowledge base's actions) are now non-modal, and the open menus are scanned in both themes.
+- **Phase 9 (accessibility, known issue 14):** make focus rings in the light theme reach 3:1, with the ring at full strength or an outline. axe doesn't check this, so measure it. _Done (task 9)._
+- **Phase 9 (settings):** the default model (the API already accepts and checks it) and the Gemini opt-in. So far only onboarding sets the opt-in, though it promises "You can change this later". Once settings can, the picker's "you haven't opted in" should link there. _Done:_ both in task 1, and the picker's link in task 9.
 - **Phase 4:** titles from the small model can read clipped; the live check got "Portugal's capital known for". Tune the title prompt and look at a handful of real titles.
 - **Phase 6, task 8:** give the document worker's scripts a Content-Security-Policy of their own in `public/_headers` (scripts and requests from the site only), and check it in the end-to-end tests under `wrangler dev`. A worker loaded from its own address doesn't take the page's policy. Nothing in the worker needs more today: pdf.js runs no strings as code, mammoth opens nothing outside the file, and the only requests are the character maps. The viewer's pdf.js worker (task 6) is a second such script. _Done:_ the scripts that start both workers (`/_next/static/chunks/turbopack-worker-*`) have it, and the format test checks the header on the real worker script.
 - **Phase 6, task 8:** check the viewer under the built pages' policy: the signed Storage link (`connect-src`), the pdf.js worker (`worker-src`), and the fonts a PDF embeds, which pdf.js loads from memory. _Done:_ the citation test opens a PDF at its page on the production build, and fails on any policy violation.
@@ -1575,9 +1625,10 @@ Phase 7:
 - **Phase 8, task 3 (citations of web pages):** a page's title often ends with its site's name ("Moon - Wikipedia"). The citation shows the site anyway, so drop a trailing site name if it reads better. _Done (task 3):_ a trailing part is dropped when it names the site ("Moon - Wikipedia" shows as "Moon"), and kept when it doesn't ("Home | BBC News" stays whole).
 - **Phase 8, task 4 (room for research):** _Done (task 4):_ a research run gives its sources a room of their own, the same in every request (75% of what the route's models leave, 2,000 to 8,000 tokens), and fits the best passages of all its pages to it. Before: with Groq in a run's plan, the run has about 2,800 tokens of room for results, because Groq's 8,000 tokens a minute cap each request. So a read shows only the start of a page, and a second read or search often leaves no room. The live answer of task 3 stopped there, and its checks said "Stopped when the conversation had no room for more results". Research reads several pages: give a research run the room of the models that can hold it (Workers AI's gpt-oss has 128,000 tokens), and if a smaller model must take over, give it only the best passages.
 - **Phase 8, task 4 (requests in a request):** _Done (task 4):_ the web counts the requests each search and read really made, and a run is charged those once they end. Before: each tool call is charged the most requests its tool may make: 7 for a search (the share's claim, the providers' state, up to four providers, the report) and 4 for a read (the page and up to three redirects). A fresh request has 18 for its run, and one carried on 27. Charge a call what it used once it ends, so a request fits more before it carries on. The run's ceiling of 30 allows about three searches and two reads.
-- **Phase 9 (citations across languages, known issue 13):** show a citation whose passage is in another language than the answer as "not checked", not as unconfirmed.
-- **Phase 9 (settings):** the memory switches live on the Memory page; settings should link there rather than repeat them.
+- **Phase 9 (citations across languages, known issue 13):** show a citation whose passage is in another language than the answer as "not checked", not as unconfirmed. _Done (task 9)._
+- **Phase 9 (settings):** the memory switches live on the Memory page; settings should link there rather than repeat them. _Done (task 1)._
 - **Phase 10:** consider recording consent changes in the audit log.
+- **Phase 10 (known issue 15):** measure how often a message that asks to remember a fact from a document saves nothing, with labelled messages answered by the real models. If it persists, offer "Save as a memory" under such an answer.
 - **Phase 10:** add memory poisoning to the injection tests: messages that try to plant an instruction as a memory. The policy refuses text that tries to instruct the model, but the evaluation set has no such cases yet.
 - **Phase 12:** quick-check patterns for the languages people actually write in (known issue 11), with labelled messages in those languages added to the evaluation first.
 - **Phase 11:**
@@ -1638,7 +1689,8 @@ Not deployed:
 ## Next recommended task
 
 1. **Finish Phase 8's gate:** run `pnpm e2e:live` again after 00:00 UTC (05:30 IST), when Workers AI's neurons are back. CI already passed on pull request #11; merging it waits for your OK.
-2. **Your three free search accounts** (Tavily, Exa and Firecrawl), for task 1's live check. Until then the web search uses Wikipedia only.
+2. **Phase 9's merge:** its pull request waits for CI, then for Phase 8 to merge first (it starts from Phase 8's branch), then for your OK. After that, Phase 10 (testing and security) on your go-ahead.
 3. **Check Groq's limits page** (console.groq.com → Settings → Limits) to confirm the 100 requests a day its headers report for this organization.
+4. **Your three free search accounts** (Tavily, Exa and Firecrawl), for task 1's live check. Until then the web search uses Wikipedia only.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.

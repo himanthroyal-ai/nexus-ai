@@ -35,7 +35,7 @@ export type ResearchWeb = 'web' | 'planted';
 export interface ResearchCitation {
   readonly n: number;
   readonly url: string | null;
-  readonly verified: boolean | undefined;
+  readonly verified: boolean | null | undefined;
 }
 
 /** What one research answer did, as the evaluation saw it. */

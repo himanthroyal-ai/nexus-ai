@@ -24,7 +24,7 @@ type Providers =
   { status: 'loading' } | { status: 'ready'; ids: OAuthProviderId[] } | { status: 'failed' };
 
 const inlineLink =
-  'rounded-sm underline underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+  'rounded-sm underline underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring dark:focus-visible:ring-ring/50 focus-visible:outline-none';
 
 function Notice({ children }: { children: ReactNode }) {
   return (

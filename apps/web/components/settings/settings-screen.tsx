@@ -58,7 +58,7 @@ export function SettingsScreen() {
             <li key={section.id}>
               <a
                 href={`#${section.id}`}
-                className="inline-flex h-8 items-center rounded-full border px-3 text-sm text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="inline-flex h-8 items-center rounded-full border px-3 text-sm text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring dark:focus-visible:ring-ring/50"
               >
                 {section.title}
               </a>

@@ -53,7 +53,7 @@ function useNavItems() {
 }
 
 const RAIL_LINK =
-  'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+  'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-3 focus-visible:ring-ring dark:focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /** An icon in the rail, named for screen readers and in a tooltip. */
 function RailTip({ label, children }: { readonly label: string; readonly children: ReactNode }) {
@@ -91,7 +91,7 @@ export function SidebarRail({
     <div className="flex h-full flex-col items-center gap-1 py-3">
       <Link
         href="/"
-        className="mb-2 rounded-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="mb-2 rounded-md focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none dark:focus-visible:ring-ring/50"
       >
         <BrandMark />
         <span className="sr-only">NEXUS AI, home</span>
@@ -168,7 +168,7 @@ export function SidebarContent({ onCollapse, collapseButtonRef, onNavigate }: Si
         <Link
           href="/"
           onClick={onNavigate}
-          className="rounded-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="rounded-md focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none dark:focus-visible:ring-ring/50"
         >
           <BrandWordmark />
           <span className="sr-only">, home</span>
@@ -199,7 +199,7 @@ export function SidebarContent({ onCollapse, collapseButtonRef, onNavigate }: Si
           <Link href="/chat" onClick={onNavigate}>
             <SquarePenIcon aria-hidden="true" />
             New chat
-            <kbd className="ml-auto font-mono text-[10px] opacity-70">Ctrl ⇧ O</kbd>
+            <kbd className="ml-auto font-mono text-[10px]">Ctrl ⇧ O</kbd>
           </Link>
         </Button>
       </div>
@@ -215,7 +215,7 @@ export function SidebarContent({ onCollapse, collapseButtonRef, onNavigate }: Si
                   onClick={onNavigate}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
-                    'flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+                    'flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none dark:focus-visible:ring-ring/50',
                     active && 'bg-sidebar-accent text-sidebar-accent-foreground',
                   )}
                 >

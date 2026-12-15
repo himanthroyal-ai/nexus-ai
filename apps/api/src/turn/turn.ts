@@ -731,7 +731,8 @@ async function finishTurn(
     passages: passages.length,
     webPages: written.passages.length - passages.length,
     cited: sourced?.citations.length,
-    verified: sourced?.citations.filter((citation) => citation.verified).length,
+    verified: sourced?.citations.filter((citation) => citation.verified === true).length,
+    notChecked: sourced?.citations.filter((citation) => citation.verified === null).length,
     invented: sourced?.invented,
     estimatedPromptTokens: written.context?.promptTokens,
     inputTokens: usage.input,
@@ -1467,6 +1468,7 @@ function answerSources(
       headingPath: passage.headingPath,
       pageStart: passage.pageStart,
       pageEnd: passage.pageEnd,
+      language: passage.language,
     })),
   );
   const byNumber = new Map(numbered.map(({ n, passage }) => [n, passage]));

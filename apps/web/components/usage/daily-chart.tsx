@@ -107,7 +107,7 @@ export function DailyChart({ title, days, top, limit, format, short }: DailyChar
               setActive(null);
             }}
             onKeyDown={move}
-            className="absolute inset-0 flex items-end rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="absolute inset-0 flex items-end rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring dark:focus-visible:ring-ring/50"
           >
             {days.map((day, index) => (
               <div key={day.day} className="flex h-full flex-1 items-end justify-center px-px">

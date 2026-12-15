@@ -10,7 +10,7 @@ export function LegalFrame({ children }: { children: ReactNode }) {
       <header className="mx-auto flex h-14 max-w-3xl items-center justify-between px-4 sm:px-6">
         <Link
           href="/"
-          className="rounded-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="rounded-md focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none dark:focus-visible:ring-ring/50"
         >
           <BrandWordmark />
           <span className="sr-only">, home</span>

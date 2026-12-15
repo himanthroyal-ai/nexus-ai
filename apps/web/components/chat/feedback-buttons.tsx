@@ -45,7 +45,7 @@ export function FeedbackButtons({
       >
         <ThumbsUpIcon aria-hidden="true" className={cn(up && 'fill-current')} />
       </Button>
-      <DropdownMenu>
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"

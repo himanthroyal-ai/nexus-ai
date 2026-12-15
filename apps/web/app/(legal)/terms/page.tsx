@@ -5,7 +5,7 @@ import { LegalDocument, LegalList, LegalSection } from '@/components/legal/legal
 export const metadata: Metadata = { title: 'Terms of Use' };
 
 const link =
-  'font-medium text-foreground underline underline-offset-4 rounded-sm focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+  'font-medium text-foreground underline underline-offset-4 rounded-sm focus-visible:ring-3 focus-visible:ring-ring dark:focus-visible:ring-ring/50 focus-visible:outline-none';
 
 // Keep "Last updated" in step with TERMS_VERSION in packages/shared/src/account.ts: changing
 // that version asks every user to accept the terms again.

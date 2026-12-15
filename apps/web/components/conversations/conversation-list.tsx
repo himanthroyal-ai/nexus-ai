@@ -52,7 +52,7 @@ const SEARCH_DELAY_MS = 250;
 const TITLE_MAX_CHARS = 200;
 
 const ROW =
-  'rounded-lg text-[13px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+  'rounded-lg text-[13px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-3 focus-visible:ring-ring dark:focus-visible:ring-ring/50 focus-visible:outline-none';
 const ROW_ACTIVE = 'bg-sidebar-accent font-medium text-sidebar-accent-foreground';
 
 /** The open conversation, if any. */
@@ -86,7 +86,7 @@ export function ConversationList({ onNavigate }: { readonly onNavigate?: () => v
           placeholder="Search chats"
           value={query}
           maxLength={200}
-          className="h-8 w-full rounded-lg border border-input bg-transparent pr-2 pl-8 text-[13px] outline-none placeholder:text-subtle-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="h-8 w-full rounded-lg border border-input bg-transparent pr-2 pl-8 text-[13px] outline-none placeholder:text-subtle-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring dark:focus-visible:ring-ring/50"
           onChange={(event) => {
             setQuery(event.target.value);
           }}
@@ -418,7 +418,7 @@ function MoveForm({
         {places.map((place) => (
           <label
             key={place.id ?? 'personal'}
-            className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-surface-2 has-checked:bg-surface-2 has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+            className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-surface-2 has-checked:bg-surface-2 has-focus-visible:ring-3 has-focus-visible:ring-ring dark:has-focus-visible:ring-ring/50"
           >
             <input
               type="radio"
@@ -471,7 +471,7 @@ function RenameField({
       value={value}
       maxLength={TITLE_MAX_CHARS}
       autoFocus
-      className="h-8 w-full rounded-lg border border-ring/60 bg-surface-1 px-2.5 text-[13px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="h-8 w-full rounded-lg border border-ring/60 bg-surface-1 px-2.5 text-[13px] outline-none focus-visible:ring-3 focus-visible:ring-ring dark:focus-visible:ring-ring/50"
       onFocus={(event) => {
         event.currentTarget.select();
       }}

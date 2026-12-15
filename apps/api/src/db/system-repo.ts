@@ -83,7 +83,8 @@ export interface CitationToSave {
   readonly title: string;
   /** The words of the passage that back the answer. */
   readonly quote: string;
-  readonly verified: boolean;
+  /** Null: not checked, as the source is in another language than the answer. */
+  readonly verified: boolean | null;
 }
 
 /** Memory citations are numbered from here, after any [n] source marks (DATABASE_DESIGN §3.2). */

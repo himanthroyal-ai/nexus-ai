@@ -194,6 +194,18 @@ test.describe('sidebar chats', () => {
       await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
       expect(await seriousViolations(page)).toEqual([]);
 
+      // With a chat's menu open, and the account menu: the page behind stays usable.
+      await chats(page).getByRole('button', { name: 'Options for Lisbon trip ideas' }).click();
+      await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+      expect(await seriousViolations(page)).toEqual([]);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Account' }).click();
+      await expect(page.getByRole('menu')).toBeVisible();
+      expect(await seriousViolations(page)).toEqual([]);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+
       await chats(page).getByRole('searchbox', { name: 'Search chats' }).fill('lisbon');
       await expect(chats(page).getByRole('status').filter({ hasText: 'found' })).toHaveText(
         '1 chat found',

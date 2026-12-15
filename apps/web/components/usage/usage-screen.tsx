@@ -69,7 +69,7 @@ function TodayList({ meters }: { meters: TodayMeter[] }) {
 function UsageTable({ history }: { history: UsageHistory }) {
   return (
     <details className="group rounded-xl border">
-      <summary className="cursor-pointer rounded-xl px-4 py-3 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+      <summary className="cursor-pointer rounded-xl px-4 py-3 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring dark:focus-visible:ring-ring/50">
         Show every day as a table
       </summary>
       {/* Focusable, so the keyboard can scroll it sideways on a small screen. */}
@@ -77,7 +77,7 @@ function UsageTable({ history }: { history: UsageHistory }) {
         tabIndex={0}
         role="region"
         aria-label="Every day's use"
-        className="overflow-x-auto rounded-b-xl px-4 pb-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="overflow-x-auto rounded-b-xl px-4 pb-4 outline-none focus-visible:ring-3 focus-visible:ring-ring dark:focus-visible:ring-ring/50"
       >
         <table className="w-full text-sm tabular-nums">
           <caption className="sr-only">Your use each day, newest first</caption>

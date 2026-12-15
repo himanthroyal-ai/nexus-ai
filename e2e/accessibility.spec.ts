@@ -1,6 +1,6 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, signInAs, test } from './fixtures';
-import { seriousViolations, useTheme } from './support/accessibility';
+import { focusRingContrast, seriousViolations, useTheme } from './support/accessibility';
 import { addFiles, askDocuments } from './support/documents';
 import { pictureFile, png } from './support/pictures';
 
@@ -59,6 +59,13 @@ for (const theme of ['dark', 'light'] as const) {
     await viewer.getByRole('button', { name: 'Passages' }).click();
     await expect(viewer.getByText('Passage 1')).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(viewer).toBeHidden();
+
+    // A document's menu, open: the page behind stays usable.
+    await page.getByRole('button', { name: 'Actions for handbook' }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
   });
 
   test(`an answer with citations has no serious accessibility violations (${theme})`, async ({
@@ -69,6 +76,12 @@ for (const theme of ['dark', 'light'] as const) {
     await askDocuments(page, 'When is the workshop open on weekdays?');
     await page.getByRole('button', { name: 'Source 1: handbook, page 2' }).first().click();
     await expect(page.getByText('Checked against the passage')).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
+    await page.keyboard.press('Escape');
+
+    // The menu of reasons for a bad answer, open.
+    await page.getByRole('button', { name: 'Bad answer' }).last().click();
+    await expect(page.getByRole('menu')).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
   });
 
@@ -192,6 +205,41 @@ for (const theme of ['dark', 'light'] as const) {
     });
     await expect(js.getByLabel('Output').locator('.code-run-stderr')).toHaveText('no files\n');
     expect(await seriousViolations(page)).toEqual([]);
+  });
+}
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`focus rings stand out from what is behind them (${theme})`, async ({
+    memberPage: page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'The same controls; the keyboard is what matters');
+    await useTheme(page, theme);
+    await page.goto('/settings');
+    await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`, 'u'));
+    await expect(page.getByRole('textbox', { name: 'Name' })).toBeVisible();
+    // One of each kind of control, in the page and in the sidebar.
+    const controls = {
+      'a text box': page.getByRole('textbox', { name: 'Name' }),
+      'a list': page.getByRole('combobox', { name: 'Time zone' }),
+      'a choice': page.getByRole('radio', { name: /^Balanced/u }),
+      'a switch': page.getByRole('switch', { name: 'Start new chats with Web on' }),
+      'a button': page.getByRole('button', { name: 'Download' }),
+      'a main button': page.getByRole('link', { name: /^New chat/u }),
+      'a link': page.getByRole('link', { name: 'Knowledge', exact: true }),
+      'a search box': page.getByRole('searchbox', { name: 'Search chats' }),
+    };
+    const contrast: Record<string, number | null> = {};
+    // A radio button's ring goes round its card.
+    const ringOn = (control: Locator) =>
+      control === controls['a choice'] ? control.locator('xpath=ancestor::label[1]') : control;
+    for (const [kind, control] of Object.entries(controls)) {
+      const ratio = await focusRingContrast(control, ringOn(control));
+      contrast[kind] = ratio === null ? null : Math.round(ratio * 10) / 10;
+    }
+    for (const [kind, ratio] of Object.entries(contrast)) {
+      expect(ratio, `${kind}'s focus ring (${JSON.stringify(contrast)})`).toBeGreaterThanOrEqual(3);
+    }
   });
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { seriousViolations } from './support/accessibility';
+import { seriousViolations, useTheme } from './support/accessibility';
 
 test.describe('app shell (signed in)', () => {
   test('renders the overview with a live API status', async ({ memberPage: page }) => {
@@ -110,6 +110,26 @@ test.describe('app shell (signed in)', () => {
     await expect(sidebar.getByRole('region', { name: 'Chats' })).toBeVisible();
     await expect(sidebar.getByRole('button', { name: 'Open navigation' })).toBeHidden();
   });
+
+  for (const theme of ['dark', 'light'] as const) {
+    test(`the rail and its drawer have no serious accessibility violations (${theme})`, async ({
+      memberPage: page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, 'A tablet-sized window');
+      await useTheme(page, theme);
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await page.goto('/');
+      await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`, 'u'));
+      const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
+      await expect(sidebar.getByRole('link', { name: 'Overview', exact: true })).toBeVisible();
+      expect(await seriousViolations(page)).toEqual([]);
+
+      await sidebar.getByRole('button', { name: 'Open navigation' }).click();
+      await expect(page.getByRole('dialog', { name: 'Navigation' })).toBeVisible();
+      expect(await seriousViolations(page, [], '[role="dialog"]')).toEqual([]);
+    });
+  }
 
   test('opens and closes the navigation drawer on small screens', async ({
     memberPage: page,

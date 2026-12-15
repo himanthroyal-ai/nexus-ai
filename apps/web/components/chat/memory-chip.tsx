@@ -62,7 +62,7 @@ export function MemoryChip({ memories, forgotten }: MemoryChipProps) {
         ) : null}
         <Link
           href="/memory"
-          className="mt-3 inline-block rounded text-xs font-medium text-accent-text underline-offset-2 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="mt-3 inline-block rounded text-xs font-medium text-accent-text underline-offset-2 hover:underline focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none dark:focus-visible:ring-ring/50"
         >
           Manage memories
         </Link>

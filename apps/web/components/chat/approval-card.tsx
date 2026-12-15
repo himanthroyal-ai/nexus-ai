@@ -48,7 +48,7 @@ export function ApprovalCard({ step, deciding, disabled, onDecide }: ApprovalCar
       </p>
       {shown(step.input) ? (
         <details className="mt-2">
-          <summary className="w-fit cursor-pointer rounded-md text-xs text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+          <summary className="w-fit cursor-pointer rounded-md text-xs text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none dark:focus-visible:ring-ring/50">
             What it would use
           </summary>
           <div className="mt-1.5">

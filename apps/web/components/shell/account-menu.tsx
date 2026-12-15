@@ -23,7 +23,9 @@ export function AccountMenu() {
   const name = profile.displayName ?? email ?? 'Your account';
 
   return (
-    <DropdownMenu>
+    // Not modal: a modal menu hides the page from screen readers while its links can still
+    // take the focus (axe: aria-hidden-focus). Esc and a click outside still close it.
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         {/* The button shows a picture, never text, so its name stays exactly what users see
             and say (WCAG 2.5.3). */}

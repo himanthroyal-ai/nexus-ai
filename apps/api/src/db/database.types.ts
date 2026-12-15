@@ -592,7 +592,7 @@ export type Database = {
           source_type: string;
           title: string | null;
           url: string | null;
-          verified: boolean;
+          verified: boolean | null;
         };
         ComputedFields: never;
         Insert: {
@@ -607,7 +607,7 @@ export type Database = {
           source_type: string;
           title?: string | null;
           url?: string | null;
-          verified?: boolean;
+          verified?: boolean | null;
         };
         Update: {
           chunk_id?: string | null;
@@ -621,7 +621,7 @@ export type Database = {
           source_type?: string;
           title?: string | null;
           url?: string | null;
-          verified?: boolean;
+          verified?: boolean | null;
         };
         Relationships: [
           {

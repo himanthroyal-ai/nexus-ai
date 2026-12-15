@@ -13,7 +13,7 @@ export function Choice({
   description: string;
 }) {
   return (
-    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 transition-colors has-checked:border-ring has-checked:bg-surface-2 has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 transition-colors has-checked:border-ring has-checked:bg-surface-2 has-focus-visible:ring-3 has-focus-visible:ring-ring dark:has-focus-visible:ring-ring/50">
       <input
         type="radio"
         name={name}

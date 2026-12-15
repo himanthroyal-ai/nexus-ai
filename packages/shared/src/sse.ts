@@ -134,8 +134,11 @@ export const CitationSchema = z.object({
   passage: z.number().int().nonnegative().optional(),
   /** The words of the source that back the answer; empty once a cited document is deleted. */
   snippet: z.string(),
-  /** What the answer said with it was found in the source (ARCHITECTURE §9). */
-  verified: z.boolean().optional(),
+  /**
+   * What the answer said with it was found in the source (ARCHITECTURE §9): true; it wasn't:
+   * false; null: not checked, as the source is in another language than the answer.
+   */
+  verified: z.boolean().nullable().optional(),
 });
 export type Citation = z.infer<typeof CitationSchema>;
 

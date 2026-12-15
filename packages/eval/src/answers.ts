@@ -200,7 +200,7 @@ export interface AnswerResult {
   /** Each citation: the corpus passage it points at (null when unknown), and its check. */
   readonly citations: readonly {
     readonly passage: string | null;
-    readonly verified: boolean | undefined;
+    readonly verified: boolean | null | undefined;
   }[];
   /** The turn failed: the error's code. */
   readonly error: string | null;

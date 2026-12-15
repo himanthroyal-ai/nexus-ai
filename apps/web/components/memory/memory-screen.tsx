@@ -361,7 +361,7 @@ function MemoryRow({
               rows={2}
               aria-invalid={error !== '' || undefined}
               aria-describedby={error === '' ? undefined : `${contentId}-error`}
-              className="block w-full resize-y rounded-lg border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
+              className="block w-full resize-y rounded-lg border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-invalid:border-destructive dark:focus-visible:ring-ring/50"
               onChange={(event) => {
                 setDraft(event.target.value);
               }}

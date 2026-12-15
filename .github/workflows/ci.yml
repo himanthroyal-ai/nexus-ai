@@ -72,6 +72,10 @@ jobs:
         run: pnpm db:types && git diff --exit-code -- apps/api/src/db/database.types.ts
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm e2e
+      # Every screen's picture, in Playwright's own Linux image (the one the pictures were taken
+      # in), from the static export the step above built. About a minute, mostly the download.
+      - name: Screenshots
+        run: pnpm e2e:visual
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

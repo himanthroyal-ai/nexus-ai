@@ -138,7 +138,7 @@ export function DocumentRow({
         ) : (
           <button
             type="button"
-            className="max-w-full truncate rounded text-left text-sm font-medium hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:no-underline"
+            className="max-w-full truncate rounded text-left text-sm font-medium hover:underline focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none disabled:no-underline dark:focus-visible:ring-ring/50"
             disabled={!ready}
             aria-label={`${document.title}: show its passages`}
             onClick={onPreview}
@@ -183,7 +183,7 @@ export function DocumentRow({
           </p>
         ) : null}
       </div>
-      <DropdownMenu>
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${document.title}`}>
             <EllipsisIcon aria-hidden="true" />

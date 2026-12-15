@@ -92,7 +92,25 @@ describe('ModelPicker', () => {
     expect(blocked.textContent).toContain('Opt-in');
     expect(blocked.textContent).toContain('Google · 1M context · reads images');
     expect(blocked.textContent).toContain('May train on chats; you haven’t opted in');
+    // Where to opt in, since it can't be done here.
+    const optIn = screen.getByRole('menuitem', { name: /^Opt in to models that may train/ });
+    expect(optIn.getAttribute('href')).toBe('/settings#privacy');
     expect(screen.getByText(/Free quotas are shared by everyone/)).toBeTruthy();
+  });
+
+  it('offers no way to opt in when no model waits for it', async () => {
+    // Switched off by an administrator: opting in wouldn't help.
+    const off: ModelOption = {
+      ...LIMITED,
+      id: 'groq:off',
+      name: 'Off model',
+      blocked: 'switched_off',
+    };
+    api.fetchModels.mockResolvedValue({ models: [READY, off] });
+    await showPicker('auto');
+    openMenu('Model: Auto');
+    await screen.findByRole('menuitemradio', { name: /gpt-oss-120b/ });
+    expect(screen.queryByRole('menuitem', { name: /^Opt in/ })).toBeNull();
   });
 
   it('chooses a model, but not one the user may not use', async () => {

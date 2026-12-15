@@ -83,7 +83,7 @@ export function AgentTimeline({
   const count = run.steps.length;
   return (
     <details className="group/timeline mb-2">
-      <summary className="flex w-fit max-w-full cursor-pointer list-none items-center gap-1.5 rounded-md py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+      <summary className="flex w-fit max-w-full cursor-pointer list-none items-center gap-1.5 rounded-md py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none dark:focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
         <ChevronRightIcon
           aria-hidden="true"
           className="size-3.5 shrink-0 transition-transform group-open/timeline:rotate-90"
@@ -132,7 +132,7 @@ function StepItem({ step }: { readonly step: RunStep }) {
     <li className="text-xs leading-snug">
       {detailed ? (
         <details>
-          <summary className="cursor-pointer list-none rounded-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+          <summary className="cursor-pointer list-none rounded-md focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none dark:focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
             {head}
           </summary>
           <div className="mt-1.5 space-y-2 pl-5.5">
@@ -159,7 +159,7 @@ export function Payload({ label, value }: { readonly label: string; readonly val
       <pre
         tabIndex={0}
         aria-label={label}
-        className="mt-0.5 max-h-60 overflow-auto rounded-md bg-surface-2 p-2 font-mono text-[11px] leading-snug break-words whitespace-pre-wrap text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="mt-0.5 max-h-60 overflow-auto rounded-md bg-surface-2 p-2 font-mono text-[11px] leading-snug break-words whitespace-pre-wrap text-foreground focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none dark:focus-visible:ring-ring/50"
       >
         {stepJson(value)}
       </pre>

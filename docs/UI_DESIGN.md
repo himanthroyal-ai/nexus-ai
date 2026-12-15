@@ -112,4 +112,4 @@ Every screen designs its **empty, loading (skeleton), error (with retry + trace 
 - WCAG 2.2 AA: contrast-checked tokens, visible 2px accent focus rings, full keyboard operation, `aria-live="polite"` announcement when a response *finishes* (not per token), labelled icon buttons, reduced-motion support.
 - Shortcuts: `Ctrl/⌘+K` search, `Ctrl/⌘+Shift+O` new chat, `Esc` stops generation while the composer is focused, `↑` edits the last message.
 - Breakpoints: ≥1280 full layout · 768–1279 sidebar collapses to rail · <768 sidebar becomes a drawer, composer full-width, trust strip wraps.
-- Automated checks: axe in Playwright on every screen; visual regression snapshots for both themes.
+- Automated checks: axe in Playwright on every screen, and on its states, in both themes (`pnpm e2e`); visual regression snapshots of every screen in both themes at all three layouts (`pnpm e2e:visual`: the static export with fixed data and a fixed clock, in Playwright's Linux image, so a picture taken locally matches CI's). After a change meant to look different, `pnpm e2e:visual --update-snapshots` retakes them; look at each changed picture before committing it.

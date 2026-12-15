@@ -5,7 +5,7 @@
 begin;
 \ir _helpers.psql
 
-select plan(17);
+select plan(18);
 
 -- One passage for insert_document_chunks.
 create function tests.chunk(p_ordinal integer, p_content text, p_vector extensions.halfvec)
@@ -96,18 +96,31 @@ select lives_ok(
          jsonb_build_array(
            tests.cite(1, tests.chunk_id('Handbook', 0), 'Handbook', 'Late returns cost 50'),
            tests.cite(2, tests.chunk_id('Secret', 0), 'Secret', 'Q''s own passage.'),
-           tests.cite(3, gen_random_uuid(), 'Gone', 'A deleted passage.')),
+           tests.cite(3, gen_random_uuid(), 'Gone', 'A deleted passage.'),
+           -- Not checked: the passage is in another language than the answer.
+           tests.cite(4, tests.chunk_id('Handbook', 0), 'Handbook', 'Late returns')
+             || '{"verified": null}',
+           -- Sent without the field.
+           tests.cite(5, tests.chunk_id('Handbook', 0), 'Handbook', 'Late returns')
+             - 'verified'),
          '{"items": [{"id": "citations", "label": "1 of 1 citations checked", '
            || '"status": "pass"}]}'),
   'an answer saves, even citing a passage deleted meanwhile or someone else''s');
 select results_eq(
   $$ select ordinal, chunk_id, title, quote, verified from public.message_citations
-     where message_id = tests.turn_id('p1', 'assistant_message_id') order by ordinal $$,
+     where message_id = tests.turn_id('p1', 'assistant_message_id') and ordinal <= 3
+     order by ordinal $$,
   $$ values (1::smallint, tests.chunk_id('Handbook', 0), 'Handbook'::text,
              'Late returns cost 50'::text, true),
             (2::smallint, null::uuid, null, null, true),
             (3::smallint, null::uuid, null, null, true) $$,
   'with its link, title and quote only for the owner''s passage that still exists');
+select results_eq(
+  $$ select ordinal, verified from public.message_citations
+     where message_id = tests.turn_id('p1', 'assistant_message_id') and ordinal > 3
+     order by ordinal $$,
+  $$ values (4::smallint, null::boolean), (5::smallint, false) $$,
+  'a citation sent as not checked (another language) stays so; one sent without it is unconfirmed');
 select is(
   (select checks -> 'items' -> 0 ->> 'label' from public.messages
    where id = tests.turn_id('p1', 'assistant_message_id')),
@@ -158,7 +171,7 @@ select is(
   (select count(*)::int from public.message_citations
    where message_id in (tests.turn_id('p1', 'assistant_message_id'),
                         tests.turn_id('p3', 'assistant_message_id'))),
-  4, 'the citations themselves stay, so an answer can say its source was deleted');
+  6, 'the citations themselves stay, so an answer can say its source was deleted');
 
 select tests.act_as_owner();
 update public.message_citations set quote = 'kept'
