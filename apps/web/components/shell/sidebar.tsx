@@ -5,6 +5,7 @@ import {
   LayoutDashboardIcon,
   LibraryBigIcon,
   PanelLeftCloseIcon,
+  SettingsIcon,
   SquarePenIcon,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -25,6 +26,7 @@ const NAV_ITEMS = [
   { href: '/', label: 'Overview', icon: LayoutDashboardIcon },
   { href: '/knowledge', label: 'Knowledge', icon: LibraryBigIcon },
   { href: '/memory', label: 'Memory', icon: BrainIcon },
+  { href: '/settings', label: 'Settings', icon: SettingsIcon },
 ] as const;
 
 interface SidebarContentProps {

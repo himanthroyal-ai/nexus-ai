@@ -7,10 +7,14 @@ import {
   OnboardingRequestSchema,
   PreferencesPatchSchema,
   PreferencesSchema,
+  ProfilePatchSchema,
+  ProfileSchema,
   TERMS_VERSION,
   type MeResponse,
   type Preferences,
   type PreferencesPatch,
+  type Profile,
+  type ProfilePatch,
 } from '@nexus/shared';
 import { verifyTurnstile } from '../auth/turnstile';
 import type { Tables, TablesUpdate } from '../db/database.types';
@@ -74,14 +78,27 @@ function toPreferenceUpdate(patch: PreferencesPatch): TablesUpdate<'user_prefere
   };
 }
 
+type PublicProfileRow = Pick<ProfileRow, 'id' | 'display_name' | 'avatar_url' | 'timezone'>;
+const PUBLIC_PROFILE_COLUMNS = 'id, display_name, avatar_url, timezone';
+
+function toProfile(profile: PublicProfileRow): Profile {
+  return {
+    id: profile.id,
+    displayName: profile.display_name,
+    avatarUrl: profile.avatar_url,
+    timezone: profile.timezone,
+  };
+}
+
+function toProfileUpdate(patch: ProfilePatch): TablesUpdate<'profiles'> {
+  // A blank name clears it, so the app falls back to the account's email.
+  const displayName = patch.displayName === '' ? null : patch.displayName;
+  return { display_name: displayName, timezone: patch.timezone };
+}
+
 function toMe(profile: ProfileRow, preferences: PreferenceRow, isAdmin: boolean): MeResponse {
   return {
-    profile: {
-      id: profile.id,
-      displayName: profile.display_name,
-      avatarUrl: profile.avatar_url,
-      timezone: profile.timezone,
-    },
+    profile: toProfile(profile),
     preferences: toPreferences(preferences),
     onboarded:
       profile.age_confirmed_at !== null &&
@@ -137,6 +154,25 @@ export const patchPreferencesRoute = createRoute({
     },
     ...SIGNED_IN_ERRORS,
     ...BAD_MODEL,
+  },
+});
+
+export const patchProfileRoute = createRoute({
+  method: 'patch',
+  path: '/profile',
+  tags: ['Account'],
+  summary: 'Change the profile',
+  description: 'The display name (blank clears it) and the time zone used for dates.',
+  security: BEARER,
+  request: {
+    body: { content: { 'application/json': { schema: ProfilePatchSchema } }, required: true },
+  },
+  responses: {
+    200: {
+      description: 'The profile after the change.',
+      content: { 'application/json': { schema: ProfileSchema } },
+    },
+    ...SIGNED_IN_ERRORS,
   },
 });
 
@@ -251,6 +287,19 @@ export function meRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
       .single();
     if (error) throw dbFailure(error, status);
     return c.json(toPreferences(data), 200);
+  });
+
+  app.openapi(patchProfileRoute, async (c) => {
+    const { user } = c.var;
+    // Saved with the user's own token: the database lets them change only these columns.
+    const { data, error, status } = await userDb(c.env, user.accessToken)
+      .from('profiles')
+      .update(toProfileUpdate(c.req.valid('json')))
+      .eq('id', user.id)
+      .select(PUBLIC_PROFILE_COLUMNS)
+      .single();
+    if (error) throw dbFailure(error, status);
+    return c.json(toProfile(data), 200);
   });
 
   app.openapi(usageRoute, async (c) => {

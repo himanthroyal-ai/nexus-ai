@@ -453,12 +453,30 @@ describe('prompts', () => {
     expect(prompt).toContain('UTC');
   });
 
-  it('follows the answer style and names the preferred language', () => {
+  it('follows the answer style', () => {
     expect(chatSystemPrompt({ now, style: 'concise' })).toContain('Keep answers short');
     expect(chatSystemPrompt({ now, style: 'detailed' })).toContain('Give thorough answers');
     expect(chatSystemPrompt({ now, style: 'shouty' })).toContain('Lead with the answer');
-    expect(chatSystemPrompt({ now, language: 'hi' })).toContain('(if unclear: Hindi)');
-    expect(chatSystemPrompt({ now })).toContain('(if unclear: English)');
+  });
+
+  it('replies in a chosen language, even to a message in another one', () => {
+    for (const [tag, name] of [
+      ['hi', 'Hindi'],
+      ['pt-BR', 'Brazilian Portuguese'],
+      ['ta', 'Tamil'],
+    ]) {
+      const prompt = chatSystemPrompt({ now, language: tag });
+      expect(prompt).toContain(`- Reply in ${name ?? ''}, even when the user writes in another`);
+      expect(prompt).not.toContain("language of the user's latest message");
+    }
+  });
+
+  it('matches the message’s language when none is chosen (und) or the tag is unknown', () => {
+    for (const language of [undefined, 'und', 'UND', 'qaa', 'xx-Fake']) {
+      expect(chatSystemPrompt({ now, language })).toContain(
+        "- Reply in the language of the user's latest message (if unclear: English).",
+      );
+    }
   });
 
   it("says when memory is off, so the model doesn't promise to remember", () => {

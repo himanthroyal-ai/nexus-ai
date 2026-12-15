@@ -4,6 +4,7 @@ import {
   HealthResponseSchema,
   MeResponseSchema,
   PreferencesSchema,
+  ProfileSchema,
   type DailyUsage,
   type ErrorBody,
   type HealthResponse,
@@ -11,6 +12,8 @@ import {
   type OnboardingRequest,
   type Preferences,
   type PreferencesPatch,
+  type Profile,
+  type ProfilePatch,
 } from '@nexus/shared';
 import { isAuthRetryableFetchError } from '@supabase/auth-js';
 import type { z } from 'zod';
@@ -221,6 +224,15 @@ export function completeOnboarding(
     ...options,
     method: 'POST',
     body,
+  });
+}
+
+/** Saves the display name (blank clears it) and the time zone. */
+export function updateProfile(patch: ProfilePatch, options?: RequestOptions): Promise<Profile> {
+  return apiRequest('/api/v1/me/profile', ProfileSchema, {
+    ...options,
+    method: 'PATCH',
+    body: patch,
   });
 }
 

@@ -4,7 +4,40 @@ _Last updated: 2026-12-15_
 
 ## Current phase
 
-**Phase 8 — Web research & multimodal: in progress** (approved 2026-12-13, branch `phase-8-web-research-multimodal`). NEXUS learns to search the web and read pages safely, to research a question across several sources and answer with checked citations, to take images and speech, to read answers aloud, and, if you switch it on, to run code in your browser. Everything stays on free plans. Tasks, each to be verified on its own:
+**Phase 9 — Advanced frontend: in progress** (started 2026-12-15, on your go-ahead to carry on while Phase 8's last live checks wait; branch `phase-9-advanced-frontend`, which starts from Phase 8's). The screens the design still lacks, the ⌘K palette, every screen's empty, loading, error, quota and offline states, and checks of every screen's accessibility and look in both themes. Tasks, each to be verified on its own:
+
+- [x] 1. **Settings: profile, personalization and models** (`/settings`): built and checked (2026-12-15).
+  - **Where:** the account menu's new Settings item, and Settings in the sidebar. Links at the top jump to each part.
+  - **Profile:** your name (leave it blank to show your email) and your time zone, which answers use for today's date and the time. The list uses today's names (Asia/Kolkata, not ICU's older Asia/Calcutta). A button offers this device's zone when it differs. Saved by `PATCH /api/v1/me/profile` with your own sign-in, so the database lets it change only those two columns of your own row.
+  - **Personalization:**
+    - Custom instructions, up to 4,000 characters, with a counter and their own Save button.
+    - Answer length: Balanced, Concise or Detailed.
+    - Answer language. "Match my message" (the new default, `und`) answers in the language you write in. Choose a language to get answers in it even when you write in another; a message can still ask for a different one. Until now the language you chose only applied when a message's language was unclear. Existing accounts, all still on the old default `en`, move to "Match my message" (migration `20261215160000_settings.sql`), so nobody's answers change.
+    - Start new chats with Web on.
+    - A link to the Memory page, where memory is switched on and off.
+  - **Models:** the default model for new chats: Auto, or any model offered now. A model you can't choose shows why.
+  - **Privacy & data:** the opt-in to providers that may train on your chats (Gemini's free tier), explained in plain words. It says so when it can change nothing: no such model is set up, or they aren't offered in your region. Turning it off also moves a Gemini default model back to Auto, so new chats never start on a model you may no longer use.
+  - Choices save as you make them and go back, with a message, if saving fails. Changes saved at the same time don't undo each other.
+  - The chat prompt is now `chat.system@4`. The offline model's new `[[system]]` marker repeats its system prompt, so a test sees the settings reach the model.
+  - **Checks:**
+    - Unit tests: 2,173 pass. shared 25, core 987, eval 58, api 641, web 462. New: 11 for the profile route, the prompt's language rule, the `[[system]]` marker, 13 for the settings helpers, and 16 for the page.
+    - Planted bugs: all 15 caught. At first, 2 in how choices are saved went unnoticed; tests were added for a change showing before the server answers, and for the server's saved value winning.
+    - Database: 479 tests pass, 8 of them new (the `und` default, that only your own profile and preferences can change, and that onboarding's columns stay closed). Lint is clean, and the generated types are unchanged.
+    - End to end: 228 pass on desktop and mobile, 16 skipped by design, and no server errors.
+      - 14 new tests: saving the profile; language, length and instructions reaching the model; the default model starting new chats; the sidebar and section links; and axe in both themes.
+      - In one full run, the accessibility check of a task's steps waited only 5 s for its answer and timed out. It now waits 20 s, as the task tests do, and passed in the next two runs.
+- [ ] 2. **Settings: privacy and data:** download everything NEXUS holds about you (conversations, memories, documents' details and files' links, usage), and delete your account and all of it, after typing a confirmation.
+- [ ] 3. **Settings: security:** sign out of every other device; two-factor sign-in with an authenticator app (Supabase's TOTP, free).
+- [ ] 4. **Usage** (`/usage`): your messages, tokens, searches, voice minutes and pictures over the last 30 days against their daily limits, with when each resets.
+- [ ] 5. **Projects:** the project switcher in the sidebar (Personal and named projects); create, rename and delete a project; move a chat into one; the chat list shows the chosen project's.
+- [ ] 6. **The ⌘K palette and shortcuts:** search chats, documents and memories from anywhere (Ctrl/⌘+K); Ctrl/⌘+Shift+O for a new chat; Esc stops an answer while the message box has focus; ↑ edits your last message.
+- [ ] 7. **Admin** (`/admin`, for the admin role only, checked by the server from the sign-in token): providers' health and what is left of their free allowances, turning models on and off, error rates and p50/p95 latency, the database's size against its 500 MB, and the latest evaluation results.
+- [ ] 8. **Every screen's states and sizes:** empty, loading (skeletons), error (with Retry and the trace id), quota used up and offline; an answer interrupted mid-stream kept and marked, with Retry; the sidebar as a 64 px rail from 768 to 1279 px and a drawer below.
+- [ ] 9. **Tests, docs and the gate:** axe on every screen, screenshots of every screen in both themes compared on each run (visual regression), end-to-end tests of the new screens, and the gate.
+
+**Not in this phase:** bringing your own provider keys (the design's "BYOK keys" in Settings). Storing other people's API keys needs encryption at rest and a security review of its own; it is considered in Phase 10 (testing and security), and nothing else needs it.
+
+**Phase 8 — Web research & multimodal: waiting to merge** (approved 2026-12-13, branch `phase-8-web-research-multimodal`, pull request #11, CI green). Only 4 live checks are left: they run after 00:00 UTC on 2026-12-16 (05:30 IST), once Workers AI's free neurons are back. NEXUS learns to search the web and read pages safely, to research a question across several sources and answer with checked citations, to take images and speech, to read answers aloud, and, if you switch it on, to run code in your browser. Everything stays on free plans. Tasks, each to be verified on its own:
 
 **Whole-project check (2026-12-14, after task 3):** everything from Phases 1–7 still works with Phase 8's changes. `main` here and on GitHub are the same (bb4746a), and this branch starts from it. All 1,888 unit tests and the 407 database tests pass. All 172 end-to-end tests pass on desktop and mobile, with the 16 skipped by design that Phase 7 had; the server logged no errors. All 5 live checks pass against the real providers: Groq's answer and title, the model picker, the calculator task, saving a memory once approved, and the web answer.
 

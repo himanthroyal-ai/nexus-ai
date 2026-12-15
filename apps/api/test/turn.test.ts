@@ -152,7 +152,7 @@ function began(overrides: Partial<TurnContext> = {}): TurnContext {
     preferences: {
       custom_instructions: 'Answer like a pirate.',
       response_style: 'concise',
-      preferred_language: 'en',
+      preferred_language: 'hi',
     },
     memories: [],
     ...overrides,
@@ -424,6 +424,7 @@ describe('runTurn', () => {
     expect(system).toContain('You are NEXUS');
     expect(system).toContain('GMT+5:30'); // the user's time zone
     expect(system).toContain('Keep answers short'); // the concise style
+    expect(system).toContain('- Reply in Hindi, even when the user writes in another language');
     expect(system).toContain("## The user's instructions\n\nAnswer like a pirate.");
     expect(sent?.messages.slice(1).map((m) => m.content)).toEqual([
       'What is Rust?',

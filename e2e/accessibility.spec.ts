@@ -82,7 +82,10 @@ for (const theme of ['dark', 'light'] as const) {
     // The offline model calls the tool its marker names (e2e/tasks.spec.ts).
     await composer.fill('What is 12*34? [[tool:calculator {"expression":"12*34"}]]');
     await composer.press('Enter');
-    await expect(page.getByRole('button', { name: 'Write a new answer' })).toHaveCount(1);
+    // A task takes several steps: give it the time tasks.spec.ts gives, under a full run's load.
+    await expect(page.getByRole('button', { name: 'Write a new answer' })).toHaveCount(1, {
+      timeout: 20_000,
+    });
     await page.locator('summary').getByText('Calculated · checked the answer').click();
     await page.getByText('Calculator', { exact: true }).click();
     await expect(page.getByLabel('Result').first()).toBeVisible();

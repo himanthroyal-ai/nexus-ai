@@ -734,6 +734,23 @@ describe('scriptedModel', () => {
     expect(textOf(chunks)).toContain(expected);
   });
 
+  it('repeats the system prompt for [[system]], so tests can see the user’s settings', async () => {
+    const system = 'You are NEXUS.\n\n- Reply in Hindi, even when the user writes in another.';
+    const { chunks } = await collect(
+      scriptedModel({ delayMs: 0 }).stream(
+        {
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: 'What are my settings? [[system]]' },
+          ],
+          maxOutputTokens: 100,
+        },
+        live(),
+      ),
+    );
+    expect(textOf(chunks)).toBe(system);
+  });
+
   it('stops when the caller aborts', async () => {
     const caller = new AbortController();
     const model = scriptedModel({ delayMs: 0 });

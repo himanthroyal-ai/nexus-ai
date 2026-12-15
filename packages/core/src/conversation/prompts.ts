@@ -5,7 +5,7 @@ import { graphemes } from './text';
 
 /** Prompts are versioned (ARCHITECTURE §4): a changed prompt gets a new id, which logs record. */
 export const PROMPT_IDS = {
-  chat: 'chat.system@3',
+  chat: 'chat.system@4',
   title: 'title@1',
   summary: 'summary@1',
   agent: 'agent.rules@3',
@@ -24,7 +24,10 @@ export interface ChatPromptOptions {
   readonly timeZone?: string | null | undefined;
   /** `balanced`, `concise` or `detailed`; anything else reads as `balanced`. */
   readonly style?: string | undefined;
-  /** The user's preferred language, as a BCP-47 tag. */
+  /**
+   * The language the user chose for answers, as a BCP 47 tag. `und` (undetermined), the
+   * default, or no tag means: reply in the language of their latest message.
+   */
   readonly language?: string | undefined;
   /** Memory is off in the user's settings: nothing is kept for later conversations. */
   readonly memoryOff?: boolean | undefined;
@@ -41,7 +44,7 @@ export function chatSystemPrompt(options: ChatPromptOptions): string {
     'You are NEXUS, a helpful and honest AI assistant.',
     `It is now ${formatNow(options.now, options.timeZone)}.`,
     '',
-    `- Reply in the language of the user's latest message (if unclear: ${languageName(options.language)}).`,
+    languageRule(options.language),
     '- Use Markdown when it helps: short headings for long answers, lists, tables, and fenced ' +
       'code blocks that name their language.',
     '- Be accurate. Say so when you are unsure. Never invent facts, quotes, sources or links.',
@@ -162,10 +165,21 @@ function formatNow(now: Date, timeZone: string | null | undefined): string {
   }
 }
 
-function languageName(tag: string | undefined): string {
+/** A chosen language holds unless the user asks for another; otherwise, match the message. */
+function languageRule(tag: string | undefined): string {
+  const name = tag === undefined || tag.toLowerCase() === 'und' ? undefined : languageName(tag);
+  return name === undefined
+    ? "- Reply in the language of the user's latest message (if unclear: English)."
+    : `- Reply in ${name}, even when the user writes in another language, unless they ask ` +
+        'for a different one.';
+}
+
+/** The English name of a BCP 47 tag, or undefined for one Intl does not know. */
+function languageName(tag: string): string | undefined {
   try {
-    return new Intl.DisplayNames(['en'], { type: 'language' }).of(tag ?? 'en') ?? 'English';
+    const name = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' }).of(tag);
+    return name === undefined || name === tag ? undefined : name;
   } catch {
-    return 'English';
+    return undefined;
   }
 }

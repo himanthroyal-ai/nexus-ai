@@ -1,34 +1,22 @@
 'use client';
 
-import {
-  ONBOARDING_TURNSTILE_ACTION,
-  TERMS_VERSION,
-  TimezoneSchema,
-  type MeResponse,
-} from '@nexus/shared';
+import { ONBOARDING_TURNSTILE_ACTION, TERMS_VERSION, type MeResponse } from '@nexus/shared';
 import { CircleCheckIcon, LoaderCircleIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
 import { Button } from '@/components/ui/button';
+import { Choice } from '@/components/ui/choice';
 import { Input } from '@/components/ui/input';
 import { ApiError, completeOnboarding } from '@/lib/api';
 import { safeReturnPath } from '@/lib/auth';
 import { TURNSTILE_SITE_KEY } from '@/lib/config';
+import { deviceTimeZone } from '@/lib/settings';
 import { AuthHeading } from './auth-frame';
 import { useAuth } from './auth-provider';
 import { Turnstile, type TurnstileHandle, type TurnstileProblem } from './turnstile';
 
 /** The browser's time zone, if it is one the API accepts. */
-function detectTimezone(): string | null {
-  try {
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return TimezoneSchema.safeParse(zone).success ? zone : null;
-  } catch {
-    return null;
-  }
-}
-
 function failureMessage(failure: unknown): string {
   if (failure instanceof ApiError) {
     if (failure.status === 401) return 'Your session has ended. Sign in again.';
@@ -58,36 +46,6 @@ function NewTabLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-function Choice({
-  name,
-  checked,
-  onSelect,
-  title,
-  description,
-}: {
-  name: string;
-  checked: boolean;
-  onSelect: () => void;
-  title: string;
-  description: string;
-}) {
-  return (
-    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 transition-colors has-checked:border-ring has-checked:bg-surface-2 has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
-      <input
-        type="radio"
-        name={name}
-        checked={checked}
-        onChange={onSelect}
-        className="mt-0.5 size-4 shrink-0 accent-accent-text focus-visible:outline-none"
-      />
-      <span className="space-y-0.5">
-        <span className="block text-sm font-medium">{title}</span>
-        <span className="block text-[13px] text-muted-foreground">{description}</span>
-      </span>
-    </label>
-  );
-}
-
 function OnboardingForm({
   me,
   email,
@@ -102,7 +60,7 @@ function OnboardingForm({
   const nameId = useId();
   const nameHintId = useId();
   const [displayName, setDisplayName] = useState(me.profile.displayName ?? '');
-  const [timezone] = useState(detectTimezone);
+  const [timezone] = useState(deviceTimeZone);
   const [allowTraining, setAllowTraining] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [adult, setAdult] = useState(false);

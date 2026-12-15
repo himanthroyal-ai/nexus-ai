@@ -51,6 +51,18 @@ export const ProfileSchema = z.object({
 });
 export type Profile = z.infer<typeof ProfileSchema>;
 
+/**
+ * PATCH body for the profile: a name (blank clears it) and a time zone. The database allows
+ * users to change only these columns of their own row.
+ */
+export const ProfilePatchSchema = z
+  .strictObject({
+    displayName: z.string().trim().max(80).nullable().optional(),
+    timezone: TimezoneSchema.optional(),
+  })
+  .refine((patch) => Object.keys(patch).length > 0, 'Send at least one field.');
+export type ProfilePatch = z.infer<typeof ProfilePatchSchema>;
+
 export const MeResponseSchema = z.object({
   profile: ProfileSchema,
   preferences: PreferencesSchema,

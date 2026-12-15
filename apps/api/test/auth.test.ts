@@ -42,7 +42,7 @@ const PROFILE_ROW = {
 const PREFERENCE_ROW = {
   custom_instructions: '',
   response_style: 'balanced',
-  preferred_language: 'en',
+  preferred_language: 'und',
   default_model: 'auto',
   memory_enabled: true,
   memory_auto_extract: true,

@@ -39,6 +39,11 @@ interface AuthContextValue {
   reloadMe: () => void;
   /** Replaces the account with a fresh copy the API returned (after onboarding). */
   setMe: (me: MeResponse) => void;
+  /**
+   * Changes the loaded account from its latest value, so changes saved at the same time
+   * (on the Settings page, say) don't undo each other. Does nothing before it has loaded.
+   */
+  updateMe: (change: (me: MeResponse) => MeResponse) => void;
   /** Ends the session on this device (and revokes it on the server). */
   signOut: () => Promise<void>;
 }
@@ -115,6 +120,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [userId],
   );
 
+  const updateMe = useCallback(
+    (change: (me: MeResponse) => MeResponse) => {
+      if (userId === undefined) return;
+      setAccount((current) =>
+        current?.userId === userId && current.me
+          ? { userId, me: change(current.me), error: null }
+          : current,
+      );
+    },
+    [userId],
+  );
+
   const signOut = useCallback(async () => {
     // Removes the local session first, so this works offline too.
     await authClient().signOut({ scope: 'local' });
@@ -135,8 +152,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user, account]);
 
   const value = useMemo(
-    () => ({ state, reloadMe, setMe, signOut }),
-    [state, reloadMe, setMe, signOut],
+    () => ({ state, reloadMe, setMe, updateMe, signOut }),
+    [state, reloadMe, setMe, updateMe, signOut],
   );
 
   return <AuthContext value={value}>{children}</AuthContext>;

@@ -26,7 +26,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 const preferences = {
   customInstructions: '',
   responseStyle: 'balanced',
-  preferredLanguage: 'en',
+  preferredLanguage: 'und',
   defaultModel: 'auto',
   memoryEnabled: true,
   memoryAutoExtract: true,

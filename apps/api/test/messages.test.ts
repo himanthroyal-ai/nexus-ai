@@ -163,7 +163,7 @@ function turnContext(overrides: Record<string, unknown> = {}) {
     thread: [
       { id: USER_MESSAGE_ID, parent_id: null, role: 'user', content: 'Hello', status: 'complete' },
     ],
-    preferences: { custom_instructions: '', response_style: 'balanced', preferred_language: 'en' },
+    preferences: { custom_instructions: '', response_style: 'balanced', preferred_language: 'und' },
     ...overrides,
   };
 }

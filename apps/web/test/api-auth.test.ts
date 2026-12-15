@@ -44,7 +44,7 @@ const me = {
   preferences: {
     customInstructions: '',
     responseStyle: 'balanced',
-    preferredLanguage: 'en',
+    preferredLanguage: 'und',
     defaultModel: 'auto',
     memoryEnabled: true,
     memoryAutoExtract: true,

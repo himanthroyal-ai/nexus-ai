@@ -1,6 +1,7 @@
 'use client';
 
-import { LogOutIcon, UserRoundIcon } from 'lucide-react';
+import { LogOutIcon, SettingsIcon, UserRoundIcon } from 'lucide-react';
+import Link from 'next/link';
 import { useAuth } from '@/components/auth/auth-provider';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -48,6 +49,12 @@ export function AccountMenu() {
           ) : null}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link href="/settings">
+            <SettingsIcon aria-hidden="true" />
+            Settings
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuItem
           onSelect={() => {
             void signOut();

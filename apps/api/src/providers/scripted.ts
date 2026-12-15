@@ -31,6 +31,8 @@ import {
  *   never ends, and one that leaves a timer behind to catch the network later.
  * - `[[remember]]` makes the memory extraction propose the message as a memory, and
  *   `[[update]]` as a replacement for the first memory it was shown.
+ * - `[[system]]` repeats the system prompt, so a test can see the user's settings (language,
+ *   answer length, instructions) reached the model.
  *
  * With passages from documents in its prompt, the answer is the first passage's first sentence,
  * citing it as [1]; `[[passages]]` instead repeats every passage's text as the prompt holds it,
@@ -97,7 +99,7 @@ const SLOW_DELAY_MS = 400;
 /** Up to three words with the whitespace after them: pieces that join back into the answer. */
 const PIECE = /(?:\S+\s*){1,3}/g;
 const MARKER =
-  /\[\[(slow|fail|fallback|cut|busy|long|markdown|code|remember|update|passages|parallel)\]\]/g;
+  /\[\[(slow|fail|fallback|cut|busy|long|markdown|code|remember|update|passages|parallel|system)\]\]/g;
 /** `[[tool:<name> <json arguments>]]`: a call to make when the request offers tools. */
 const TOOL_MARKER = /\[\[tool:([A-Za-z0-9_-]+)(?:\s+(\{[\s\S]*?\}))?\]\]/g;
 /** How the memory extraction prompt starts (packages/core/src/memory/extraction.ts). */
@@ -243,16 +245,18 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
                   ? CODE_ANSWER
                   : markers.has('long')
                     ? longAnswer()
-                    : markers.has('passages')
-                      ? passages.join('\n\n') || 'No passages were in the prompt.'
-                      : (fromResearch(turn) ??
-                        fromTools(turn) ??
-                        fromImages(request.messages) ??
-                        (passages[0] !== undefined
-                          ? fromDocuments(passages[0])
-                          : `You said: “${text.slice(0, 120)}”. This is the offline test model, so ` +
-                            `no AI provider was called. It received ` +
-                            `${String(request.messages.length)} messages.`));
+                    : markers.has('system')
+                      ? system
+                      : markers.has('passages')
+                        ? passages.join('\n\n') || 'No passages were in the prompt.'
+                        : (fromResearch(turn) ??
+                          fromTools(turn) ??
+                          fromImages(request.messages) ??
+                          (passages[0] !== undefined
+                            ? fromDocuments(passages[0])
+                            : `You said: “${text.slice(0, 120)}”. This is the offline test model, so ` +
+                              `no AI provider was called. It received ` +
+                              `${String(request.messages.length)} messages.`));
 
       const cutAfter = markers.has('cut') ? 2 : Infinity;
       for (const [index, piece] of (answer.match(PIECE) ?? []).entries()) {
