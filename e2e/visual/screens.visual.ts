@@ -62,7 +62,10 @@ const SCREENS: Screen[] = [
  * Measured, not designed: how long the health check took (the overview's System status),
  * covered in every picture.
  */
-const measured = (page: Page) => [page.getByText(/^\d+ ms$/u)];
+const measured = (page: Page) => [
+  // The whole row, which is as wide whatever the number: a slower computer takes longer.
+  page.getByText('Response time', { exact: true }).locator('xpath=..'),
+];
 
 /** Requests nothing answers: none may be made. */
 let unexpected: string[] = [];

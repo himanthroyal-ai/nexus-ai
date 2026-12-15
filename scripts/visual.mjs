@@ -32,10 +32,12 @@ if (process.platform === 'linux') {
   docker.push('--user', user, '-e', 'HOME=/tmp', '-v', `${ROOT}:/work`, '-w', '/work');
   command = test;
 } else {
-  const pnpm = `npx --yes ${packageManager.replace(/\+.*$/u, '')}`;
+  const pnpm = `npx --yes --prefer-offline ${packageManager.replace(/\+.*$/u, '')}`;
   docker.push('-v', `${ROOT}:/src:ro`, '-v', `${ROOT}/e2e/visual:/out-visual`);
   docker.push('-v', `${ROOT}/playwright-report:/out-report`);
-  docker.push('-v', 'nexus-visual-pnpm-store:/pnpm-store', '-w', '/work');
+  // Downloads kept for next time, so a run needs the network only when something changed.
+  docker.push('-v', 'nexus-visual-pnpm-store:/pnpm-store', '-v', 'nexus-visual-npm:/root/.npm');
+  docker.push('-w', '/work');
   const files = [
     'package.json',
     'pnpm-lock.yaml',
@@ -53,7 +55,10 @@ if (process.platform === 'linux') {
     'set -e',
     `cd /src && tar --exclude=node_modules -cf - ${files.join(' ')} | tar -C /work -xf -`,
     'cd /work',
-    `${pnpm} install --frozen-lockfile --ignore-scripts --filter 'nexus-ai...' ` +
+    // The lockfile passed pnpm's release-age check when it was installed here; checking it
+    // again inside this throwaway copy would only fetch every package's dates once more.
+    `${pnpm} install --frozen-lockfile --prefer-offline --ignore-scripts --filter 'nexus-ai...' ` +
+      '--config.minimum-release-age=0 ' +
       '--store-dir /pnpm-store --reporter=append-only > /tmp/install.log ' +
       '|| { cat /tmp/install.log; exit 1; }',
     'status=0',
