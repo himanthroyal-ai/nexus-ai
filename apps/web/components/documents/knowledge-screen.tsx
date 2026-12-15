@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { EmptyState, ErrorState, LoadingState, Skeleton } from '@/components/ui/states';
 import { documentFileUrl } from '@/lib/documents/api';
 import { ACCEPTED_EXTENSIONS, documentFacts, uploadsText, usageText } from '@/lib/documents/labels';
 import { cn } from '@/lib/utils';
@@ -200,19 +201,18 @@ export function KnowledgeScreen({
         {notice || uploadsText(documents.uploads)}
       </p>
 
-      {ready === null && library.status !== 'failed' ? (
-        <div className="mt-2 space-y-3" aria-busy="true">
-          <p className="sr-only">Loading your documents…</p>
-          <div className="h-16 animate-pulse rounded-lg bg-surface-2" />
-          <div className="h-16 animate-pulse rounded-lg bg-surface-2" />
-        </div>
+      {library.status === 'failed' ? (
+        <ErrorState
+          title="Your documents couldn’t be loaded."
+          error={library.error}
+          className="mt-2"
+          onRetry={documents.reload}
+        />
       ) : ready === null ? (
-        <div className="mt-2 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm">
-          <p>Your documents couldn’t be loaded.</p>
-          <Button className="mt-3" variant="outline" onClick={documents.reload}>
-            Try again
-          </Button>
-        </div>
+        <LoadingState label="Loading your documents…" className="mt-2 space-y-3">
+          <Skeleton className="h-16 rounded-lg" />
+          <Skeleton className="h-16 rounded-lg" />
+        </LoadingState>
       ) : (
         <>
           <KnowledgeBases
@@ -259,12 +259,9 @@ export function KnowledgeScreen({
               </Button>
             ) : null}
             {ready.documents.length === 0 ? (
-              <div className="mt-3 rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-                <p className="font-medium text-foreground">No documents yet</p>
-                <p className="mt-1">
-                  Add a handbook, your notes or a spreadsheet, then ask about it with Docs on.
-                </p>
-              </div>
+              <EmptyState title="No documents yet" className="mt-3">
+                Add a handbook, your notes or a spreadsheet, then ask about it with Docs on.
+              </EmptyState>
             ) : listed.length === 0 ? (
               <p className="mt-3 text-sm text-muted-foreground">
                 This knowledge base has no documents yet. Use a document’s menu to put it in.

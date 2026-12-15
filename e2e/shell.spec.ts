@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures';
+import { seriousViolations } from './support/accessibility';
 
 test.describe('app shell (signed in)', () => {
   test('renders the overview with a live API status', async ({ memberPage: page }) => {
@@ -39,26 +40,75 @@ test.describe('app shell (signed in)', () => {
     await expect(html).not.toHaveClass(/\bdark\b/);
   });
 
-  test('collapses and expands the sidebar, keeping focus on the toggle', async ({
+  test('collapses the sidebar to a rail and expands it, keeping focus on the toggle', async ({
     memberPage: page,
     isMobile,
   }) => {
     test.skip(isMobile, 'The sidebar is a drawer on small screens');
     await page.goto('/');
     const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
-    await expect(sidebar).toBeVisible();
+    const chats = sidebar.getByRole('region', { name: 'Chats' });
+    await expect(chats).toBeVisible();
+    expect((await sidebar.boundingBox())?.width).toBe(256);
 
     await page.getByRole('button', { name: 'Collapse sidebar' }).click();
-    await expect(sidebar).toBeHidden();
+    // A 64 px rail of named icons: the chats wait in the full sidebar.
+    await expect(chats).toBeHidden();
+    await expect(sidebar).toBeVisible();
+    expect((await sidebar.boundingBox())?.width).toBe(64);
+    await expect(sidebar.getByRole('link', { name: 'Usage', exact: true })).toBeVisible();
     const expand = page.getByRole('button', { name: 'Expand sidebar' });
     await expect(expand).toBeFocused();
 
     await expand.click();
-    await expect(sidebar).toBeVisible();
+    await expect(chats).toBeVisible();
     await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeFocused();
 
     await page.keyboard.press('ControlOrMeta+b');
-    await expect(sidebar).toBeHidden();
+    await expect(chats).toBeHidden();
+    await expect(expand).toBeVisible();
+  });
+
+  test('is a rail between 768 and 1279 px, opening the full sidebar as a drawer', async ({
+    memberPage: page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'A tablet-sized window');
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/memory');
+    const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
+    await expect(sidebar.getByRole('link', { name: 'Memory', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect((await sidebar.boundingBox())?.width).toBe(64);
+    await expect(sidebar.getByRole('region', { name: 'Chats' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeHidden();
+    expect(await seriousViolations(page)).toEqual([]);
+
+    const open = sidebar.getByRole('button', { name: 'Open navigation' });
+    await open.click();
+    const drawer = page.getByRole('dialog', { name: 'Navigation' });
+    await expect(drawer.getByRole('region', { name: 'Chats' })).toBeVisible();
+    // Behind the open drawer, out of the accessibility tree.
+    await expect(page.locator('aside button[aria-label="Open navigation"]')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(open).toBeFocused();
+
+    // Ctrl+B opens the drawer here, and following a link closes it.
+    await page.keyboard.press('ControlOrMeta+b');
+    await drawer.getByRole('link', { name: 'Usage', exact: true }).click();
+    await expect(page).toHaveURL(/\/usage$/u);
+    await expect(drawer).toBeHidden();
+
+    // Grown to the full layout, the column is back, and the rail's buttons go.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(sidebar.getByRole('region', { name: 'Chats' })).toBeVisible();
+    await expect(sidebar.getByRole('button', { name: 'Open navigation' })).toBeHidden();
   });
 
   test('opens and closes the navigation drawer on small screens', async ({

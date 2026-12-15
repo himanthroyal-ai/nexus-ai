@@ -1,37 +1,26 @@
 'use client';
 
-import { MenuIcon, PanelLeftOpenIcon, SearchIcon } from 'lucide-react';
-import type { Ref } from 'react';
+import { MenuIcon, SearchIcon } from 'lucide-react';
 import { HealthIndicator } from '@/components/status/health-indicator';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { AccountMenu } from './account-menu';
 import { BrandWordmark } from './brand';
 import { Keys } from './command-palette';
-import { SIDEBAR_ID } from './constants';
 
 interface TopBarProps {
+  /** From 1280 px the full sidebar column shows the brand, unless it is collapsed to the rail. */
   sidebarCollapsed: boolean;
   drawerOpen: boolean;
-  expandButtonRef: Ref<HTMLButtonElement>;
-  onExpandSidebar: () => void;
   onOpenDrawer: () => void;
   onOpenSearch: () => void;
 }
 
-export function TopBar({
-  sidebarCollapsed,
-  drawerOpen,
-  expandButtonRef,
-  onExpandSidebar,
-  onOpenDrawer,
-  onOpenSearch,
-}: TopBarProps) {
+export function TopBar({ sidebarCollapsed, drawerOpen, onOpenDrawer, onOpenSearch }: TopBarProps) {
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-4">
-      {/* Below md the sidebar is a drawer. */}
+      {/* Below md the sidebar is a drawer; from md the rail has this button. */}
       <Button
         variant="ghost"
         size="icon"
@@ -44,29 +33,7 @@ export function TopBar({
         <MenuIcon aria-hidden="true" />
       </Button>
 
-      {/* From md up, this button exists only while the sidebar column is collapsed. */}
-      {sidebarCollapsed ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              ref={expandButtonRef}
-              variant="ghost"
-              size="icon"
-              className="hidden md:inline-flex"
-              aria-label="Expand sidebar"
-              aria-controls={SIDEBAR_ID}
-              onClick={onExpandSidebar}
-            >
-              <PanelLeftOpenIcon aria-hidden="true" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="right">
-            Expand sidebar <kbd className="ml-1 font-mono text-[10px] opacity-70">Ctrl B</kbd>
-          </TooltipContent>
-        </Tooltip>
-      ) : null}
-
-      <BrandWordmark className={cn(!sidebarCollapsed && 'md:hidden')} />
+      <BrandWordmark className={cn(!sidebarCollapsed && 'xl:hidden')} />
 
       <div className="ml-auto flex items-center gap-1.5">
         {/* The palette also opens with Ctrl/⌘ + K. On a phone, the button is an icon. */}

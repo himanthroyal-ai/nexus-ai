@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { EmptyState, ErrorState, LoadingState, Skeleton } from '@/components/ui/states';
 import { Input } from '@/components/ui/input';
 import { SettingSwitch } from '@/components/ui/setting-switch';
 import { ApiError, updatePreferences } from '@/lib/api';
@@ -31,7 +32,7 @@ import { cn } from '@/lib/utils';
 
 type Load =
   | { readonly status: 'loading' }
-  | { readonly status: 'failed' }
+  | { readonly status: 'failed'; error: unknown }
   | { readonly status: 'ready'; readonly memories: readonly MemoryItem[] };
 
 /**
@@ -60,8 +61,8 @@ export function MemoryScreen({
       (list) => {
         setLoad({ status: 'ready', memories: list.memories });
       },
-      () => {
-        if (!controller.signal.aborted) setLoad({ status: 'failed' });
+      (error: unknown) => {
+        if (!controller.signal.aborted) setLoad({ status: 'failed', error });
       },
     );
     return () => {
@@ -171,26 +172,21 @@ export function MemoryScreen({
       </p>
 
       {load.status === 'loading' ? (
-        <div className="mt-2 space-y-3" aria-busy="true">
-          <p className="sr-only">Loading your memories…</p>
-          <div className="h-10 animate-pulse rounded-lg bg-surface-2" />
-          <div className="h-16 animate-pulse rounded-lg bg-surface-2" />
-          <div className="h-16 animate-pulse rounded-lg bg-surface-2" />
-        </div>
+        <LoadingState label="Loading your memories…" className="mt-2 space-y-3">
+          <Skeleton className="h-10 rounded-lg" />
+          <Skeleton className="h-16 rounded-lg" />
+          <Skeleton className="h-16 rounded-lg" />
+        </LoadingState>
       ) : load.status === 'failed' ? (
-        <div className="mt-2 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm">
-          <p>Your memories couldn’t be loaded.</p>
-          <Button
-            className="mt-3"
-            variant="outline"
-            onClick={() => {
-              setLoad({ status: 'loading' });
-              setAttempt((current) => current + 1);
-            }}
-          >
-            Try again
-          </Button>
-        </div>
+        <ErrorState
+          title="Your memories couldn’t be loaded."
+          error={load.error}
+          className="mt-2"
+          onRetry={() => {
+            setLoad({ status: 'loading' });
+            setAttempt((current) => current + 1);
+          }}
+        />
       ) : (
         <>
           <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -230,13 +226,10 @@ export function MemoryScreen({
           </div>
 
           {memories.length === 0 ? (
-            <div className="mt-6 rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-              <p className="font-medium text-foreground">Nothing remembered yet</p>
-              <p className="mt-1">
-                Tell NEXUS something about yourself, like “I’m vegetarian”, or say “remember that I
-                use Windows”, and it will appear here.
-              </p>
-            </div>
+            <EmptyState title="Nothing remembered yet" className="mt-6">
+              Tell NEXUS something about yourself, like “I’m vegetarian”, or say “remember that I
+              use Windows”, and it will appear here.
+            </EmptyState>
           ) : found.length === 0 ? (
             <p className="mt-6 text-sm text-muted-foreground">
               No memory contains “{query.trim()}”.

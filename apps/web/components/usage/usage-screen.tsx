@@ -3,7 +3,7 @@
 import type { UsageHistory } from '@nexus/shared';
 import { GaugeIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { ErrorState, LoadingState, Skeleton } from '@/components/ui/states';
 import { fetchUsageHistory } from '@/lib/api';
 import {
   dayLabel,
@@ -18,7 +18,7 @@ import { DailyChart, type ChartDay } from './daily-chart';
 
 type Load =
   | { status: 'loading' }
-  | { status: 'failed' }
+  | { status: 'failed'; error: unknown }
   | { status: 'ready'; history: UsageHistory; at: Date };
 
 const METER_FILL: Record<TodayMeter['state'], string> = {
@@ -124,8 +124,8 @@ export function UsageScreen() {
       (history) => {
         setLoad({ status: 'ready', history, at: new Date() });
       },
-      () => {
-        if (!controller.signal.aborted) setLoad({ status: 'failed' });
+      (error: unknown) => {
+        if (!controller.signal.aborted) setLoad({ status: 'failed', error });
       },
     );
     return () => {
@@ -136,27 +136,22 @@ export function UsageScreen() {
   let body;
   if (load.status === 'loading') {
     body = (
-      <div className="mt-6 space-y-3" aria-busy="true">
-        <p className="sr-only">Loading your usage…</p>
-        <div className="h-48 animate-pulse rounded-xl bg-surface-2" />
-        <div className="h-64 animate-pulse rounded-xl bg-surface-2" />
-      </div>
+      <LoadingState label="Loading your usage…" className="mt-6 space-y-3">
+        <Skeleton className="h-48" />
+        <Skeleton className="h-64" />
+      </LoadingState>
     );
   } else if (load.status === 'failed') {
     body = (
-      <div className="mt-6 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm">
-        <p role="alert">Your usage couldn’t be loaded.</p>
-        <Button
-          variant="outline"
-          className="mt-3"
-          onClick={() => {
-            setLoad({ status: 'loading' });
-            setAttempt((count) => count + 1);
-          }}
-        >
-          Try again
-        </Button>
-      </div>
+      <ErrorState
+        title="Your usage couldn’t be loaded."
+        error={load.error}
+        className="mt-6"
+        onRetry={() => {
+          setLoad({ status: 'loading' });
+          setAttempt((count) => count + 1);
+        }}
+      />
     );
   } else {
     const { history, at } = load;

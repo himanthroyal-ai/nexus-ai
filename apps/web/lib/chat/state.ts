@@ -18,6 +18,8 @@ export interface ChatMessage extends Message {
   readonly error?: ErrorBody | undefined;
   /** Its stream ended without `done`: the text may be incomplete. */
   readonly interrupted?: boolean | undefined;
+  /** The request that wrote it, from the stream's `meta`: for a report about it. */
+  readonly traceId?: string | undefined;
 }
 
 /**
@@ -150,6 +152,7 @@ function merge(local: readonly ChatMessage[], server: readonly Message[]): ChatM
       ...saved,
       error: mine.error,
       interrupted: mine.interrupted,
+      traceId: mine.traceId,
       // An answer closed by the server's clean-up, not by its turn, was saved without it.
       fallback: saved.fallback ?? mine.fallback,
     };
@@ -228,6 +231,7 @@ function onEvent(state: ChatState, event: StreamEvent, now: string): ChatState {
           model: event.model?.id ?? null,
           provider: event.model?.provider ?? null,
           createdAt: now,
+          traceId: event.traceId,
         });
       }
       const { model } = event;
@@ -235,7 +239,8 @@ function onEvent(state: ChatState, event: StreamEvent, now: string): ChatState {
         if (!isOpen(message)) return message;
         // An answer whose task carries on is written on by the model this request has.
         if (message.id === event.assistantMessageId) {
-          return model ? { ...message, model: model.id, provider: model.provider } : message;
+          const traced = { ...message, traceId: event.traceId };
+          return model ? { ...traced, model: model.id, provider: model.provider } : traced;
         }
         // Starting a turn closed the conversation's open answers, and ended their tasks.
         if (turn.resumed) return message;

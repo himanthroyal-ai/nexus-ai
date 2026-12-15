@@ -14,6 +14,8 @@ export interface ConversationListState {
   /** Where the next page starts; null once every conversation is loaded. */
   readonly nextCursor: string | null;
   readonly loadingMore: boolean;
+  /** Why the first page failed, for its trace id and the words; set only while `failed`. */
+  readonly error?: unknown;
 }
 
 /** What this screen changed or learned about a conversation. */
@@ -24,7 +26,7 @@ export type ConversationChanges = Partial<
 export type ConversationListAction =
   | { readonly type: 'reload' }
   | { readonly type: 'first_page'; readonly page: ConversationPage }
-  | { readonly type: 'first_page_failed' }
+  | { readonly type: 'first_page_failed'; readonly error?: unknown }
   | { readonly type: 'more' }
   | { readonly type: 'next_page'; readonly page: ConversationPage }
   | { readonly type: 'next_page_failed' }
@@ -81,7 +83,7 @@ export function conversationListReducer(
         loadingMore: false,
       };
     case 'first_page_failed':
-      return { ...state, status: 'failed' };
+      return { ...state, status: 'failed', error: action.error };
     case 'more':
       return { ...state, loadingMore: true };
     case 'next_page':

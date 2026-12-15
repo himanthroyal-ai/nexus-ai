@@ -80,8 +80,10 @@ describe('conversationListReducer', () => {
   });
 
   it('reports a first page that failed, and starts over on reload', () => {
-    const failed = conversationListReducer(LOADING_LIST, { type: 'first_page_failed' });
+    const error = new Error('down');
+    const failed = conversationListReducer(LOADING_LIST, { type: 'first_page_failed', error });
     expect(failed.status).toBe('failed');
+    expect(failed.error).toBe(error);
     expect(conversationListReducer(failed, { type: 'reload' })).toBe(LOADING_LIST);
   });
 

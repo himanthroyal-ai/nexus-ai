@@ -18,6 +18,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { ErrorState, LoadingState, Skeleton } from '@/components/ui/states';
 import { Switch } from '@/components/ui/switch';
 import {
   allowanceState,
@@ -39,7 +40,7 @@ import { cn } from '@/lib/utils';
 
 type Load =
   | { readonly status: 'loading' }
-  | { readonly status: 'failed' }
+  | { readonly status: 'failed'; readonly error: unknown }
   | { readonly status: 'forbidden' }
   | { readonly status: 'ready'; readonly overview: AdminOverview; readonly at: Date };
 
@@ -280,11 +281,12 @@ export function AdminScreen() {
       },
       (error: unknown) => {
         if (controller.signal.aborted) return;
-        setLoad({
-          // Only a refusal of this page: a missing second factor is a 403 too.
-          status:
-            error instanceof ApiError && error.body?.code === 'forbidden' ? 'forbidden' : 'failed',
-        });
+        // Only a refusal of this page: a missing second factor is a 403 too.
+        setLoad(
+          error instanceof ApiError && error.body?.code === 'forbidden'
+            ? { status: 'forbidden' }
+            : { status: 'failed', error },
+        );
       },
     );
     return () => {
@@ -334,11 +336,10 @@ export function AdminScreen() {
   let body;
   if (load.status === 'loading') {
     body = (
-      <div className="mt-6 space-y-3" aria-busy="true">
-        <p className="sr-only">Loading the admin page…</p>
-        <div className="h-40 animate-pulse rounded-xl bg-surface-2" />
-        <div className="h-64 animate-pulse rounded-xl bg-surface-2" />
-      </div>
+      <LoadingState label="Loading the admin page…" className="mt-6 space-y-3">
+        <Skeleton className="h-40" />
+        <Skeleton className="h-64" />
+      </LoadingState>
     );
   } else if (load.status === 'forbidden') {
     body = (
@@ -348,19 +349,15 @@ export function AdminScreen() {
     );
   } else if (load.status === 'failed') {
     body = (
-      <div className="mt-6 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm">
-        <p role="alert">The admin page couldn’t be loaded.</p>
-        <Button
-          variant="outline"
-          className="mt-3"
-          onClick={() => {
-            setLoad({ status: 'loading' });
-            setAttempt((count) => count + 1);
-          }}
-        >
-          Try again
-        </Button>
-      </div>
+      <ErrorState
+        title="The admin page couldn’t be loaded."
+        error={load.error}
+        className="mt-6"
+        onRetry={() => {
+          setLoad({ status: 'loading' });
+          setAttempt((count) => count + 1);
+        }}
+      />
     );
   } else {
     const { overview, at } = load;

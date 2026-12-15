@@ -2,7 +2,7 @@
 
 import type { ModelOption, Preferences } from '@nexus/shared';
 import { useId, useMemo, useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { ErrorState } from '@/components/ui/states';
 import { NativeSelect } from '@/components/ui/native-select';
 import { defaultModelChoices } from '@/lib/settings';
 import { SettingsSection } from './settings-section';
@@ -10,7 +10,7 @@ import { useSavePreferences } from './use-save-preferences';
 
 export type ModelsLoad =
   | { readonly status: 'loading' }
-  | { readonly status: 'failed' }
+  | { readonly status: 'failed'; readonly error: unknown }
   | { readonly status: 'ready'; readonly models: readonly ModelOption[] };
 
 /** Models (UI_DESIGN §7): the model new chats start with. Each chat can still pick another. */
@@ -70,12 +70,12 @@ export function ModelsSection({
             : 'You can change the model in any chat, from the model menu above the message box.'}
         </p>
         {models.status === 'failed' ? (
-          <div className="flex flex-wrap items-center gap-3 pt-1 text-sm">
-            <p>The list of models couldn’t be loaded.</p>
-            <Button size="sm" variant="outline" onClick={onRetry}>
-              Try again
-            </Button>
-          </div>
+          <ErrorState
+            title="The list of models couldn’t be loaded."
+            error={models.error}
+            className="mt-1"
+            onRetry={onRetry}
+          />
         ) : null}
       </div>
     </SettingsSection>

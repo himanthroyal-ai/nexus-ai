@@ -284,8 +284,8 @@ describe('the composer and files', () => {
     fireEvent.paste(box, { clipboardData: { files: [picture], getData: () => 'some words' } });
     expect(onFiles).toHaveBeenCalledTimes(1);
 
-    const form = box.closest('form');
-    const dropZone = form?.firstElementChild;
+    // The bordered box around where the message is written.
+    const dropZone = box.parentElement;
     if (!dropZone) throw new Error('no message box');
     fireEvent.drop(dropZone, { dataTransfer: { files: [picture], types: ['Files'] } });
     expect(onFiles).toHaveBeenCalledTimes(2);

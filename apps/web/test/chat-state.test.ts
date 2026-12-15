@@ -98,6 +98,8 @@ describe('chatReducer: a turn', () => {
         model: 'groq:openai/gpt-oss-120b',
         provider: 'groq',
         createdAt: T1,
+        // The request's, for a report about the answer.
+        traceId: 't1',
       }),
     ]);
     expect(state.activeLeafId).toBe('a1');
@@ -253,6 +255,7 @@ describe('chatReducer: a turn', () => {
       status: 'cancelled',
       interrupted: true,
       content: 'Part',
+      traceId: 't1',
     });
     expect(cut.turn).toBeNull();
 
@@ -314,13 +317,21 @@ describe('chatReducer: loading and changes', () => {
     const fallback = { from: 'groq:openai/gpt-oss-120b', reason: 'timeout' } as const;
     const local: ChatState = {
       ...answered,
-      messages: [question, { ...answer, status: 'cancelled', interrupted: true, fallback }],
+      messages: [
+        question,
+        { ...answer, status: 'cancelled', interrupted: true, fallback, traceId: 't9' },
+      ],
     };
     const state = chatReducer(local, {
       type: 'loaded',
       list: list([question, { ...answer, status: 'cancelled', content: 'Saved' }], 'a1'),
     });
-    expect(find(state, 'a1')).toMatchObject({ content: 'Saved', interrupted: true, fallback });
+    expect(find(state, 'a1')).toMatchObject({
+      content: 'Saved',
+      interrupted: true,
+      fallback,
+      traceId: 't9',
+    });
   });
 
   it('shows the notice the server saved with the answer', () => {
@@ -547,6 +558,8 @@ describe('chatReducer: tasks', () => {
       event(step({ step: 1, tool: 'save_memory', action: 'Save to your memory: “Likes tea”' })),
     );
     expect(find(state, 'a1')?.run?.status).toBe('running');
+    // A report about it names the request that carries it on.
+    expect(find(state, 'a1')?.traceId).toBe('t2');
     expect(awaitedStep(find(state, 'a1')?.run ?? null)).toBeUndefined();
 
     state = run(

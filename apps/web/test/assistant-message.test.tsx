@@ -67,4 +67,43 @@ describe('AssistantMessage', () => {
     expect(screen.queryByText(/was busy/)).toBeNull();
     expect(screen.getByText('The AI model was unavailable, so this answer failed.')).toBeTruthy();
   });
+
+  it('keeps an interrupted answer, marked, with Retry and its trace id', () => {
+    let retried = 0;
+    render(
+      <TooltipProvider>
+        <AssistantMessage
+          message={{
+            ...ANSWER,
+            content: 'The first half',
+            status: 'cancelled',
+            interrupted: true,
+            traceId: 'trace-123',
+          }}
+          versions={[ANSWER]}
+          streaming={false}
+          busy={false}
+          onRegenerate={() => {
+            retried += 1;
+          }}
+          onSelectVersion={() => undefined}
+          onRate={() => undefined}
+        />
+      </TooltipProvider>,
+    );
+    expect(screen.getByText('The first half')).toBeTruthy();
+    expect(
+      screen.getByText('The connection was interrupted, so this answer may be incomplete.'),
+    ).toBeTruthy();
+    expect(screen.getByText('trace-123')).toBeTruthy();
+    screen.getByRole('button', { name: 'Retry' }).click();
+    expect(retried).toBe(1);
+  });
+
+  it('marks a stopped answer without asking to retry it', () => {
+    show({ ...ANSWER, content: 'Half', status: 'cancelled', traceId: 'trace-9' });
+    expect(screen.getByText('Stopped.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen.queryByText('trace-9')).toBeNull();
+  });
 });

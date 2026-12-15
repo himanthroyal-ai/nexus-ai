@@ -75,10 +75,10 @@ export function ConversationsProvider({ children }: { readonly children: ReactNo
         dispatch({ type: 'first_page', page });
         setLoadedFor(project);
       },
-      () => {
+      (error: unknown) => {
         if (controller.signal.aborted) return;
         dispatch({ type: 'only', projectId: project });
-        dispatch({ type: 'first_page_failed' });
+        dispatch({ type: 'first_page_failed', error });
         setLoadedFor(project);
       },
     );

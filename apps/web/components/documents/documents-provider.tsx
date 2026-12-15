@@ -43,7 +43,8 @@ export interface UploadItem {
 }
 
 export type Library =
-  | { readonly status: 'idle' | 'loading' | 'failed' }
+  | { readonly status: 'idle' | 'loading' }
+  | { readonly status: 'failed'; readonly error: unknown }
   | {
       readonly status: 'ready';
       readonly documents: readonly DocumentItem[];
@@ -137,10 +138,12 @@ export function DocumentsProvider({ children }: { readonly children: ReactNode }
           knowledgeBaseLimit: knowledgeBases.limit,
         });
       },
-      () => {
+      (error: unknown) => {
         // A refresh that fails keeps what is shown.
         if (!signal.aborted) {
-          setLibrary((current) => (current.status === 'ready' ? current : { status: 'failed' }));
+          setLibrary((current) =>
+            current.status === 'ready' ? current : { status: 'failed', error },
+          );
         }
       },
     );

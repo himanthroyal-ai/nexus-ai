@@ -185,6 +185,7 @@ function Outcome({
     alert = true;
   } else if (message.interrupted) {
     text = 'The connection was interrupted, so this answer may be incomplete.';
+    traceId = message.traceId;
     alert = true;
   } else if (message.status === 'cancelled') {
     text = 'Stopped.';

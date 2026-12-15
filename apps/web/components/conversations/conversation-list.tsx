@@ -41,6 +41,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { ErrorState } from '@/components/ui/states';
 import { searchConversations } from '@/lib/chat/api';
 import { groupConversations, snippetParts, titleOf } from '@/lib/chat/conversation-list';
 import { cn } from '@/lib/utils';
@@ -140,12 +141,12 @@ function Recent({ onNavigate }: { readonly onNavigate?: (() => void) | undefined
   if (list.status === 'loading') return <ListSkeleton />;
   if (list.status === 'failed') {
     return (
-      <div className="flex flex-col items-start gap-2 px-2.5 py-2 text-[13px] text-muted-foreground">
-        <p role="alert">Your chats could not be loaded.</p>
-        <Button variant="outline" size="sm" onClick={reload}>
-          Try again
-        </Button>
-      </div>
+      <ErrorState
+        title="Your chats could not be loaded."
+        error={list.error}
+        onRetry={reload}
+        className="mx-1 my-2 p-3 text-[13px]"
+      />
     );
   }
   if (list.items.length === 0) {

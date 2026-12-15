@@ -6,13 +6,14 @@ import {
   LayoutDashboardIcon,
   LibraryBigIcon,
   PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
   SettingsIcon,
   ShieldCheckIcon,
   SquarePenIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Suspense, type Ref } from 'react';
+import { Suspense, type ReactNode, type Ref } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
 import {
   ConversationList,
@@ -22,7 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { UsageMeter } from '@/components/usage/usage-meter';
 import { cn } from '@/lib/utils';
-import { BrandWordmark } from './brand';
+import { BrandMark, BrandWordmark } from './brand';
 import { SIDEBAR_ID } from './constants';
 
 const NAV_ITEMS = [
@@ -44,11 +45,122 @@ interface SidebarContentProps {
   onNavigate?: () => void;
 }
 
-export function SidebarContent({ onCollapse, collapseButtonRef, onNavigate }: SidebarContentProps) {
-  const pathname = usePathname();
+/** The pages in the navigation: Admin too, for administrators. */
+function useNavItems() {
   const { state: auth } = useAuth();
   const isAdmin = auth.status === 'signed_in' && auth.me?.isAdmin === true;
-  const items = isAdmin ? [...NAV_ITEMS, ADMIN_ITEM] : NAV_ITEMS;
+  return isAdmin ? [...NAV_ITEMS, ADMIN_ITEM] : NAV_ITEMS;
+}
+
+const RAIL_LINK =
+  'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
+
+/** An icon in the rail, named for screen readers and in a tooltip. */
+function RailTip({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="right">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+interface SidebarRailProps {
+  /** From 1280 px, where the rail is the collapsed column: back to the full column. */
+  onExpand: () => void;
+  expandButtonRef?: Ref<HTMLButtonElement>;
+  /** From 768 to 1279 px, where the rail is all there is: the full sidebar, as a drawer. */
+  onOpenDrawer: () => void;
+  drawerOpen: boolean;
+}
+
+/**
+ * The sidebar as a 64 px rail (UI_DESIGN, breakpoints): from 768 to 1279 px, and from 1280 px
+ * once collapsed. Icons only, each named; the chats and the usage meter are in the full
+ * sidebar, which the rail's first button opens.
+ */
+export function SidebarRail({
+  onExpand,
+  expandButtonRef,
+  onOpenDrawer,
+  drawerOpen,
+}: SidebarRailProps) {
+  const pathname = usePathname();
+  const items = useNavItems();
+  return (
+    <div className="flex h-full flex-col items-center gap-1 py-3">
+      <Link
+        href="/"
+        className="mb-2 rounded-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+      >
+        <BrandMark />
+        <span className="sr-only">NEXUS AI, home</span>
+      </Link>
+      {/* One button, two jobs: which one shows depends on the width. */}
+      <RailTip label="Expand sidebar (Ctrl B)">
+        <Button
+          ref={expandButtonRef}
+          variant="ghost"
+          size="icon"
+          className="hidden xl:inline-flex"
+          aria-label="Expand sidebar"
+          aria-controls={SIDEBAR_ID}
+          onClick={onExpand}
+        >
+          <PanelLeftOpenIcon aria-hidden="true" />
+        </Button>
+      </RailTip>
+      <RailTip label="Open navigation (Ctrl B)">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="xl:hidden"
+          aria-label="Open navigation"
+          aria-haspopup="dialog"
+          aria-expanded={drawerOpen}
+          onClick={onOpenDrawer}
+        >
+          <PanelLeftOpenIcon aria-hidden="true" />
+        </Button>
+      </RailTip>
+      <RailTip label="New chat (Ctrl ⇧ O)">
+        <Button asChild size="icon" className="my-1">
+          <Link href="/chat" aria-label="New chat">
+            <SquarePenIcon aria-hidden="true" />
+          </Link>
+        </Button>
+      </RailTip>
+      <nav aria-label="Main">
+        <ul className="flex flex-col items-center gap-1">
+          {items.map(({ href, label, icon: Icon }) => {
+            const active = pathname === href;
+            return (
+              <li key={href}>
+                <RailTip label={label}>
+                  <Link
+                    href={href}
+                    aria-label={label}
+                    aria-current={active ? 'page' : undefined}
+                    className={cn(
+                      RAIL_LINK,
+                      active && 'bg-sidebar-accent text-sidebar-accent-foreground',
+                    )}
+                  >
+                    <Icon className="size-4" aria-hidden="true" />
+                  </Link>
+                </RailTip>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+    </div>
+  );
+}
+
+export function SidebarContent({ onCollapse, collapseButtonRef, onNavigate }: SidebarContentProps) {
+  const pathname = usePathname();
+  const items = useNavItems();
 
   return (
     <div className="flex h-full min-h-0 flex-col">

@@ -32,8 +32,8 @@ export function SettingsScreen() {
       (list) => {
         setModels({ status: 'ready', models: list.models });
       },
-      () => {
-        if (!controller.signal.aborted) setModels({ status: 'failed' });
+      (error: unknown) => {
+        if (!controller.signal.aborted) setModels({ status: 'failed', error });
       },
     );
     return () => {

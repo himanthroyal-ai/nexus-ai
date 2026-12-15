@@ -13,11 +13,17 @@ import { cn } from '@/lib/utils';
 import { CommandPalette } from './command-palette';
 import { SIDEBAR_ID } from './constants';
 import { ShortcutsDialog } from './shortcuts-dialog';
-import { SidebarContent } from './sidebar';
+import { useReturnFocus } from './command-palette';
+import { OfflineBanner } from './offline-banner';
+import { SidebarContent, SidebarRail } from './sidebar';
 import { TopBar } from './top-bar';
 
-/** Matches Tailwind's `md` breakpoint: the sidebar is a column from here up, a drawer below. */
-const DESKTOP_QUERY = '(min-width: 48rem)';
+/**
+ * Tailwind's `xl`: the full sidebar column from here up (UI_DESIGN, breakpoints). From `md`
+ * (768 px) to here it is a 64 px rail, and below `md` a drawer; both open the full sidebar as
+ * the drawer.
+ */
+const WIDE_QUERY = '(min-width: 80rem)';
 
 function isEditable(target: EventTarget | null): boolean {
   return (
@@ -48,6 +54,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const expandButtonRef = useRef<HTMLButtonElement>(null);
   const collapseButtonRef = useRef<HTMLButtonElement>(null);
   const router = useRouter();
+  // The drawer opens from a button: focus goes back to it on closing.
+  const drawerFocus = useReturnFocus();
 
   // Collapsing hides the control that has focus, so move focus to its counterpart.
   const setDesktopCollapsed = useCallback((next: boolean) => {
@@ -61,7 +69,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const desktop = window.matchMedia(DESKTOP_QUERY);
+    const wide = window.matchMedia(WIDE_QUERY);
 
     // Ctrl/⌘ + K opens and closes the search palette, even while typing. "?" lists the shortcuts,
     // except while typing. Ctrl/⌘ + B toggles the sidebar, except while typing.
@@ -94,7 +102,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       if (event.key.toLowerCase() !== 'b' || !(event.ctrlKey || event.metaKey)) return;
       if (event.altKey || event.shiftKey || isEditable(event.target)) return;
       event.preventDefault();
-      if (desktop.matches) {
+      if (wide.matches) {
         setDesktopCollapsed(!sidebarRef.current?.dataset.collapsed);
       } else {
         setDrawerOpen((open) => !open);
@@ -106,10 +114,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
 
     window.addEventListener('keydown', onKeyDown);
-    desktop.addEventListener('change', onBreakpoint);
+    wide.addEventListener('change', onBreakpoint);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      desktop.removeEventListener('change', onBreakpoint);
+      wide.removeEventListener('change', onBreakpoint);
     };
   }, [setDesktopCollapsed, router]);
 
@@ -133,22 +141,39 @@ export function AppShell({ children }: { children: ReactNode }) {
                   aria-label="Sidebar"
                   data-collapsed={collapsed ? 'true' : undefined}
                   className={cn(
-                    'hidden w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground',
-                    !collapsed && 'md:flex',
+                    'hidden w-16 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex',
+                    !collapsed && 'xl:w-64',
                   )}
                 >
-                  <SidebarContent
-                    collapseButtonRef={collapseButtonRef}
-                    onCollapse={() => {
-                      setDesktopCollapsed(true);
-                    }}
-                  />
+                  {collapsed ? null : (
+                    <div className="hidden h-full min-h-0 flex-col xl:flex">
+                      <SidebarContent
+                        collapseButtonRef={collapseButtonRef}
+                        onCollapse={() => {
+                          setDesktopCollapsed(true);
+                        }}
+                      />
+                    </div>
+                  )}
+                  <div className={cn('h-full', !collapsed && 'xl:hidden')}>
+                    <SidebarRail
+                      expandButtonRef={expandButtonRef}
+                      onExpand={() => {
+                        setDesktopCollapsed(false);
+                      }}
+                      drawerOpen={drawerOpen}
+                      onOpenDrawer={() => {
+                        setDrawerOpen(true);
+                      }}
+                    />
+                  </div>
                 </aside>
 
                 <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
                   <SheetContent
                     side="left"
-                    className="w-72 max-w-[85vw] gap-0 bg-sidebar p-0 text-sidebar-foreground md:hidden"
+                    className="w-72 max-w-[85vw] gap-0 bg-sidebar p-0 text-sidebar-foreground xl:hidden"
+                    {...drawerFocus}
                   >
                     <SheetTitle className="sr-only">Navigation</SheetTitle>
                     <SheetDescription className="sr-only">
@@ -166,10 +191,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <TopBar
                     sidebarCollapsed={collapsed}
                     drawerOpen={drawerOpen}
-                    expandButtonRef={expandButtonRef}
-                    onExpandSidebar={() => {
-                      setDesktopCollapsed(false);
-                    }}
                     onOpenDrawer={() => {
                       setDrawerOpen(true);
                     }}
@@ -177,6 +198,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       setPaletteOpen(true);
                     }}
                   />
+                  <OfflineBanner />
                   <main
                     id="main"
                     tabIndex={-1}

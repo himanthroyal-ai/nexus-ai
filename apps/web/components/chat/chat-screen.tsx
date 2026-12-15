@@ -4,6 +4,7 @@ import { messageTree } from '@nexus/core';
 import {
   AUTO_MODEL,
   type Citation,
+  type DailyUsage,
   type FeedbackRequest,
   type MessageImage,
   type StreamEvent,
@@ -31,6 +32,7 @@ import {
 } from '@/components/documents/document-viewer';
 import { BrandMark } from '@/components/shell/brand';
 import { Button } from '@/components/ui/button';
+import { TraceId } from '@/components/ui/states';
 import { useUsage } from '@/components/usage/usage-context';
 import { ApiError } from '@/lib/api';
 import {
@@ -47,6 +49,8 @@ import {
   updateConversation,
 } from '@/lib/chat/api';
 import { readTurnEvents } from '@/lib/chat/events';
+import { useOnline } from '@/lib/online';
+import { whenText } from '@/lib/time';
 import { ACCEPTED_EXTENSIONS } from '@/lib/documents/labels';
 import { requestScope, type DocsChoice } from '@/lib/documents/scope';
 import { rememberPicture } from '@/lib/images/file-cache';
@@ -114,8 +118,9 @@ type LoadState =
   | { readonly status: 'missing' }
   | { readonly status: 'failed'; readonly notice: Notice };
 
-function noticeFor(error: unknown): Notice {
+export function noticeFor(error: unknown, online = navigator.onLine): Notice {
   if (error instanceof ApiError) return { text: error.message, traceId: error.body?.traceId };
+  if (!online) return { text: 'You’re offline. Try again once you’re connected.' };
   if (error instanceof DOMException && error.name === 'TimeoutError') {
     return { text: 'NEXUS took too long to respond. Try again.' };
   }
@@ -140,7 +145,8 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
   const { state: auth } = useAuth();
   const { upsert, change, find } = useConversations();
   const { current: project, count: countChat } = useProjects();
-  const { refresh: refreshUsage } = useUsage();
+  const { refresh: refreshUsage, usage } = useUsage();
+  const online = useOnline();
   // A conversation created a moment ago by the new-chat screen: its first message to send.
   const [first] = useState(() =>
     conversationId === null ? undefined : firstMessages.get(conversationId),
@@ -734,6 +740,7 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
                   : 'Ask about the pictures'
             }
             onFiles={creating || load.status !== 'ready' ? undefined : attachFiles}
+            held={heldText({ online, usage })}
             onEditLast={
               lastQuestion
                 ? () => {
@@ -793,6 +800,32 @@ function attachmentsOf(images: readonly MessageImage[]): { attachments?: string[
   return images.length === 0 ? {} : { attachments: images.map((image) => image.id) };
 }
 
+/**
+ * Why a message can't be sent now (UI_DESIGN: the offline and quota-exhausted states): what is
+ * written stays in the box. The server checks the limit itself; this only says so first.
+ */
+export function heldText({
+  online,
+  usage,
+  now = new Date(),
+}: {
+  readonly online: boolean;
+  readonly usage: DailyUsage | null;
+  readonly now?: Date;
+}): ReactNode {
+  if (!online) return 'You’re offline. Your message waits here until you’re connected.';
+  if (usage === null || usage.messages < usage.cap) return null;
+  return (
+    <>
+      You’ve used today’s {usage.cap.toLocaleString()} messages. They start again{' '}
+      {whenText(usage.resetsAt, now)}.{' '}
+      <Link href="/usage" className="font-medium underline underline-offset-2">
+        See your usage
+      </Link>
+    </>
+  );
+}
+
 function NoticeBar({
   notice,
   onDismiss,
@@ -807,11 +840,7 @@ function NoticeBar({
     >
       <div className="min-w-0 flex-1">
         <p>{notice.text}</p>
-        {notice.traceId === undefined ? null : (
-          <p className="mt-0.5 font-mono text-[11px] text-subtle-foreground">
-            Trace ID: <span className="select-all">{notice.traceId}</span>
-          </p>
-        )}
+        {notice.traceId === undefined ? null : <TraceId id={notice.traceId} className="mt-0.5" />}
       </div>
       <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={onDismiss}>
         <XIcon aria-hidden="true" />
@@ -855,13 +884,11 @@ function Missing() {
 function Failed({ notice, onRetry }: { readonly notice: Notice; readonly onRetry: () => void }) {
   return (
     <div className="mx-auto flex max-w-md flex-col items-center px-4 pt-[12vh] text-center">
-      <h1 className="text-lg font-semibold">The conversation didn’t load</h1>
-      <p className="mt-1 text-sm text-muted-foreground">{notice.text}</p>
-      {notice.traceId === undefined ? null : (
-        <p className="mt-1 font-mono text-[11px] text-subtle-foreground">
-          Trace ID: <span className="select-all">{notice.traceId}</span>
-        </p>
-      )}
+      <div role="alert">
+        <h1 className="text-lg font-semibold">The conversation didn’t load</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{notice.text}</p>
+      </div>
+      {notice.traceId === undefined ? null : <TraceId id={notice.traceId} className="mt-1" />}
       <Button className="mt-5" onClick={onRetry}>
         Try again
       </Button>

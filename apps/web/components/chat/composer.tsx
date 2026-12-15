@@ -31,6 +31,11 @@ interface ComposerProps {
   readonly placeholder?: string;
   /** Files pasted or dropped into the message box, to attach. */
   readonly onFiles?: ((files: readonly File[]) => void) | undefined;
+  /**
+   * Why sending waits, such as being offline or today's messages used up: said above the box,
+   * which keeps what is written. Null while messages can be sent.
+   */
+  readonly held?: ReactNode;
 }
 
 const hasFiles = (transfer: DataTransfer) => Array.from(transfer.types).includes('Files');
@@ -52,10 +57,12 @@ export function Composer({
   above,
   placeholder = 'Ask anything',
   onFiles,
+  held = null,
 }: ComposerProps) {
   useAutosize(textareaRef, value);
   const content = value.trim();
-  const canSend = !busy && !waiting && content !== '';
+  const isHeld = held !== null;
+  const canSend = !busy && !waiting && !isHeld && content !== '';
   const nearLimit = value.length > MESSAGE_MAX_CHARS * 0.9;
 
   const send = () => {
@@ -69,6 +76,17 @@ export function Composer({
         send();
       }}
     >
+      {/* Always there, so a reason appearing is announced. */}
+      <div role="status" className="empty:hidden">
+        {isHeld ? (
+          <div
+            id="composer-held"
+            className="mb-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+          >
+            {held}
+          </div>
+        ) : null}
+      </div>
       <div
         className="rounded-2xl border border-input bg-surface-2 transition-colors focus-within:border-ring/60"
         onDragOver={(event) => {
@@ -91,6 +109,7 @@ export function Composer({
           rows={1}
           placeholder={placeholder}
           maxLength={MESSAGE_MAX_CHARS}
+          aria-describedby={isHeld ? 'composer-held' : undefined}
           className="block w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-relaxed outline-none placeholder:text-subtle-foreground"
           onChange={(event) => {
             onChange(event.target.value);
