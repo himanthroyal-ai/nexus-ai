@@ -70,7 +70,8 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis, 'PYODIDE_DIR');
 });
 
-describe('the sandbox worker', () => {
+// Each test loads the real QuickJS, which takes longer on a busy computer under coverage.
+describe('the sandbox worker', { timeout: 20_000 }, () => {
   it('takes every network function away before it says it has started', async () => {
     await newWorker();
     expect(posted).toEqual([{ type: 'started' }]);
@@ -185,16 +186,19 @@ describe('the sandbox worker', () => {
     ]);
   });
 
-  it('ends code that runs past its time, and code that uses too much memory', async () => {
+  it('ends code that runs past its time', async () => {
     await newWorker();
-    const started = Date.now();
     const { done } = await run('while (true) {}', { runMs: 300 });
     expect(done.outcome).toBe('timeout');
-    expect(Date.now() - started).toBeLessThan(5_000);
+    // Its running time, without loading QuickJS: ended at its deadline, not long after.
+    expect(done.ms).toBeGreaterThanOrEqual(250);
+    expect(done.ms).toBeLessThan(3_000);
+  });
 
+  it('ends code that uses too much memory', async () => {
+    await newWorker();
     const memory = await run(
-      'const kept = []; while (true) kept.push(new Array(100000).fill(1));',
-      { id: 'run-2' },
+      'const kept = []; while (true) kept.push(new ArrayBuffer(1024 * 1024));',
     );
     expect(memory.done.outcome).toBe('error');
     expect(memory.done.error).toMatch(/out of memory/i);
