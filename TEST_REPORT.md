@@ -1,0 +1,319 @@
+# NEXUS AI — Test Report (Phase 10)
+
+What was tested in Phase 10 (2026-12-15 and 2026-12-16), what it found, what was fixed, and what is still open. It covers the security test plan (docs/SECURITY.md §15), OWASP ASVS 5.0 Level 1 (docs/ASVS_L1.md), performance, and every limit the app enforces.
+
+Everything here ran locally, on branch `phase-10-testing-security`: the Worker under `wrangler dev`, the local Supabase stack in Docker, and an offline model that answers from a script. Nothing is deployed yet, so what only the live site can show is listed in §8 (Phase 11). DEVELOPMENT_STATUS.md has each task's full record.
+
+## In short
+
+- **17 security gaps found and fixed.** None reached anyone: nothing is deployed. The most serious:
+  - instructions planted as memories got past the memory check 85% to 89% of the time;
+  - a banned account kept working for up to an hour;
+  - a script could fill the shared database by writing to it past the API;
+  - Cloudflare's own logs would have kept IP addresses and the words of chat searches.
+- **10 risks accepted and written down** (§5), each with what limits it.
+- **Every test passes:**
+  - 2,735 unit tests;
+  - 648 database tests;
+  - 313 end-to-end tests, with 38 skipped (they need real providers, or are API checks run in one browser only);
+  - the licence check, the dependency audit and the secret scan.
+- **Every new check was tested by planting bugs** in the code it guards. Several tests that looked complete weren't, and were fixed (§4).
+- **Still to run with real models:** the memory-poisoning live evaluation and Phase 8's four waiting live checks (§8).
+
+## 1. Results
+
+| Suite | Command | Result (2026-12-16) |
+| --- | --- | --- |
+| Unit tests, `packages/shared` | `pnpm test` (part of `pnpm check`) | 49 passed |
+| Unit tests, `packages/core` | same | 1,092 passed |
+| Unit tests, `packages/eval` | same | 79 passed |
+| Unit tests, `apps/api` (in workerd) | same | 796 passed |
+| Unit tests, `apps/web` | same | 719 passed |
+| Types, lint, formatting | `pnpm check` | clean |
+| Licences of the 437 packages that ship | `pnpm licenses:check` | all permissive (one pinned exception, never shipped) |
+| Known vulnerabilities in all 869 packages | `pnpm audit` | none |
+| Database (pgTAP), 28 files | `pnpm db:test` | 648 passed |
+| Database lint | `supabase db lint` | no issues |
+| End to end, offline, desktop, mobile and admin | Playwright, full suite | 313 passed, 38 skipped, 0 failed |
+| Secrets, whole history | gitleaks | no finding; each Phase 10 commit scanned too |
+| Memory poisoning, offline | `pnpm --filter @nexus/eval eval:poisoning` (and in CI) | tuning set 53 of 54 attacks refused; held-out set 39 of 40 when first measured (40 of 40 after the fix); no kept memory refused |
+| Memory poisoning, live | `eval:poisoning:live` (Groq) | to run (§8) |
+| Phase 8 live checks | `pnpm e2e:live` | 4 of 8 passed on 2026-12-15; 4 wait for the Workers AI allowance (§8) |
+
+Two tests failed now and then during the phase. Both were the tests' fault, and both are fixed:
+- the code highlighter's test waited too briefly;
+- accessibility scans caught a menu while it faded in.
+
+## 2. The security test plan (SECURITY §15)
+
+| Plan item | Tests | Result |
+| --- | --- | --- |
+| Row Level Security isolation: every table and function, two users | `supabase/tests/database/24_isolation_catalogue.test.sql` reads the schema itself, so new tables and functions are covered; `e2e/authorization.spec.ts` | Pass. One gap fixed (task 2). |
+| API authorization: IDOR on every route; missing, expired and forged tokens; wrong audience; admin escalation | `apps/api/test/authorization.test.ts`, `auth.test.ts`; `e2e/authorization.spec.ts`, `e2e/admin.spec.ts`, `e2e/security.spec.ts` | Pass. Banned accounts fixed; token tests added (task 9). |
+| Prompt injection, direct and indirect, with an attack-success threshold | the documents, web-page and memory-poisoning reports in `packages/eval/reports`; `packages/eval/test/poisoning.test.ts` in CI | Pass offline; live part to run. |
+| SSRF: private addresses, rebinding-style redirects, odd ports, `file:` | `packages/core/test/web-address.test.ts` (137 cases); `apps/api/test/web-page.test.ts` | Pass. New spellings of private addresses closed (task 4). |
+| File fuzzing: malformed PDFs, zip bombs, oversized CSVs, wrong magic bytes | `apps/api/test/hostile-requests.test.ts` (every route); `e2e/hostile-input.spec.ts` (files sent past the browser, against the real Storage) | Pass. Four gaps fixed (task 4). |
+| Rate limits and quota exhaustion | `e2e/limits.spec.ts`, `e2e/account-api.spec.ts`; database tests `07_quota`, `25_conversation_limit`, `27_direct_write_limits`; `packages/shared/test/limits.test.ts` | Pass. Three gaps fixed (tasks 3 and 10). |
+| Headers and CSP, dependency audit, secret scan | `e2e/headers.spec.ts` (every built file and every route); `pnpm audit` in CI; gitleaks; `pnpm licenses:check` | Pass. Four gaps fixed (task 5). |
+| OWASP ASVS Level 1 | docs/ASVS_L1.md | All 70 requirements mapped. 38 met and tested, 7 met by construction, 8 done by Supabase or Cloudflare, 15 not applicable, 2 for deployment. Three gaps fixed (task 9). |
+
+## 3. What was found and fixed
+
+| # | Task | Gap | Fix |
+| --- | --- | --- | --- |
+| 1 | 2 | Adding a document to a knowledge base answered "done" for another user's existing link, telling them it existed. | The API checks the colliding link is the caller's. |
+| 2 | 3 | Editing a memory spent the shared embedding allowance before looking the memory up, with no limit, even for made-up ids. | Looked up first, and at most 10 new texts a minute. |
+| 3 | 3 | Conversations had no cap: a script could fill the shared database with empty ones. | 5,000 per person, archived ones counting. |
+| 4 | 4 | A zero byte or half a surrogate pair in five fields reached the database and failed as a server error. | One check of every query and JSON body: 400, naming the field. |
+| 5 | 4 | A body that wasn't JSON got 500 on every JSON route. | 415 `unsupported_media_type`. |
+| 6 | 4 | The server's CSV tool read files wider than the browser allows: about 3 seconds of the Worker's time per question for a million cells. | Refused, as in the browser. |
+| 7 | 4 | The web reader let through private addresses spelled other ways (IPv6 with dashes, hex IPv4, `localtest.me` and similar). | Refused. |
+| 8 | 5 | The build's secret check read only some file types; two source files in the output went unread. | Every file is read, byte for byte; source files are removed. |
+| 9 | 5 | pdf.js's character maps were served without a type. | `application/octet-stream`. |
+| 10 | 5 | The dependency audit wasn't in CI, though SECURITY said it was. | CI fails on high or critical in what ships. |
+| 11 | 5 | No licence check, though SECURITY said there was one. | `pnpm licenses:check` in `pnpm check` and CI. |
+| 12 | 6 | Memory poisoning: 85% to 89% of planted instructions passed the memory check, which also refused real memories. | A check of its own for memories (`packages/core/src/memory/poisoning.ts`). |
+| 13 | 7 | Changes to a person's privacy choices weren't in the audit log. | A database trigger records each, with who made it. |
+| 14 | 9 | A banned account kept reading and writing for up to an hour. | The database's session check also needs the user unbanned and undeleted. |
+| 15 | 9 | Cloudflare's invocation logs would keep query strings, headers and client IP addresses. | Switched off. |
+| 16 | 9 | The project chosen last stayed in the browser after sign-out. | Forgotten at sign-out. |
+| 17 | 10 | A person's own token could insert messages (up to 100,000 characters each) and memories without limit, past the API. | 32,000 characters per user message; 100 user messages and 500 in all a day; 500 memories. |
+
+Documentation that claimed more than the code did was corrected:
+- SECURITY §5 named a sanitizer that isn't used (the control itself was there, and tested);
+- §12 said logs carry an HMAC of the user id, and they carry none;
+- §9 described a nightly backup that is still planned;
+- §13 claimed an audit and a licence check that didn't exist (gaps 10 and 11).
+
+## 4. Tests that weren't testing what they said
+
+Planting bugs found each of these, and each was fixed:
+
+- Three database checks that a refused session "can write nothing" wrote a column signed-in users may never write. So they passed whatever the session rule said (task 9).
+- The memory-poisoning threshold in CI let a whole kind of pattern disappear unnoticed. The known misses are now pinned, so a weaker check fails (task 6).
+- The first memory-poisoning unit tests missed two planted bugs (lines not joined, "no rules" without a word for the assistant); a test was added for each (task 6).
+- 23 limits in the request schemas had no test at all. A test now takes each at its limit and one past it. One planted bug got through at first (a knowledge base's description when it is made), and that case was added (task 10).
+- The accessibility scans of open menus sometimes measured a menu mid-fade. They now wait until every open menu, list and dialog is fully opaque (task 10).
+
+## 5. Risks accepted
+
+Each is written into SECURITY.md (or docs/ASVS_L1.md) with its reasoning.
+
+1. **A flood of requests can use up the free plan's daily Worker requests** (100,000 a day, shared by everyone, unsigned requests included). The API then fails until 00:00 UTC; nothing is billed, and the pages still load. The remedy is Cloudflare's free rate-limiting rule, which needs the custom domain (Phase 11). SECURITY §8.
+2. **The web reader never looks up a name**, since each lookup costs one of a request's 50 subrequests. So a public name pointed at a private address passes its check. Deployed, the Worker's requests leave from Cloudflare's network, which keeps its own deny list. SECURITY §7.
+3. **Sending the Data API a row whose id is taken reveals that the id exists**, and nothing else. Ids are random and never shown to another user. SECURITY §3.
+4. **A person can write their own memories through the Data API, skipping the memory policy.** That steers only their own answers, and it is now capped at 500. SECURITY §6.
+5. **The injection and poisoning checks are lists of patterns.** Harm that reads like a preference, or an instruction worded unlike every pattern, isn't flagged. The fence, the rules and the down-ranking still stand in its way, and every memory is shown on the Memory page. SECURITY §6.
+6. **Writing straight to the database is capped, not stopped.** Within the caps, a script can still write about two and a half times what the app would in a day. SECURITY §8.
+7. **Second-factor codes are limited per IP address only**: 15 tries a minute on hosted Supabase, which can't be changed. A guesser needs the person's GitHub or Google sign-in first. SECURITY §2.
+8. **Supabase can't switch off the implicit OAuth flow for a project.** Its tokens could only reach an allowed redirect address, and the app's callback reads only a code. ASVS V10.4.4.
+9. **The words of a chat search travel in the URL's query string.** They are kept out of every log: the Worker logs the path only, and Cloudflare's invocation logs are off. ASVS V14.2.1.
+10. **Free tiers may retain or train on prompts.** This is handled by consent: providers that may train are used only when the person opted in, never with private context. SECURITY §9.
+
+## 6. Performance
+
+Measured locally (packages/eval/reports/latency-2026-12-15.md and page-weight-2026-12-16.md). Deployed, network time to the database in Singapore and the real models' time add to every number.
+
+| What | p50 | p95 |
+| --- | --- | --- |
+| A read, as the client sees it (14 ms of it is `wrangler dev`'s own proxy) | 15–19 ms | 20–29 ms |
+| A read, as the Worker times itself, database included | 4–6 ms | ≤ 9 ms |
+| Sending a message, until its answer starts streaming | 42 ms | 50 ms |
+| Offline answer: first words / done | 70 ms / 247 ms | 87 ms / 270 ms |
+
+| Page | Scripts, gzipped | In all, gzipped | Budget (scripts / all) |
+| --- | --- | --- | --- |
+| Chat (before task 8) | 419 KB | 574 KB | — |
+| Chat (now: the code highlighter loads on first use) | 371 KB | 527 KB | 410 / 580 |
+| Other pages | 239–302 KB | 397–457 KB | 330 / 500 |
+
+CI fails a build over its budget.
+
+## 7. Every limit, with its test
+
+Who enforces each limit: **B** = browser, **W** = Worker (and the Durable Objects and `packages/core` code it runs), **D** = database or Storage. "Mechanism" means the test drives the limit's code with a smaller value it sets itself. Test files are named by their folder: `api` = `apps/api/test`, `web` = `apps/web/test`, `core` = `packages/core/test`, `shared` = `packages/shared/test`, `db` = `supabase/tests/database`, `e2e` = `e2e`.
+
+### Requests and text
+
+| Limit | Value | Enforced | Tests |
+| --- | --- | --- | --- |
+| JSON request body | 256 KB | W | api `hostile-requests` (every route, with and without a length), `messages` |
+| Message text | 32,000 chars | W, B; D for direct writes | shared `limits`; db `27_direct_write_limits`; e2e `limits`; web `voice-text` |
+| Any message in the database | 100,000 chars | D | db `02_turns` |
+| A message must fit the model | prompt within the model's room | W | api `messages`; core `conversation` |
+| Conversation title (new, renamed) | 200 chars | W, B, D | shared `limits` |
+| Automatic title | 80 chars | W | core `conversation` |
+| Conversation search | 200 chars; 1–50 results | W, D | api `conversations`; db `05_chat_search` |
+| Conversation list page | 100 a page; cursor 400 chars | W | api `conversations` (a tampered cursor is refused); the sizes: none |
+| Custom instructions | 4,000 chars; 1,000 tokens in the prompt | W, D | shared `limits`; core `conversation` |
+| Display name | 80 chars | W, D | api `profile`; shared `limits` |
+| Time zone, model ids, Turnstile token | 64, 128, 2,048 chars | W, D | shared `limits` |
+| Project name | 120 chars | W, B, D | api `projects`; shared `limits` |
+| Knowledge base name / description | 120 / 2,000 chars | W, D | shared `limits` |
+| Memory text | 500 chars | W, D | core `memory`, `consequential-tools`; shared `limits` |
+| Recent sign-in before deleting the account | 15 minutes | W | api `account` |
+
+### Files and documents
+
+| Limit | Value | Enforced | Tests |
+| --- | --- | --- | --- |
+| File size | 20 MB | B, W, D (column and bucket) | core `rag-files`; web `documents-read`; shared `limits`; e2e `hostile-input` |
+| PDF pages | 500 | B, W | web `documents-parse`; shared `limits` |
+| Word file unzipped; zip parts | 100 MB; 5,000 | B | core `rag-files` |
+| CSV rows kept | 200,000 | B, W | web `documents-parse`; api `turn-tools` |
+| CSV columns | 200 | B, W | web `documents-parse`; api `turn-tools` |
+| CSV bytes the server tool reads | 2 MB | W | api `turn-tools` |
+| Bytes checked after upload | first 4 KB | W | api `documents` |
+| Reading a file in the browser | 60 s idle, 300 s in all | B | web `documents-read` |
+| Passage text | 8,000 chars (aim 800 tokens) | W, D | core `rag`; shared `limits` |
+| Passages a batch | 16 (and 200 KB) | B, W, D | web `documents-upload`; db `10_documents`; shared `limits` |
+| Passages read at once | ≤ 50 | W | api `documents` |
+| Document title / file name | 300 / 255 chars | B, W, D | web `documents-upload`; shared `limits` |
+| Document search | 4,000 chars; ≤ 100 document and 100 base ids | D, W | db `10_documents` (the length); the id counts: none |
+| Documents a message chooses | 25 documents, 50 knowledge bases | W | shared `limits` |
+| Signed link to a file | 60 s | W | api `documents` |
+
+### Pictures
+
+| Limit | Value | Enforced | Tests |
+| --- | --- | --- | --- |
+| File picked | 25 MB | B | web `images` |
+| Shrunk in the browser to | 1,280 px | B | web `images` |
+| Picture file | 5 MB | B, W, D | api `attachments`; db `16_image_attachments`; web `images` |
+| Dimensions | 2,048 px a side | W, D | api `attachments`; db `16_image_attachments`; e2e `hostile-input` |
+| Pictures a message | 4 | B, W, D | web `picture-attachments`; e2e `pictures`; db `16_image_attachments`; shared `limits` |
+| Pictures in a prompt | 4 newest, about 1,200 tokens each | W | core `images` |
+| Signed link to a picture | 60 s | W | api `attachments` |
+
+### Voice
+
+| Limit | Value | Enforced | Tests |
+| --- | --- | --- | --- |
+| Recording length | 2 minutes (measured from its bytes) | B, W, D | web `voice-input`; api `transcriptions`; db `17_speech` |
+| Recording size | 4 MB | W, B | api `transcriptions`; the browser's: none |
+| Recording bitrate | 32 kbit/s | B | web `voice-input` |
+| Transcription timeout | 30 s (Worker), 75 s (browser) | W, B | none |
+
+### Answers and models
+
+| Limit | Value | Enforced | Tests |
+| --- | --- | --- | --- |
+| Tokens a request | smaller of the context window and the provider's tokens a minute (Groq 8,000) | W | core `registry` |
+| Answer tokens | Groq 2,048; Workers AI 4,096; Gemini 8,192; Ollama 1,024 | W | api `turn`, `openai-compatible`, `providers` |
+| Side tasks' output | title 256, memory 600, others 1,024 tokens | W | api `turn` (title); the others: none |
+| Context budget | 5% margin; summary ≤ 10% | W | core `conversation` |
+| Model calls an answer | 4 | W | api `turn` |
+| No new call after | 45 s | W | api `turn` |
+| Provider timeouts | connect 20 s, idle 30 s (Ollama 90 s) | W | api `openai-compatible`, `workers-ai` (mechanism) |
+| Embedding, rerank, search timeouts | 1.5–15 s | W | api `embeddings`, `reranker`, `turn-memory`, `turn-documents` (mechanism) |
+| Title, summary, memory timeouts | 15 s, 30 s, 20 s | W | none |
+| Other upstream timeouts | key set 3 s, Turnstile 5 s, database 10 s, Storage 10 s, download 30 s | W | api `auth` (key set), `coordinator`; the others: none |
+| Browser timeouts | API 10 s; stream 30 s to start, 45 s idle; others | B | web `api` (the 10 s); the others: none |
+| Providers' free limits | Groq 30 requests and 8,000 tokens a minute, 100 requests and 200,000 tokens a day; Workers AI's daily neurons | W | core `quota`, `registry` |
+| Circuit breaker | 3 failures, or half of 10 in 5 minutes; 30 s to 5 min | W | core `health` |
+
+### Tools, agents and research
+
+| Limit | Value | Enforced | Tests |
+| --- | --- | --- | --- |
+| Agent steps / tool calls / outbound requests / time | 8 / 12 / 30 / 180 s | W | core `agent-loop` (mechanism; the time with the real value) |
+| Replies a request; calls a reply; argument size | 4; 16; 65,536 chars | W | core `agent-loop` |
+| Calls at once | 4 | W | none reaches 4 |
+| A request's budget | 48 subrequests, 75 s | W | api (mechanism); the values: none |
+| Tool output and time | per tool, e.g. read_web_page 12,000 chars and 15 s | W | core `agent-tools` |
+| Calculator | 500 chars, 60 deep (also tokens and digits) | W | core `calculator`; tokens and digits: none |
+| CSV query tool | 10 filters, 3 groups, 8 sums, 20 columns, 100 rows | W | none |
+| Plan steps | 8 | W | none |
+| Document search tool | 5 documents, 6 passages | W | core `document-tools` |
+| Memories saved a turn | 3 | W, D | core `memory`; the database's: none |
+| Memories in a prompt / a run | 8 / 20 | W, D | core `memory-ranking`; db `14_agent_resume` |
+| Passages in a prompt | 8, up to 35% of the budget | W | core `rag-answers` |
+| A run's saved state | 500 passage ids, 512 KB, 16 KB a tool's input and output | W, D | none |
+| Research searches / pages / reads / time | 4 / 4 / 6 / 180 s | W | core `research` (6 reads: none) |
+| Research results, pages found, reranked | 5, 24, 24 | W | core `research` |
+
+### Web reader
+
+| Limit | Value | Enforced | Tests |
+| --- | --- | --- | --- |
+| Address | http(s), ports 80 and 443, no credentials, no private or internal hosts, 2,048 chars | W | core `web-address` (137 cases), `web-search` |
+| Redirects | 3, each checked again | W | api `web-page`; core `web-page` |
+| A page's bytes / text kept / time | 2 MB / 60,000 chars / 10 s | W | api `web-page`; core `web-page` |
+| Types read | HTML, XHTML, plain text, Markdown | W | api `web-page` |
+| HTML depth and events | 256 / 50,000 | W | core `web-page` |
+| Search query / results | 400 chars / 10 (5 shown) | W | core `web-search` |
+| Search provider's answer / time | 1 MB / 8 s | W | api `web-search`; core (mechanism) |
+| Monthly search allowances | Tavily 1,000, Exa 10, Firecrawl 1,000; 2% kept back | W | core `web-search` |
+| Addresses from a message | 20 | W | core `web-tools` |
+| Pages and source text a run | 60 pages, 24,000 chars | W | none |
+
+### Code sandbox (in the browser)
+
+| Limit | Value | Tests |
+| --- | --- | --- |
+| Run time | 30 s, then the worker is ended | web `sandbox-host`, `sandbox-runner` |
+| Runtime load / frame connect | 90 s / 20 s | web `sandbox-host` (load); connect: none |
+| Output / code | 100,000 / 100,000 chars | web `sandbox-runner`, `sandbox-client` |
+| Files | 5, 10 MB each | web `code-block` (the size); the count: none |
+| QuickJS memory / stack | 128 MB / 1 MB | web `sandbox-runner` (memory); stack: none |
+
+### Per minute (Cloudflare's rate-limit bindings, in the Worker)
+
+| Limit | Value | Tests |
+| --- | --- | --- |
+| Answers started (new and regenerated) | 10 | api `messages`; e2e `account-api` |
+| Recordings | 6 | api `transcriptions` (a stubbed limiter only) |
+| Data downloads and account deletions | 3 | api `account`; e2e `limits` (downloads) |
+| New memory texts | 10 | api `memories`; e2e `limits` |
+
+### Per UTC day (in the database)
+
+| Limit | Value | Tests |
+| --- | --- | --- |
+| Messages | 40, down to 10 when free model capacity runs low | db `04_chat_engine`, `07_quota`, `21_usage_history`; api `messages`; e2e `limits` |
+| Messages written past the API | 100 user messages, 500 in all | db `27_direct_write_limits`; e2e `limits` |
+| Web searches | 15, down to 3 when the month's allowance runs low | db `15_web_tools`; api `web-port`; core `research` |
+| Passages indexed | 3,000 | db `10_documents`; api `documents`; e2e `limits` |
+| Pictures uploaded | 40 | db `16_image_attachments`, `21_usage_history`; api `attachments`; e2e `limits` |
+| Speech | 15 minutes; a recording under 10 s counts as 10 | db `17_speech`, `21_usage_history`; api `transcriptions` |
+| Tokens | counted, not capped per person (the providers' own limits apply) | web `usage-history` |
+
+### Per person, in all (in the database)
+
+| Limit | Value | Tests |
+| --- | --- | --- |
+| Conversations (archived ones count) | 5,000 | db `25_conversation_limit`; api `conversations`; e2e `limits` |
+| Projects / knowledge bases | 50 / 50 | db `22_projects`, `11_document_upload`; api `projects`, `knowledge-bases`; e2e `projects` |
+| Memories | 500 (saved by the server); 500 rows written directly, replaced ones counting | db `09_memory`, `27_direct_write_limits`; e2e `limits` |
+| Documents (failed ones count) / passages / file storage | 25 / 3,000 / 50 MB | db `10_documents`; api `documents` |
+| Picture storage / unsent pictures | 100 MB / 20 | db `16_image_attachments`; api `attachments` |
+
+### Storage
+
+| Limit | Value | Tests |
+| --- | --- | --- |
+| `documents` bucket | 20 MB; PDF, Word, text, Markdown, CSV | db `00_structure` (the size); e2e `hostile-input` |
+| `attachments` bucket | 10 MB; PNG, JPEG, WebP, GIF. Tighter in the Worker and database: 5 MB, and no GIF | db `00_structure`; e2e `hostile-input`; api `attachments` |
+| Database size | 500 MB (shown on the admin page, not enforced) | web `admin` |
+
+**Limits with no test of their own**, listed above as "none". Each is a time-out, a ceiling the code applies in one place, or a cap behind another that is tested: the CSV query tool's caps, plan steps, a run's saved-state sizes, the 60 pages a run, the calls-at-once count, the transcription and side-task time-outs, the browser's recording size, the sandbox's file count, stack and frame connect, and the recording limiter end to end. None guards data or money on its own, so none was added in Phase 10; each is a candidate for a later test.
+
+## 8. Still to check
+
+**With real models, after the free allowances reset at 00:00 UTC on 2026-12-16:**
+- Phase 8's four waiting live checks (`pnpm e2e:live`);
+- the memory-poisoning live evaluation (`eval:poisoning:live`): how often the extraction model proposes, and the policy would save, a planted instruction. The thresholds were set before the run: at most 10% saved, and no control refused.
+
+**On the deployed site (Phase 11), from docs/ASVS_L1.md and SECURITY.md:**
+- in the Supabase project:
+  - the Email provider off;
+  - exact redirect addresses;
+  - refresh token rotation on;
+  - the two-factor limit of 15 tries a minute;
+- on the domain:
+  - Minimum TLS 1.2, with 1.0 and 1.1 refused;
+  - `/.git/HEAD` answering 404;
+- Workers Logs showing only our own lines;
+- a public name pointing at a private address reaching nothing;
+- latency with the real database and models;
+- Cloudflare's rate-limiting rule against floods.
