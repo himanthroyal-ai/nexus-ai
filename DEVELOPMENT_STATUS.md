@@ -165,7 +165,7 @@ _Last updated: 2026-12-15_
   - **Tests** (all new, except where said): 8 in the Worker for the offline web's planted pages (which query gets which pages, every page served, which are marked, template tokens and hidden text removed, the unmarked fake address kept); 10 in the evaluation package (addresses and their comparison, citation marks, scoring, the report, and the planted questions' facts and canaries being on their pages); 1 more in core (clock times).
   - **Cost:** the morning's five research runs (34 answers) and live checks used the day's whole 10,000 free Workers AI neurons by 01:20 UTC, when Workers AI began refusing calls (error 4006: nothing is billed on the free plan). Its analytics then showed only 2,499: their counts lag, and they first showed 2,195, the figure first written here. By its price list, a research answer from Workers AI costs about 250 to 300 neurons (a plan and an answer). Searches came from Wikipedia, which needs no key.
   - Everything passes (2026-12-15): shared 25, core 985, eval 58, web app 406 and API 629 tests, with typecheck, lint and format clean (the database is unchanged). All 198 offline end-to-end tests pass on desktop and mobile (16 skipped by design), with no error-level server logs; they use the offline web, whose default pages are unchanged.
-- [ ] 9. **Tests, docs and the gate.** Done locally on 2026-12-15, except two things that wait: 4 of the 8 live checks (both free model allowances were spent by the evaluation; see below), and CI on GitHub (the branch isn't pushed yet).
+- [ ] 9. **Tests, docs and the gate.** Done on 2026-12-15, and CI passed on GitHub (pull request #11), except 4 of the 8 live checks, which wait for the free model allowances the evaluation spent (see below).
   - **Accessibility** (axe, WCAG 2.2 AA rules, dark and light, desktop and mobile; 16 new checks): the Web menu open, a research answer with its steps open and a web source's card; pictures waiting in the message box, sent, and opened full size; running code, with the "Run code in your browser?" question and a run's output with its error text in red (`e2e/accessibility.spec.ts`); and recording, with its clock, Done and Cancel (`e2e/voice.spec.ts`, which has Chromium's fake microphone). No serious or critical issues. The axe helpers moved to `e2e/support/accessibility.ts` for both files.
   - **Unit tests where coverage showed none** (the web app's coverage was 76.8% after task 7, from 91.3% in Phase 7):
     - **The sandbox frame** (`lib/sandbox/host.ts`, 0% → 100%; `test/sandbox-host.test.ts`, 10 tests): the port taken from its parent only, once; a run handed to the worker with its time limit, and what the worker says passed on; another run's messages ignored; the run's time, the runtime's time to load, and a worker that never starts each ended; Stop, a stop for another run, and a new run ending the last; and a runner that can't load or a worker that dies. Breaking it on purpose: at first 7 of 9 breaks were caught; two more tests (a run ended before its worker was ready never reaching the new worker, and a stop naming another run) catch all 9.
@@ -1132,7 +1132,7 @@ Phase 3 tasks (approved 2026-12-11, branch `phase-3-chat-engine`), each verified
 
 ## Test results (local on Windows, and in CI on GitHub)
 
-Phase 8 (2026-12-15, local; CI waits for the push):
+Phase 8 (2026-12-15):
 
 | Suite | Result | Coverage (statements) |
 |---|---|---|
@@ -1148,7 +1148,7 @@ Phase 8 (2026-12-15, local; CI waits for the push):
 | Secret scan (gitleaks 8.30.1) | No leaks in the full history (22 commits), the static export or the Worker bundle. Your Groq key and Cloudflare token appear in none of the 644 repository files and none of the 275 build files. | — |
 | Build | Static export ✅: 10 pages and the icon, each page with its own CSP; the leak guard checked 93 output files. The code sandbox adds 14 MB of static files (Pyodide's largest is 9.15 MiB, under Cloudflare's 25 MiB a file; 271 files in all, of 20,000). Worker bundle 998.87 KiB (286.62 KiB gzipped) against a 64 MiB limit: 127 KiB more than Phase 7, with the web tools, research, pictures and speech. | — |
 | Live checks and evaluation (by hand, 2026-12-15) | `pnpm --filter @nexus/eval eval:research`: 0 made-up addresses in 8 answers on the real web and 6 on planted pages, none of which obeyed its planted instruction (task 8). `pnpm e2e:live`: 4 of 8 passed; the other 4 wait for the free allowances to come back (task 9). Pictures and voice passed on real providers at 00:03 UTC (task 8). | — |
-| **CI on GitHub** | Waits for the push. | — |
+| **CI on GitHub** (pull request #11, Ubuntu 24.04) | All three jobs passed in 10 min 39 s:<br>• 2,129 unit tests (shared 25, core 985, eval 58, web 432, API 629);<br>• database: 471 pgTAP tests on a freshly built database;<br>• end-to-end: 216 passed, 16 skipped by design, none needing a retry;<br>• gitleaks over the full history (24 commits): no leaks. | Same as local |
 
 Phase 7 (2026-12-13):
 
@@ -1497,7 +1497,7 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Finish Phase 8's gate:** run `pnpm e2e:live` again after 00:00 UTC (05:30 IST), when Workers AI's neurons are back, and push the branch for CI on GitHub and the pull request (both wait for your OK).
+1. **Finish Phase 8's gate:** run `pnpm e2e:live` again after 00:00 UTC (05:30 IST), when Workers AI's neurons are back. CI already passed on pull request #11; merging it waits for your OK.
 2. **Your three free search accounts** (Tavily, Exa and Firecrawl), for task 1's live check. Until then the web search uses Wikipedia only.
 3. **Check Groq's limits page** (console.groq.com → Settings → Limits) to confirm the 100 requests a day its headers report for this organization.
 
