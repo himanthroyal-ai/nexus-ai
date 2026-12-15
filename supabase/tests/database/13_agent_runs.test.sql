@@ -6,7 +6,7 @@
 begin;
 \ir _helpers.psql
 
-select plan(40);
+select plan(48);
 
 -- One passage for insert_document_chunks.
 create function tests.chunk(p_ordinal integer, p_content text, p_vector extensions.halfvec)
@@ -79,11 +79,11 @@ select tests.ready_document('31313131-3131-4131-8131-313131313131', 'Secret',
 
 select tests.act_as('13131313-1313-4313-8313-131313131313');
 insert into public.conversations (id)
-select ('d7000000-0000-4000-8000-00000000000' || n)::uuid from generate_series(1, 8) n;
+select ('d7000000-0000-4000-8000-00000000000' || n)::uuid from generate_series(1, 9) n;
 insert into tests.turns
 select chr(96 + n),
        public.begin_turn(('d7000000-0000-4000-8000-00000000000' || n)::uuid, null, 'Task ' || n)
-from generate_series(1, 8) n;
+from generate_series(1, 9) n;
 
 -- ── who may call what ─────────────────────────────────────────────────────────────────────
 select ok(
@@ -394,6 +394,69 @@ select is(
   + (select count(*)::int from public.tool_executions
      where run_id = 'e7000000-0000-4000-8000-000000000001'),
   0, 'deleting a conversation deletes its runs and their steps');
+
+-- ── what a run may keep (Phase 10, TEST_REPORT §7) ────────────────────────────────────────
+-- Each at its limit, then once past it. As text, {"x": "…"} is 9 characters and the value.
+select tests.act_as_owner();
+create function tests.padded(p_bytes integer) returns jsonb
+language sql immutable as $$ select jsonb_build_object('x', repeat('a', p_bytes - 9)); $$;
+create function tests.ids(p_count integer) returns jsonb
+language sql volatile as $$
+  select jsonb_agg(gen_random_uuid()) from generate_series(1, p_count);
+$$;
+grant execute on function tests.padded(integer), tests.ids(integer) to service_role;
+
+select tests.act_as_service();
+select lives_ok(
+  format($$ select public.agent_checkpoint(%L, %L, %L, %L) $$,
+    '13131313-1313-4313-8313-131313131313', 'e7000000-0000-4000-8000-000000000009',
+    tests.started('d7000000-0000-4000-8000-000000000009', 'i')
+      || jsonb_build_object('passage_ids', tests.ids(500), 'state', tests.padded(524288)),
+    jsonb_build_array(tests.call(0, 'calculator', 'succeeded', jsonb_build_object(
+      'input', tests.padded(16384), 'output', tests.padded(16384))))),
+  'a run keeps 500 passages, 512 KB of state, and 16 KB of a tool''s input and output');
+select results_eq(
+  $$ select cardinality(r.passage_ids), octet_length(r.state::text),
+            octet_length(e.input::text), octet_length(e.output::text)
+     from public.agent_runs r join public.tool_executions e on e.run_id = r.id
+     where r.id = 'e7000000-0000-4000-8000-000000000009' $$,
+  $$ values (500, 524288, 16384, 16384) $$, 'all of it kept');
+select throws_ok(
+  format($$ select public.agent_checkpoint(%L, %L, %L) $$,
+    '13131313-1313-4313-8313-131313131313', 'e7000000-0000-4000-8000-000000000009',
+    jsonb_build_object('status', 'running', 'passage_ids', tests.ids(501))),
+  '23514', null, 'but not 501 passages');
+select throws_ok(
+  format($$ select public.agent_checkpoint(%L, %L, %L) $$,
+    '13131313-1313-4313-8313-131313131313', 'e7000000-0000-4000-8000-000000000009',
+    jsonb_build_object('status', 'running', 'state', tests.padded(524289))),
+  '23514', null, 'nor a byte more state');
+select throws_ok(
+  format($$ select public.agent_checkpoint(%L, %L, %L, %L) $$,
+    '13131313-1313-4313-8313-131313131313', 'e7000000-0000-4000-8000-000000000009',
+    jsonb_build_object('status', 'running'),
+    jsonb_build_array(tests.call(1, 'calculator', 'running', jsonb_build_object(
+      'input', tests.padded(16385))))),
+  '23514', null, 'nor a byte more of a tool''s input');
+select throws_ok(
+  format($$ select public.agent_checkpoint(%L, %L, %L, %L) $$,
+    '13131313-1313-4313-8313-131313131313', 'e7000000-0000-4000-8000-000000000009',
+    jsonb_build_object('status', 'running'),
+    jsonb_build_array(tests.call(1, 'calculator', 'succeeded', jsonb_build_object(
+      'output', tests.padded(16385))))),
+  '23514', null, 'or of its output');
+select lives_ok(
+  format($$ select public.agent_checkpoint(%L, %L, %L, %L) $$,
+    '13131313-1313-4313-8313-131313131313', 'e7000000-0000-4000-8000-000000000009',
+    jsonb_build_object('status', 'running'),
+    (select jsonb_agg(tests.call(n, 'calculator', 'succeeded')) from generate_series(1, 50) n)),
+  'a checkpoint carries up to 50 steps');
+select throws_ok(
+  format($$ select public.agent_checkpoint(%L, %L, %L, %L) $$,
+    '13131313-1313-4313-8313-131313131313', 'e7000000-0000-4000-8000-000000000009',
+    jsonb_build_object('status', 'running'),
+    (select jsonb_agg(tests.call(n, 'calculator', 'succeeded')) from generate_series(51, 101) n)),
+  '22023', 'invalid_checkpoint', 'and never 51');
 
 -- ── the tools, as the code has them ───────────────────────────────────────────────────────
 select results_eq(

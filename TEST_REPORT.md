@@ -14,7 +14,7 @@ Everything here ran locally, on branch `phase-10-testing-security`: the Worker u
 - **10 risks accepted and written down** (§5), each with what limits it.
 - **Every test passes:**
   - 2,747 unit tests;
-  - 651 database tests;
+  - 662 database tests;
   - 313 end-to-end tests, with 38 skipped (they need real providers, or are API checks run in one browser only);
   - the licence check, the dependency audit and the secret scan.
 - **Every new check was tested by planting bugs** in the code it guards. Several tests that looked complete weren't, and were fixed (§4).
@@ -32,7 +32,7 @@ Everything here ran locally, on branch `phase-10-testing-security`: the Worker u
 | Types, lint, formatting | `pnpm check` | clean |
 | Licences of the 437 packages that ship | `pnpm licenses:check` | all permissive (one pinned exception, never shipped) |
 | Known vulnerabilities in all 869 packages | `pnpm audit` | none |
-| Database (pgTAP), 28 files | `pnpm db:test` | 651 passed |
+| Database (pgTAP), 28 files | `pnpm db:test` | 662 passed |
 | Database lint | `supabase db lint` | no issues |
 | End to end, offline, desktop, mobile and admin | Playwright, full suite | 313 passed, 38 skipped, 0 failed |
 | Secrets, whole history | gitleaks | no finding; each Phase 10 commit scanned too |
@@ -169,7 +169,7 @@ Who enforces each limit: **B** = browser, **W** = Worker (and the Durable Object
 | Passages a batch | 16 (and 200 KB) | B, W, D | web `documents-upload`; db `10_documents`; shared `limits` |
 | Passages read at once | ≤ 50 | W | api `documents` |
 | Document title / file name | 300 / 255 chars | B, W, D | web `documents-upload`; shared `limits` |
-| Document search | 4,000 chars; ≤ 100 document and 100 base ids | D, W | db `10_documents` (the length); the id counts: none |
+| Document search | 4,000 chars; ≤ 100 document and 100 base ids | D, W | db `10_documents` |
 | Documents a message chooses | 25 documents, 50 knowledge bases | W | shared `limits` |
 | Signed link to a file | 60 s | W | api `documents` |
 
@@ -228,7 +228,7 @@ Who enforces each limit: **B** = browser, **W** = Worker (and the Durable Object
 | Memories saved a turn | 3 | W, D | core `memory`; db `09_memory` |
 | Memories in a prompt / a run | 8 / 20 | W, D | core `memory-ranking`; db `14_agent_resume` |
 | Passages in a prompt | 8, up to 35% of the budget | W | core `rag-answers` |
-| A run's saved state | 500 passage ids, 512 KB, 16 KB a tool's input and output | W, D | none |
+| A run's saved state | 500 passage ids, 512 KB, 16 KB a tool's input and output; 50 steps a checkpoint | W, D | db `13_agent_runs` |
 | Research searches / pages / reads / time | 4 / 4 / 6 / 180 s | W | core `research` (6 reads: none) |
 | Research results, pages found, reranked | 5, 24, 24 | W | core `research` |
 
@@ -296,7 +296,7 @@ Who enforces each limit: **B** = browser, **W** = Worker (and the Durable Object
 | `attachments` bucket | 10 MB; PNG, JPEG, WebP, GIF. Tighter in the Worker and database: 5 MB, and no GIF | db `00_structure`; e2e `hostile-input`; api `attachments` |
 | Database size | 500 MB (shown on the admin page, not enforced) | web `admin` |
 
-**Limits with no test of their own**, listed above as "none". Each is a time-out, a ceiling the code applies in one place, or a cap behind another that is tested: a run's saved-state sizes, the 60 pages a run, the calls-at-once count, the transcription and side-task time-outs, the browser's recording size, the sandbox's file count, stack and frame connect, and the recording limiter end to end. None guards data or money on its own, so none was added in Phase 10; each is a candidate for a later test. Three that were listed here at first now have tests: the CSV query tool's caps and the plan's steps (`packages/core/test/agent-limits.test.ts`, 15 of 15 planted bugs caught) and the database's three memories a turn (`09_memory`, 2 of 2 caught).
+**Limits with no test of their own**, listed above as "none". Each is a time-out, a ceiling the code applies in one place, or a cap behind another that is tested: the 60 pages a run, the calls-at-once count, the transcription and side-task time-outs, the browser's recording size, the sandbox's file count, stack and frame connect, and the recording limiter end to end. None guards data or money on its own, so none was added in Phase 10; each is a candidate for a later test. Five that were listed here at first now have tests: the CSV query tool's caps and the plan's steps (`packages/core/test/agent-limits.test.ts`, 15 of 15 planted bugs caught); the database's three memories a turn (`09_memory`, 2 of 2); a run's saved-state sizes and a checkpoint's 50 steps (`13_agent_runs`, 10 of 10, each limit loosened and tightened by one); and the document search's 100 document and 100 knowledge-base ids (`10_documents`, 4 of 4). The first run of the 50 steps missed a tightened cap, as only 51 was tried; 50 was added.
 
 ## 8. Still to check
 

@@ -6,7 +6,7 @@
 begin;
 \ir _helpers.psql
 
-select plan(59);
+select plan(62);
 
 -- One passage for insert_document_chunks.
 create function tests.chunk(
@@ -387,6 +387,19 @@ select throws_ok(
 select throws_ok(
   $$ select * from public.hybrid_search_chunks(repeat('fee ', 1001)) $$,
   '22023', 'invalid_query', 'a search takes at most 4,000 characters');
+select lives_ok(
+  $$ select * from public.hybrid_search_chunks('fee',
+       p_document_ids => array(select gen_random_uuid() from generate_series(1, 100)),
+       p_kb_ids => array(select gen_random_uuid() from generate_series(1, 100))) $$,
+  'and looks in up to 100 documents and 100 knowledge bases');
+select throws_ok(
+  $$ select * from public.hybrid_search_chunks('fee',
+       p_document_ids => array(select gen_random_uuid() from generate_series(1, 101))) $$,
+  '22023', 'invalid_query', 'never 101 documents');
+select throws_ok(
+  $$ select * from public.hybrid_search_chunks('fee',
+       p_kb_ids => array(select gen_random_uuid() from generate_series(1, 101))) $$,
+  '22023', 'invalid_query', 'nor 101 knowledge bases');
 select tests.act_as_anon();
 select throws_ok(
   $$ select * from public.hybrid_search_chunks('fee') $$,
