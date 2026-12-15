@@ -6,10 +6,11 @@ import {
   MemoryListSchema,
 } from '@nexus/shared';
 import { env } from 'cloudflare:workers';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
 import { OFFLINE_EMBEDDING_ID } from '../src/providers/embeddings';
-import { MEMORY_EDIT_UNAVAILABLE } from '../src/routes/memories';
+import type { WorkersAiBinding } from '../src/providers/workers-ai';
+import { MEMORY_EDIT_UNAVAILABLE, TOO_MANY_MEMORY_EDITS } from '../src/routes/memories';
 import {
   createTestKeys,
   interceptFetch,
@@ -62,6 +63,20 @@ const row = (fields: Record<string, unknown> = {}) => ({
   expires_at: null,
   ...fields,
 });
+
+/** A stand-in for the MEMORY_LIMITER binding: it allows, refuses or fails, and keeps the keys. */
+function limiter(outcome: boolean | Error) {
+  const keys: string[] = [];
+  return {
+    keys,
+    limit({ key }: RateLimitOptions): Promise<RateLimitOutcome> {
+      keys.push(key);
+      return outcome instanceof Error
+        ? Promise.reject(outcome)
+        : Promise.resolve({ success: outcome });
+    },
+  };
+}
 
 const bodyOf = (request: RecordedRequest | undefined): Record<string, unknown> =>
   JSON.parse(request?.body ?? 'null') as Record<string, unknown>;
@@ -149,7 +164,12 @@ describe('PATCH /api/v1/memories/{id}', () => {
     });
 
     expect(response.status).toBe(200);
-    const update = bodyOf(requests[0]);
+    // The memory is looked up first, as the user, then changed.
+    expect(requests.map((request) => request.method)).toEqual(['GET', 'PATCH']);
+    expect(requests[0]?.headers.get('authorization')).toBe(`Bearer ${token}`);
+    expect(requests[0]?.url.searchParams.get('id')).toBe(`eq.${MEMORY_ID}`);
+    expect(requests[0]?.url.searchParams.get('superseded_by')).toBe('is.null');
+    const update = bodyOf(requests[1]);
     expect(update).toMatchObject({
       content: 'Prefers green tea',
       kind: 'preference',
@@ -189,6 +209,90 @@ describe('PATCH /api/v1/memories/{id}', () => {
       MEMORY_EDIT_UNAVAILABLE,
     );
     expect(requests).toEqual([]);
+  });
+
+  /** Workers AI, counting the texts it is asked to index. */
+  function countingAi() {
+    const calls: unknown[] = [];
+    const ai: WorkersAiBinding = {
+      run: (_model, input) => {
+        calls.push(input);
+        return Promise.reject(new Error('not needed here'));
+      },
+    };
+    return { calls, bindings: { WORKERS_AI: 'on', AI: ai as unknown as Ai } };
+  }
+
+  it('indexes nothing for a new text of a memory that isn’t the caller’s', async () => {
+    const { calls, bindings } = countingAi();
+    const requests = interceptFetch((request) =>
+      request.method === 'GET' && request.url.href.startsWith(TABLE)
+        ? json([])
+        : unexpected(request),
+    );
+
+    const response = await call(`/${MEMORY_ID}`, {
+      method: 'PATCH',
+      body: { content: 'Prefers green tea' },
+      bindings,
+    });
+
+    expect(response.status).toBe(404);
+    expect(calls).toEqual([]);
+    expect(requests.map((request) => request.method)).toEqual(['GET']);
+  });
+
+  it('indexes at most 10 new texts a minute, each from the allowance everyone shares', async () => {
+    const { calls, bindings } = countingAi();
+    const refusing = limiter(false);
+    const requests = interceptFetch((request) =>
+      request.url.href.startsWith(TABLE) ? json([row()]) : unexpected(request),
+    );
+
+    const response = await call(`/${MEMORY_ID}`, {
+      method: 'PATCH',
+      body: { content: 'Prefers green tea' },
+      bindings: { ...bindings, MEMORY_LIMITER: refusing as unknown as RateLimit },
+    });
+
+    expect(response.status).toBe(429);
+    expect(ErrorEnvelopeSchema.parse(await response.json()).error).toMatchObject({
+      code: 'rate_limited',
+      message: TOO_MANY_MEMORY_EDITS,
+    });
+    expect(refusing.keys).toEqual([USER_ID]);
+    expect(calls).toEqual([]);
+    expect(requests.map((request) => request.method)).toEqual(['GET']);
+  });
+
+  it('doesn’t count pinning against that limit', async () => {
+    const refusing = limiter(false);
+    interceptFetch((request) =>
+      request.url.href.startsWith(TABLE) ? json([row({ pinned: true })]) : unexpected(request),
+    );
+    const response = await call(`/${MEMORY_ID}`, {
+      method: 'PATCH',
+      body: { pinned: true },
+      bindings: { MEMORY_LIMITER: refusing as unknown as RateLimit },
+    });
+    expect(response.status).toBe(200);
+    expect(refusing.keys).toEqual([]);
+  });
+
+  it('goes ahead with the edit when the limiter can’t be asked', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    interceptFetch((request) =>
+      request.url.href.startsWith(TABLE) ? json([row({ content: 'Tea' })]) : unexpected(request),
+    );
+    const response = await call(`/${MEMORY_ID}`, {
+      method: 'PATCH',
+      body: { content: 'Tea' },
+      bindings: {
+        ...OFFLINE,
+        MEMORY_LIMITER: limiter(new Error('The limiter is down')) as unknown as RateLimit,
+      },
+    });
+    expect(response.status).toBe(200);
   });
 
   it('reports a memory that is not the caller’s, or replaced, as not found', async () => {

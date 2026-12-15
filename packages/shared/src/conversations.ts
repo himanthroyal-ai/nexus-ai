@@ -42,6 +42,9 @@ export const ConversationSearchSchema = z.object({
 });
 export type ConversationSearch = z.infer<typeof ConversationSearchSchema>;
 
+/** Conversations one person may keep, archived ones included (limit_conversations). */
+export const CONVERSATION_LIMIT = 5000;
+
 const TitleSchema = z.string().trim().max(200);
 const ModelPreferenceSchema = z.string().min(1).max(128);
 

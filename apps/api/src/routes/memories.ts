@@ -122,6 +122,28 @@ function toMemory(row: MemoryRow): MemoryItem {
   });
 }
 
+export const TOO_MANY_MEMORY_EDITS =
+  'You’re changing memories too quickly. Wait a minute, then try again.';
+
+/**
+ * Per user, at most 10 new memory texts a minute (MEMORY_LIMITER in wrangler.jsonc), each
+ * indexed from the embedding allowance everyone shares. Pinning or a new kind isn't counted.
+ * If the limiter can't be asked, the edit goes ahead: it still needs the user's own memory.
+ */
+async function checkMemoryEditRate(env: Cloudflare.Env, userId: string, traceId: string) {
+  let allowed: boolean;
+  try {
+    ({ success: allowed } = await env.MEMORY_LIMITER.limit({ key: userId }));
+  } catch (error) {
+    log('warn', 'memory_edit_rate_unchecked', { traceId, error: serializeError(error) });
+    return;
+  }
+  if (!allowed) {
+    log('info', 'memory_edit_rate_limited', { traceId });
+    throw new AppError('rate_limited', TOO_MANY_MEMORY_EDITS);
+  }
+}
+
 /**
  * /api/v1/memories: the memory manager (UI_DESIGN §5). Reads and edits run with the caller's
  * token, so Row Level Security applies; forgetting goes through the server, which records it in
@@ -150,6 +172,7 @@ export function memoryRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
     const { user, traceId } = c.var;
     const { id } = c.req.valid('param');
     const patch = c.req.valid('json');
+    const db = userDb(c.env, user.accessToken);
     const values: TablesUpdate<'memory_items'> = {};
     if (patch.pinned !== undefined) values.pinned = patch.pinned;
     if (patch.kind !== undefined) values.kind = patch.kind;
@@ -163,6 +186,17 @@ export function memoryRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
       if (!screened.ok) throw new AppError('bad_request', MEMORY_REFUSED[screened.reason]);
       const embedder = embedderFor(c.env);
       if (!embedder) throw new AppError('provider_unavailable', MEMORY_EDIT_UNAVAILABLE);
+      // A new text is indexed from the embedding allowance everyone shares, so only for a
+      // memory that is the caller's and still current, and at most a few times a minute.
+      const found = await db
+        .from('memory_items')
+        .select('id')
+        .eq('id', id)
+        .is('superseded_by', null)
+        .maybeSingle();
+      if (found.error) throw dbFailure(found.error, found.status);
+      if (!found.data) throw new AppError('not_found', NOT_FOUND_MESSAGE);
+      await checkMemoryEditRate(c.env, user.id, traceId);
       let vector: readonly number[] | undefined;
       try {
         const embedded = await embedder.embed(
@@ -180,7 +214,7 @@ export function memoryRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
       values.embedding_model = embedder.id;
     }
 
-    const { data, error, status } = await userDb(c.env, user.accessToken)
+    const { data, error, status } = await db
       .from('memory_items')
       .update(values)
       .eq('id', id)

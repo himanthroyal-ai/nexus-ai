@@ -4,6 +4,7 @@ import {
   ConversationPageSchema,
   ConversationSchema,
   ConversationSearchSchema,
+  CONVERSATION_LIMIT,
   CreateConversationSchema,
   PERSONAL,
   SEARCH_QUERY_MAX_CHARS,
@@ -20,7 +21,14 @@ import { requireUser, type AuthOptions } from '../middleware/auth';
 import { isModelChoice } from '../providers';
 import type { AuthedEnv } from '../types';
 import { registerMessageRoutes } from './messages';
-import { BAD_MODEL, BEARER, NOT_FOUND, SIGNED_IN_ERRORS, UNKNOWN_MODEL } from './responses';
+import {
+  BAD_MODEL,
+  BEARER,
+  errorContent,
+  NOT_FOUND,
+  SIGNED_IN_ERRORS,
+  UNKNOWN_MODEL,
+} from './responses';
 
 const COLUMNS =
   'id, title, pinned, archived_at, project_id, model_preference, created_at, updated_at';
@@ -45,6 +53,9 @@ type SearchRow = ConversationRow & { snippet: string | null };
 
 const NOT_FOUND_MESSAGE = 'Conversation not found.';
 const PROJECT_NOT_FOUND = 'The project does not exist.';
+export const CONVERSATION_LIMIT_REACHED =
+  `You can keep up to ${CONVERSATION_LIMIT.toLocaleString('en-US')} conversations. ` +
+  'Delete some to start a new one.';
 const LEAF_NOT_FOUND = 'That message is not in this conversation.';
 
 function toConversation(row: ConversationRow): Conversation {
@@ -189,6 +200,10 @@ export const createConversationRoute = createRoute({
     ...SIGNED_IN_ERRORS,
     ...BAD_MODEL,
     ...NOT_FOUND,
+    409: {
+      description: 'The most conversations one person may keep (5,000).',
+      content: errorContent,
+    },
   },
 });
 
@@ -309,6 +324,9 @@ export function conversationRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEn
       })
       .select(COLUMNS)
       .single();
+    if (error?.message === 'conversation_limit_reached') {
+      throw new AppError('conflict', CONVERSATION_LIMIT_REACHED);
+    }
     // A project id that is not the caller's fails the composite foreign key: "not found".
     if (error) throw dbFailure(error, status, { notFound: PROJECT_NOT_FOUND });
     return c.json(toConversation(data), 201);

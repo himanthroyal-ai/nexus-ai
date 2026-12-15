@@ -6,6 +6,7 @@ import {
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
+import { CONVERSATION_LIMIT_REACHED } from '../src/routes/conversations';
 import {
   createTestKeys,
   interceptFetch,
@@ -235,6 +236,24 @@ describe('conversation by id', () => {
     expect(response.status).toBe(404);
     expect(ErrorEnvelopeSchema.parse(await response.json()).error.message).toBe(
       'The project does not exist.',
+    );
+  });
+
+  it('says so when the caller already keeps the most conversations', async () => {
+    interceptFetch(() =>
+      json(
+        { code: 'P0001', message: 'conversation_limit_reached', details: null },
+        { status: 400 },
+      ),
+    );
+    const response = await call('', { method: 'POST', body: JSON.stringify({}) });
+    expect(response.status).toBe(409);
+    expect(ErrorEnvelopeSchema.parse(await response.json()).error).toMatchObject({
+      code: 'conflict',
+      message: CONVERSATION_LIMIT_REACHED,
+    });
+    expect(CONVERSATION_LIMIT_REACHED).toBe(
+      'You can keep up to 5,000 conversations. Delete some to start a new one.',
     );
   });
 });

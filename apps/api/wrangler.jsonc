@@ -41,13 +41,15 @@
   "triggers": { "crons": ["7 * * * *"] },
   // Per user, at most 10 answers started a minute (SECURITY §8), so one person's burst can't use
   // up the models' per-minute limits for everyone; at most 6 recordings transcribed a minute,
-  // of Groq's 20 for everyone; and at most 3 data downloads or account deletions a minute, each
-  // a heavy query. The counts are approximate and kept per Cloudflare location; they work on the
+  // of Groq's 20 for everyone; at most 3 data downloads or account deletions a minute, each
+  // a heavy query; and at most 10 new memory texts a minute, each indexed from the embedding
+  // allowance everyone shares. The counts are approximate and kept per Cloudflare location; they work on the
   // Free plan (FREE_TIER_MATRIX §6).
   "ratelimits": [
     { "name": "TURN_LIMITER", "namespace_id": "4001", "simple": { "limit": 10, "period": 60 } },
     { "name": "SPEECH_LIMITER", "namespace_id": "4002", "simple": { "limit": 6, "period": 60 } },
     { "name": "ACCOUNT_LIMITER", "namespace_id": "4003", "simple": { "limit": 3, "period": 60 } },
+    { "name": "MEMORY_LIMITER", "namespace_id": "4004", "simple": { "limit": 10, "period": 60 } },
   ],
   // Workers AI (FREE_TIER_MATRIX §2.3). It always runs on Cloudflare, even in local development,
   // so it needs a Cloudflare login; without one, scripts/wrangler-dev.mjs starts the Worker

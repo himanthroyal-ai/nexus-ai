@@ -269,7 +269,7 @@ Every provider's free quota is **shared by all users** (per project, organizatio
 2. **Cheapest-capable models for side tasks** (titles, summaries, memory extraction): `granite-4.0-h-micro` or `gpt-oss-20b`.
 3. **Fewer model calls:** selective memory extraction, token-budgeted context, and caching repeated work.
 
-**Default fair-share caps** (admin-configurable): 40 messages, 15 web searches, 40 pictures, 15 minutes of speech and 3,000 indexed document passages per user per day, with 25 documents and 50 MB of files per user, and 100 MB of pictures. Caps shrink automatically when remaining global quota is low.
+**Default fair-share caps** (admin-configurable): 40 messages, 15 web searches, 40 pictures, 15 minutes of speech and 3,000 indexed document passages per user per day, with 25 documents and 50 MB of files per user, and 100 MB of pictures. Per minute: 10 answers, 6 recordings, 3 data downloads or deletions and 10 new memory texts. One person keeps at most 5,000 conversations, 500 memories, 50 projects and 50 knowledge bases. Caps shrink automatically when remaining global quota is low.
 
 ## 6. Open questions resolved by measurement (Phase 1 spike / later phases)
 

@@ -88,7 +88,34 @@ _Last updated: 2026-12-15_
     - a conversation read with the secret key;
     - a document renamed with the secret key;
     - a database function deleting a document without checking its owner.
-- [ ] 3. **Abuse and quotas:** every rate limit and daily cap, a provider's 429s, and fair shares of the free allowances.
+- [x] 3. **Abuse and quotas:** built and checked (2026-12-15). Two gaps found and closed; one risk the free plan can't close is written down.
+  - **Gap 1, memory edits:** a memory's new text was indexed with Workers AI before the memory was looked up, with no per-minute limit. A script could spend the embedding allowance everyone shares, even with made-up ids. Now:
+    - the memory is looked up first, as the user, and a memory that isn't theirs (or was replaced) answers 404 without indexing anything;
+    - at most 10 new texts a minute per person count (`MEMORY_LIMITER`, a free rate-limit binding like the other three);
+    - pinning or a new kind indexes nothing and isn't counted.
+    The Memory page already shows the API's message.
+  - **Gap 2, conversations:** each answer was capped by the day, but starting a conversation wasn't, so a script could fill the shared 500 MB database with empty ones. Now there are up to 5,000 per person, archived ones counting (trigger `limit_conversations`, migration `20261216020000`, as for projects). Starting one past that answers 409: "You can keep up to 5,000 conversations. Delete some to start a new one." The chat screen already shows that message.
+  - **Checked by the code, everything else:**
+    - Passages are claimed before they are embedded, so each is embedded once and within the day's 3,000.
+    - Searches, pictures and speech are claimed in the database before any provider is asked.
+    - Health touches no database or model.
+    - A provider's 429 moves the answer on to the next model, holds the limited model back until its reset, and says when to try again once every model's free quota is used. The API's unit tests cover each step.
+    - Fair shares are tested in the database (`07_quota`).
+  - **Accepted, in SECURITY §8:** a flood of requests can use up the free plan's 100,000 Worker and 100,000 Durable Object requests a day, shared by everyone, even unsigned requests. The API then fails until 00:00 UTC, and nothing is billed. Pages and files aren't counted, so they still load. A per-minute limit per person wouldn't stop one script, so the remedy waits for a custom domain (Phase 11): Cloudflare's free rate-limiting rule.
+  - **New tests:**
+    - `e2e/limits.spec.ts`, 5 tests, through the Worker against the real database:
+      - the daily message, picture and passage caps, once used up, refuse before anything is added;
+      - at most 10 memory texts a minute, with pinning not counted;
+      - a made-up memory id answers 404 every time, never touching the count;
+      - at most 3 data downloads a minute;
+      - 5,000 conversations, then room once one is deleted.
+    - `supabase/tests/database/25_conversation_limit.test.sql`, 6 checks: the 5,000th allowed, the next refused, archived ones counting, others unaffected, room after a deletion, and the secret key held to it too.
+    - 5 API unit tests for memory edits and 1 for the conversation cap.
+    - The per-minute answer limit was already tried through the Worker (`e2e/account-api.spec.ts`).
+  - **Checked by planting bugs:**
+    - 4 of 4 caught by the unit tests: the lookup, the limit, the refusal and the replaced-memory filter, each removed in turn.
+    - 3 of 3 caught by the real-stack test: the limit removed, indexing before the lookup, and the conversation cap dropped.
+  - **The full list of limits,** each with the test that covers it, goes into TEST_REPORT.md (task 10).
 - [ ] 4. **Hostile inputs:** SSRF cases not yet covered, malformed files (broken PDFs, zip bombs, oversized CSVs, the wrong file type), and malformed request bodies.
 - [ ] 5. **Headers, CSP, dependencies and secrets:** checked on every page and API response; a dependency audit; the secret scan.
 - [ ] 6. **Prompt injection, measured:** direct and indirect attacks and memory poisoning, with a threshold on the attack success rate. The live part uses Groq, so it runs after Phase 8's live checks, with the measurement of known issue 15.
