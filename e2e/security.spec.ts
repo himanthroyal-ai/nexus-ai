@@ -2,14 +2,20 @@ import type { Browser, Page } from '@playwright/test';
 import { ErrorEnvelopeSchema } from '@nexus/shared';
 import { expect as baseExpect, signInAs, test } from './fixtures';
 import { seriousViolations, useTheme } from './support/accessibility';
-import { asUser, refreshTokenWorks, signInAgain, type TestUser } from './support/supabase';
+import {
+  asUser,
+  banTestUser,
+  refreshTokenWorks,
+  signInAgain,
+  type TestUser,
+} from './support/supabase';
 import { totpCode } from './support/totp';
 
 /*
  * Settings → Security, end to end (Phase 9): two-factor sign-in with an authenticator app, and
  * signing out every other device. Each test also checks that the API and the database (not
  * just the page) refuse what they should: a token that skipped the second factor, and a
- * signed-out device's token that hasn't expired yet.
+ * signed-out device's token that hasn't expired yet, and a banned account's (Phase 10).
  */
 
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -132,6 +138,27 @@ test.describe('security settings', () => {
     // This device carries on.
     const mine = await request.get('/api/v1/me', { headers: { authorization: member.bearer } });
     expect(mine.status()).toBe(200);
+  });
+
+  test('a banned account gets nothing, though its token has not expired (Phase 10)', async ({
+    member,
+    request,
+  }) => {
+    const before = await request.get('/api/v1/me', { headers: { authorization: member.bearer } });
+    expect(before.status()).toBe(200);
+
+    await banTestUser(member);
+
+    // Auth stops the refresh token; the database refuses the access token at once.
+    const me = await request.get('/api/v1/me', { headers: { authorization: member.bearer } });
+    expect(me.status()).toBe(401);
+    expect(await (await asUser(member, '/profiles?select=id')).json()).toEqual([]);
+    const write = await asUser(member, '/projects', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'While banned' }),
+    });
+    expect(write.status).toBe(403);
+    expect(await refreshTokenWorks(member.session.refresh_token)).toBe(false);
   });
 
   for (const theme of ['dark', 'light'] as const) {

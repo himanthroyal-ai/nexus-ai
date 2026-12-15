@@ -17,6 +17,7 @@ import { fetchMe } from '@/lib/api';
 import { authClient } from '@/lib/auth';
 import { forgetDocumentFiles } from '@/lib/documents/file-cache';
 import { forgetPictureFiles } from '@/lib/images/file-cache';
+import { forgetStoredProject } from '@/lib/project-choice';
 import { AUTH_CONFIGURED } from '@/lib/config';
 import { needsSecondFactor } from '@/lib/two-factor';
 
@@ -101,6 +102,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Files kept in this browser belong to whoever is signed in, and no one else.
       void forgetDocumentFiles(next?.user.id);
       void forgetPictureFiles(next?.user.id);
+      // So does the project chosen last: signed out, nothing of the account stays here.
+      if (next === null) forgetStoredProject();
     });
     return () => {
       data.subscription.unsubscribe();

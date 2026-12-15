@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { ApiError, apiRequest, type RequestOptions } from '@/lib/api';
 
 export { PROJECT_NAME_MAX_CHARS };
+export { storedProject, storeProject } from '@/lib/project-choice';
 
 const projectPath = (id: string) => `/api/v1/projects/${encodeURIComponent(id)}`;
 
@@ -55,29 +56,4 @@ export function nameProblem(error: unknown): string {
     return error.body.message;
   }
   return 'That didn’t work. Check your connection and try again.';
-}
-
-// ── The chosen project, remembered on this device ──────────────────────────────────────────
-
-const STORAGE_KEY = 'nexus-project';
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** The project chosen last time on this device: its id, or null for Personal. */
-export function storedProject(): string | null {
-  try {
-    const value = localStorage.getItem(STORAGE_KEY);
-    return value !== null && UUID.test(value) ? value : null;
-  } catch {
-    // Storage may be blocked; Personal it is.
-    return null;
-  }
-}
-
-export function storeProject(id: string | null): void {
-  try {
-    if (id === null) localStorage.removeItem(STORAGE_KEY);
-    else localStorage.setItem(STORAGE_KEY, id);
-  } catch {
-    // Not remembered; the choice still holds until the page is left.
-  }
 }

@@ -13,6 +13,14 @@
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,
+    // Only our own log lines (src/log.ts). Cloudflare's invocation log for each request would
+    // keep its query string (the words of a chat search), its headers and the client's IP
+    // address (cf-connecting-ip), which SECURITY §12 says are never logged. Our `request` line
+    // has the path, status and time instead.
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false,
+    },
   },
   "assets": {
     "directory": "../web/out",

@@ -159,9 +159,16 @@ test.describe('every file of the build', () => {
     expect(pages.length).toBeGreaterThanOrEqual(14);
   });
 
-  test('does not include the hosting’s settings, or source code', async ({ request }) => {
+  test('does not include the hosting’s settings, source code or git’s files', async ({
+    request,
+  }) => {
     expect((await request.get('/_headers')).status()).toBe(404);
     expect(builtFiles().filter((file) => /\.(ts|tsx|map)$/u.test(file))).toEqual([]);
+    // OWASP ASVS V13.4.1: no source control metadata (Phase 10).
+    expect(builtFiles().filter((file) => /(^|\/)\.(git|svn|hg)(\/|$)/u.test(file))).toEqual([]);
+    for (const path of ['/.git/HEAD', '/.git/config', '/.gitignore']) {
+      expect((await request.get(path)).status(), path).toBe(404);
+    }
   });
 });
 

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from '@/components/auth/auth-provider';
 import { SecondFactorPanel } from '@/components/auth/second-factor-panel';
+import { storedProject, storeProject } from '@/lib/project-choice';
 import type * as TwoFactorModule from '@/lib/two-factor';
 
 type Listener = (event: string, session: Session | null) => void;
@@ -100,6 +101,25 @@ describe('AuthProvider and the second factor', () => {
     expect(screen.getByTestId('status').textContent).toBe('signed_in');
     emit('TOKEN_REFRESHED', session({ mfa_enrolled: true, aal: 'aal1' }));
     expect(screen.getByTestId('status').textContent).toBe('second_factor');
+  });
+});
+
+describe('AuthProvider and what this browser keeps', () => {
+  it('forgets the project chosen last when the account signs out, not before', () => {
+    api.fetchMe.mockReturnValue(new Promise(() => undefined));
+    render(
+      <AuthProvider>
+        <Status />
+      </AuthProvider>,
+    );
+    emit('INITIAL_SESSION', session({ mfa_enrolled: false, aal: 'aal1' }));
+    storeProject('0b6a3c1e-8f2d-4c5b-9a7e-1d2c3b4a5f60');
+    emit('TOKEN_REFRESHED', session({ mfa_enrolled: false, aal: 'aal1' }));
+    expect(storedProject()).toBe('0b6a3c1e-8f2d-4c5b-9a7e-1d2c3b4a5f60');
+
+    emit('SIGNED_OUT', null);
+    expect(screen.getByTestId('status').textContent).toBe('signed_out');
+    expect(localStorage.getItem('nexus-project')).toBeNull();
   });
 });
 

@@ -1,6 +1,14 @@
 import { ErrorEnvelopeSchema, MeResponseSchema } from '@nexus/shared';
 import { env } from 'cloudflare:workers';
-import { errors, SignJWT, UnsecuredJWT, type JWTVerifyGetKey } from 'jose';
+import {
+  errors,
+  exportJWK,
+  generateKeyPair,
+  SignJWT,
+  UnsecuredJWT,
+  type JWTHeaderParameters,
+  type JWTVerifyGetKey,
+} from 'jose';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
 import {
@@ -155,9 +163,37 @@ describe('requireUser: refused tokens', () => {
     );
   });
 
+  /** A token signed by a key of the sender's own, whose header says where to find it. */
+  async function selfKeyedToken(
+    header: (publicKey: Record<string, unknown>) => Partial<JWTHeaderParameters>,
+  ): Promise<string> {
+    const own = await generateKeyPair('ES256', { extractable: true });
+    const publicKey = { ...(await exportJWK(own.publicKey)) };
+    return new SignJWT({ role: 'authenticated', aal: 'aal1', mfa_enrolled: false })
+      .setProtectedHeader({ alg: 'ES256', kid: 'test-key', ...header(publicKey) })
+      .setSubject(USER_ID)
+      .setIssuer(`${PROJECT_URL}/auth/v1`)
+      .setAudience('authenticated')
+      .setExpirationTime('1h')
+      .sign(own.privateKey);
+  }
+
   const refused: [string, () => Promise<string>][] = [
     ['signed by an untrusted key', () => signToken(keys, { key: keys.strangerKey })],
     ['naming an unknown key id', () => signToken(keys, { kid: 'other-key' })],
+    [
+      'that is not valid yet (nbf an hour from now)',
+      () => signToken(keys, { claims: { nbf: Math.floor(Date.now() / 1000) + 3600 } }),
+    ],
+    ['carrying its own key in its header (jwk)', () => selfKeyedToken((jwk) => ({ jwk }))],
+    [
+      'naming its own key set (jku), which is never fetched',
+      () => selfKeyedToken(() => ({ jku: 'https://keys.example.test/jwks.json' })),
+    ],
+    [
+      'naming its own certificate (x5u), which is never fetched',
+      () => selfKeyedToken(() => ({ x5u: 'https://keys.example.test/cert.pem' })),
+    ],
     ['from another issuer', () => signToken(keys, { issuer: 'https://evil.supabase.co/auth/v1' })],
     ['for another audience', () => signToken(keys, { audience: 'service' })],
     ['with the anon role', () => signToken(keys, { claims: { role: 'anon' } })],

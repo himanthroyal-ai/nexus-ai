@@ -131,6 +131,7 @@ All tables have RLS **enabled**; `anon` has no grants on any application table.
 
 **Signed-in sessions only** *(Phase 9)*: on top of the matrix, every table in `public` and `storage.objects` has one more policy, `restrictive` and for every command, so it applies whatever the others allow. It lets a token through only while `private.session_allowed()` holds:
 - the session its `session_id` names still exists in `auth.sessions`, belongs to its `sub` and hasn't passed `not_after`, so a device that was signed out gets nothing, though its access token lasts up to an hour more;
+- *(Phase 10)* its user still exists in `auth.users`, isn't banned (`banned_until` unset or past) and isn't deleted (`deleted_at` unset), so a banned account gets nothing at once (migration `20261216040000_banned_accounts.sql`);
 - and the token has passed the second factor (`aal = 'aal2'`), unless the user has no verified factor in `auth.mfa_factors`.
 
 The check runs once per statement. A pgTAP test fails when a table in `public` lacks the policy, so a new table can't forget it.

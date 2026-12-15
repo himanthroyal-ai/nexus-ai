@@ -2,12 +2,12 @@
 -- only while its session exists, belongs to its user and hasn't run out, and, for an account
 -- with a verified authenticator app, only after the second factor (aal2). The device list
 -- shows only the caller's own sessions. Auth's hook says in each token whether a second factor
--- is set up, and nobody else can run it.
+-- is set up, and nobody else can run it. A banned or deleted account sees nothing (Phase 10).
 --   K = 20202020-…, L = 21212121-…
 begin;
 \ir _helpers.psql
 
-select plan(28);
+select plan(34);
 
 -- ── fixtures ──────────────────────────────────────────────────────────────────────────────
 select tests.create_user('20202020-2020-4020-8020-202020202020', 'k@example.test');
@@ -81,8 +81,7 @@ select tests.token('20202020-2020-4020-8020-202020202020', 'a0000000-0000-4000-8
 select is(tests.sees_profile(), 0, 'a signed-out device sees nothing, though its token is valid');
 select is(public.session_ok(), false, 'and session_ok says so');
 select throws_ok(
-  $$ insert into public.projects (owner_id, name)
-     values ('20202020-2020-4020-8020-202020202020', 'From a signed-out device') $$,
+  $$ insert into public.projects (name) values ('From a signed-out device') $$,
   '42501', null, 'and can write nothing');
 select is(public.my_sessions(), '[]'::jsonb, 'and lists no devices');
 
@@ -99,8 +98,7 @@ update auth.mfa_factors set status = 'verified' where id = 'f0000000-0000-4000-8
 select tests.token('20202020-2020-4020-8020-202020202020', 'a0000000-0000-4000-8000-000000000001');
 select is(tests.sees_profile(), 0, 'with a verified factor, a first-step (aal1) token sees nothing');
 select throws_ok(
-  $$ insert into public.projects (owner_id, name)
-     values ('20202020-2020-4020-8020-202020202020', 'Before the code') $$,
+  $$ insert into public.projects (name) values ('Before the code') $$,
   '42501', null, 'and can write nothing');
 select is(public.session_ok(), false, 'and session_ok says so');
 
@@ -109,6 +107,9 @@ select is(tests.sees_profile(), 0, 'nor does a token naming no assurance level')
 
 select tests.token('20202020-2020-4020-8020-202020202020', 'a0000000-0000-4000-8000-000000000001', 'aal2');
 select is(tests.sees_profile(), 1, 'after the code (aal2) it sees its profile again');
+select lives_ok(
+  $$ insert into public.projects (name) values ('After the code') $$,
+  'and can write (so the refused writes above are the session rule''s doing)');
 
 select tests.token('21212121-2121-4121-8121-212121212121', 'a0000000-0000-4000-8000-000000000003');
 select is(tests.sees_profile(), 1, 'another user''s factor asks nothing of L');
@@ -134,6 +135,29 @@ select is(
   'a device is described without its address');
 select is(public.my_sessions() -> 0 ->> 'user_agent',
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143.0', 'with its browser');
+
+-- ── a banned account (Phase 10) ───────────────────────────────────────────────────────────
+-- Banning stops the refresh token; the access token held must stop working too.
+select tests.act_as_owner();
+update auth.users set banned_until = now() + interval '1 day' where id = '21212121-2121-4121-8121-212121212121';
+select tests.token('21212121-2121-4121-8121-212121212121', 'a0000000-0000-4000-8000-000000000003');
+select is(tests.sees_profile(), 0, 'a banned account sees nothing, though its session exists');
+select is(public.session_ok(), false, 'and session_ok says so');
+select throws_ok(
+  $$ insert into public.projects (name) values ('While banned') $$,
+  '42501', null, 'and can write nothing');
+
+select tests.act_as_owner();
+update auth.users set banned_until = now() - interval '1 minute' where id = '21212121-2121-4121-8121-212121212121';
+select tests.token('21212121-2121-4121-8121-212121212121', 'a0000000-0000-4000-8000-000000000003');
+select is(tests.sees_profile(), 1, 'once the ban has run out, it sees its profile again');
+
+select tests.act_as_owner();
+update auth.users set banned_until = null, deleted_at = now() where id = '21212121-2121-4121-8121-212121212121';
+select tests.token('21212121-2121-4121-8121-212121212121', 'a0000000-0000-4000-8000-000000000003');
+select is(tests.sees_profile(), 0, 'an account Auth has deleted (soft delete) sees nothing');
+select tests.act_as_owner();
+update auth.users set deleted_at = null where id = '21212121-2121-4121-8121-212121212121';
 
 -- ── Auth's hook ───────────────────────────────────────────────────────────────────────────
 -- Run as the owner here (tests can't become supabase_auth_admin); Auth's right to run it is

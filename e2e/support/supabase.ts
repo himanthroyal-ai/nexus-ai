@@ -133,6 +133,16 @@ export async function deleteTestUser(user: TestUser): Promise<void> {
   }
 }
 
+/** Bans the user in Supabase Auth, as the operator would in the dashboard. */
+export async function banTestUser(user: TestUser, duration = '24h'): Promise<void> {
+  const response = await authRequest(
+    `/admin/users/${user.id}`,
+    { method: 'PUT', body: JSON.stringify({ ban_duration: duration }) },
+    localSupabase().secretKey,
+  );
+  if (!response.ok) throw new Error(`Could not ban a test user: ${String(response.status)}`);
+}
+
 /** Whether Auth still has the user (an account deleted from Settings has none). */
 export async function userExists(user: TestUser): Promise<boolean> {
   const response = await authRequest(`/admin/users/${user.id}`, {}, localSupabase().secretKey);
