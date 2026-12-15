@@ -46,6 +46,8 @@ jobs:
       - run: pnpm format:check
       - run: pnpm test:coverage
       - run: pnpm build
+      - name: Pages stay within their weight budget
+        run: pnpm --filter @nexus/web weight
 
   # One job for everything that needs the local Supabase stack, so its images are pulled once.
   e2e:

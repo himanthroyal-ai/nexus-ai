@@ -1,9 +1,8 @@
 'use client';
 
 import type { Citation } from '@nexus/shared';
-import { Component, memo, useMemo, type ReactNode } from 'react';
+import { Component, memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components, type Options } from 'react-markdown';
-import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
 import { remarkCitations } from '@/lib/chat/citations';
 import { CodeBlock, RunnableContext } from './code-block';
@@ -83,11 +82,50 @@ const COMPONENTS: Components = {
 
 const REMARK_PLUGINS: Options['remarkPlugins'] = [remarkGfm];
 const NO_CITATIONS: readonly Citation[] = [];
-// Only code blocks that name their language are highlighted; `detect` stays off.
-const HIGHLIGHT: Options['rehypePlugins'] = [
-  [rehypeHighlight, { plainText: ['txt', 'text', 'plaintext'] }],
-];
 const NONE: Options['rehypePlugins'] = [];
+
+/**
+ * The highlighter: highlight.js's common languages, about 54 KB gzipped, a third of the chat
+ * page's own code. It loads with the first written answer that has a fenced code block, not with
+ * the page, and once for every answer after it. Only code blocks that name their language are
+ * highlighted; `detect` stays off. If it can't load, code is shown as it is.
+ */
+let highlighter: Options['rehypePlugins'] | undefined;
+let loadingHighlighter: Promise<Options['rehypePlugins'] | undefined> | undefined;
+
+function loadHighlighter(): Promise<Options['rehypePlugins'] | undefined> {
+  loadingHighlighter ??= import('rehype-highlight').then(
+    ({ default: rehypeHighlight }) => {
+      highlighter = [[rehypeHighlight, { plainText: ['txt', 'text', 'plaintext'] }]];
+      return highlighter;
+    },
+    () => {
+      // Tried again by the next answer that needs it.
+      loadingHighlighter = undefined;
+      return undefined;
+    },
+  );
+  return loadingHighlighter;
+}
+
+/** A fenced code block: the only kind that names a language. */
+const FENCE = /^ {0,3}(?:```|~~~)/mu;
+
+/** The highlighter's plugins once loaded, asking for them when `wanted`. */
+function useHighlighter(wanted: boolean): Options['rehypePlugins'] | undefined {
+  const [plugins, setPlugins] = useState(highlighter);
+  useEffect(() => {
+    if (!wanted || plugins) return;
+    let current = true;
+    void loadHighlighter().then((loaded) => {
+      if (current && loaded) setPlugins(loaded);
+    });
+    return () => {
+      current = false;
+    };
+  }, [wanted, plugins]);
+  return plugins;
+}
 
 interface MarkdownProps {
   readonly text: string;
@@ -125,6 +163,7 @@ export const Markdown = memo(function Markdown({
     () => ({ byNumber: cited.byNumber, onOpen: onOpenSource }),
     [cited.byNumber, onOpenSource],
   );
+  const highlight = useHighlighter(!streaming && FENCE.test(text));
   return (
     <MarkdownBoundary text={text} fallback={<p className="whitespace-pre-wrap">{text}</p>}>
       <CitationsProvider value={context}>
@@ -133,7 +172,7 @@ export const Markdown = memo(function Markdown({
           <div className="markdown" data-streaming={streaming ? '' : undefined}>
             <ReactMarkdown
               remarkPlugins={cited.plugins}
-              rehypePlugins={streaming ? NONE : HIGHLIGHT}
+              rehypePlugins={streaming || !highlight ? NONE : highlight}
               components={COMPONENTS}
             >
               {text}

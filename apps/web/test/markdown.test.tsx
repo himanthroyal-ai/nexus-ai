@@ -56,12 +56,19 @@ describe('Markdown', () => {
     expect(links[0]?.getAttribute('rel')).toBe('noopener noreferrer nofollow');
   });
 
-  it('labels a code block with its language, and highlights it once the answer is written', () => {
+  it('labels a code block with its language, and highlights it once the answer is written', async () => {
     const text = '```ts\nconst answer = 42;\n```';
 
+    // The highlighter loads with the first answer that needs it: the code shows plain until then.
     const highlighted = show(text);
     expect(highlighted.querySelector('.code-block-header span')?.textContent).toBe('ts');
-    expect(highlighted.querySelector('.hljs-keyword')?.textContent).toBe('const');
+    expect(highlighted.querySelector('pre')?.textContent).toBe('const answer = 42;\n');
+    await waitFor(() => {
+      expect(highlighted.querySelector('.hljs-keyword')?.textContent).toBe('const');
+    });
+    cleanup();
+    // Loaded once, it highlights the next answer straight away.
+    expect(show(text).querySelector('.hljs-keyword')?.textContent).toBe('const');
     cleanup();
 
     const streaming = show(text, true);
