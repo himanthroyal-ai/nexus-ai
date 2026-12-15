@@ -1,6 +1,6 @@
 'use client';
 
-import { MenuIcon, PanelLeftOpenIcon } from 'lucide-react';
+import { MenuIcon, PanelLeftOpenIcon, SearchIcon } from 'lucide-react';
 import type { Ref } from 'react';
 import { HealthIndicator } from '@/components/status/health-indicator';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import { AccountMenu } from './account-menu';
 import { BrandWordmark } from './brand';
+import { Keys } from './command-palette';
 import { SIDEBAR_ID } from './constants';
 
 interface TopBarProps {
@@ -17,6 +18,7 @@ interface TopBarProps {
   expandButtonRef: Ref<HTMLButtonElement>;
   onExpandSidebar: () => void;
   onOpenDrawer: () => void;
+  onOpenSearch: () => void;
 }
 
 export function TopBar({
@@ -25,6 +27,7 @@ export function TopBar({
   expandButtonRef,
   onExpandSidebar,
   onOpenDrawer,
+  onOpenSearch,
 }: TopBarProps) {
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-4">
@@ -66,6 +69,29 @@ export function TopBar({
       <BrandWordmark className={cn(!sidebarCollapsed && 'md:hidden')} />
 
       <div className="ml-auto flex items-center gap-1.5">
+        {/* The palette also opens with Ctrl/⌘ + K. On a phone, the button is an icon. */}
+        <Button
+          variant="outline"
+          size="sm"
+          className="hidden text-muted-foreground sm:inline-flex"
+          aria-haspopup="dialog"
+          aria-keyshortcuts="Control+K Meta+K"
+          onClick={onOpenSearch}
+        >
+          <SearchIcon aria-hidden="true" />
+          Search
+          <Keys keys={['mod', 'K']} className="ml-2" aria-hidden />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="sm:hidden"
+          aria-label="Search"
+          aria-haspopup="dialog"
+          onClick={onOpenSearch}
+        >
+          <SearchIcon aria-hidden="true" />
+        </Button>
         <HealthIndicator />
         <ThemeToggle />
         <AccountMenu />

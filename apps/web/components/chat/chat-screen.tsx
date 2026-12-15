@@ -87,6 +87,8 @@ interface FirstMessage {
   readonly web: WebChoice;
   /** Pictures it sends. */
   readonly pictures: readonly ReadyPicture[];
+  /** Whether the message box had focus: the conversation's screen gives it back. */
+  readonly focused: boolean;
 }
 
 /** New conversations, handed from the new-chat screen to the conversation's own screen. */
@@ -345,6 +347,8 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     if (conversationId === null || first === undefined || firstSent.current) return;
     firstSent.current = true;
     firstMessages.delete(conversationId);
+    // A new screen has a new message box: keyboard users keep their place, to press Esc or type on.
+    if (first.focused) composerRef.current?.focus();
     const id = conversationId;
     const { content } = first;
     const documents = requestScope(first.documents);
@@ -388,6 +392,8 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
   }, [thread, state.turn]);
 
   const startConversation = async (content: string) => {
+    // Taken before the box is busy, which can take focus from it.
+    const focused = document.activeElement === composerRef.current;
     setCreating(true);
     // Taken now, so a picture removed while the conversation is created can't be sent.
     const sent = pictures.take();
@@ -406,6 +412,7 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
         documents: docs.choice,
         web,
         pictures: sent,
+        focused,
       });
       router.replace(`/chat?id=${conversation.id}`);
     } catch (error) {

@@ -10,7 +10,9 @@ import { HealthProvider } from '@/components/status/health-context';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { UsageProvider } from '@/components/usage/usage-context';
 import { cn } from '@/lib/utils';
+import { CommandPalette } from './command-palette';
 import { SIDEBAR_ID } from './constants';
+import { ShortcutsDialog } from './shortcuts-dialog';
 import { SidebarContent } from './sidebar';
 import { TopBar } from './top-bar';
 
@@ -24,9 +26,24 @@ function isEditable(target: EventTarget | null): boolean {
   );
 }
 
+/**
+ * Whether a dialog other than the search palette is open: shortcuts then wait for it. One still
+ * fading out after closing doesn't count.
+ */
+function otherDialogOpen(): boolean {
+  return (
+    document.querySelector(
+      '[role="dialog"][data-state="open"]:not([data-palette]), ' +
+        '[role="alertdialog"][data-state="open"]',
+    ) !== null
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const sidebarRef = useRef<HTMLElement>(null);
   const expandButtonRef = useRef<HTMLButtonElement>(null);
   const collapseButtonRef = useRef<HTMLButtonElement>(null);
@@ -46,8 +63,24 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     const desktop = window.matchMedia(DESKTOP_QUERY);
 
-    // Ctrl/⌘ + B toggles the sidebar, except while typing. Ctrl/⌘ + Shift + O starts a new chat.
+    // Ctrl/⌘ + K opens and closes the search palette, even while typing. "?" lists the shortcuts,
+    // except while typing. Ctrl/⌘ + B toggles the sidebar, except while typing.
+    // Ctrl/⌘ + Shift + O starts a new chat.
     const onKeyDown = (event: KeyboardEvent) => {
+      const mod = event.ctrlKey || event.metaKey;
+      if (event.key.toLowerCase() === 'k' && mod && !event.shiftKey && !event.altKey) {
+        if (otherDialogOpen()) return;
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
+      if (event.key === '?' && !mod && !event.altKey) {
+        if (isEditable(event.target) || otherDialogOpen()) return;
+        event.preventDefault();
+        setPaletteOpen(false);
+        setShortcutsOpen(true);
+        return;
+      }
       if (
         event.key.toLowerCase() === 'o' &&
         (event.ctrlKey || event.metaKey) &&
@@ -140,6 +173,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                     onOpenDrawer={() => {
                       setDrawerOpen(true);
                     }}
+                    onOpenSearch={() => {
+                      setPaletteOpen(true);
+                    }}
                   />
                   <main
                     id="main"
@@ -150,6 +186,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </main>
                 </div>
               </div>
+
+              <CommandPalette
+                open={paletteOpen}
+                onOpenChange={setPaletteOpen}
+                onShowShortcuts={() => {
+                  setShortcutsOpen(true);
+                }}
+              />
+              <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
             </UsageProvider>
           </DocumentsProvider>
         </ConversationsProvider>

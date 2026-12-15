@@ -173,4 +173,14 @@ describe('MemoryScreen', () => {
 
     expect(await screen.findByText('Prefers metric units')).toBeTruthy();
   });
+
+  it('starts with the search the palette found a memory by', async () => {
+    render(<MemoryScreen initialQuery="dog" />);
+
+    expect(await screen.findByText('Has a dog named Bruno')).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search memories' }).value).toBe(
+      'dog',
+    );
+    expect(screen.queryByText('Prefers metric units')).toBeNull();
+  });
 });

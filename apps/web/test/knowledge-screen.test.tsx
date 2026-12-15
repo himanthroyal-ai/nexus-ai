@@ -75,10 +75,10 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function renderScreen() {
+function renderScreen(props: Parameters<typeof KnowledgeScreen>[0] = {}) {
   return render(
     <DocumentsProvider>
-      <KnowledgeScreen />
+      <KnowledgeScreen {...props} />
     </DocumentsProvider>,
   );
 }
@@ -274,5 +274,31 @@ describe('KnowledgeScreen', () => {
       { from: 0, limit: 20 },
       expect.anything(),
     );
+  });
+
+  it('opens with the document the palette chose, and says when it is closed', async () => {
+    files.documentFile.mockReturnValue(new Promise(() => undefined));
+    const onRequestDone = vi.fn();
+    renderScreen({ requested: HANDBOOK.id, onRequestDone });
+
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByText('handbook')).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    expect(onRequestDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens no document that isn’t ready, or isn’t there', async () => {
+    api.listDocuments.mockResolvedValue({
+      documents: [doc(3, 'draft', { status: 'embedding' }), HANDBOOK],
+      limits: LIMITS,
+    });
+    const { unmount } = renderScreen({ requested: doc(3, 'draft').id });
+    expect(await screen.findByText('handbook')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    unmount();
+
+    renderScreen({ requested: '00000000-0000-4000-8000-0000000000ff' });
+    expect(await screen.findByText('handbook')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

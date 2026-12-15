@@ -9,6 +9,7 @@ import {
   rateAnswer,
   regenerateAnswer,
   saveActiveLeaf,
+  searchConversations,
   sendMessage,
   stopAnswer,
   updateConversation,
@@ -319,5 +320,24 @@ describe('choosing a model, and the daily count', () => {
     await expect(fetchUsage()).resolves.toEqual(usage);
     expect(calls[0]?.url).toBe('/api/v1/me/usage');
     expect(calls[0]?.init.method).toBe('GET');
+  });
+});
+
+describe('searchConversations', () => {
+  it('asks for the words, and for no more than a limit when given one', async () => {
+    const calls = answerWith(
+      () => json({ items: [] }),
+      () => json({ items: [] }),
+    );
+
+    await expect(searchConversations('tide tables')).resolves.toEqual({ items: [] });
+    await searchConversations('tide', { limit: 6 });
+
+    expect(calls.map((call) => call.url)).toEqual([
+      '/api/v1/conversations/search?q=tide+tables',
+      '/api/v1/conversations/search?q=tide&limit=6',
+    ]);
+    // The limit goes in the address, not to fetch.
+    expect(calls[1]?.init).not.toHaveProperty('limit');
   });
 });

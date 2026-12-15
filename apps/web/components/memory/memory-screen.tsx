@@ -2,6 +2,7 @@
 
 import { MEMORY_LIMIT, type MemoryItem, type PreferencesPatch } from '@nexus/shared';
 import { BrainIcon, PencilIcon, PinIcon, SearchIcon, Trash2Icon } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
 import { useEffect, useId, useState } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
 import {
@@ -37,12 +38,17 @@ type Load =
  * The memory manager (UI_DESIGN §5): everything NEXUS remembers about the user, by kind, with
  * search, edit, pin, forget and "forget everything", and the switches for memory itself.
  */
-export function MemoryScreen() {
+export function MemoryScreen({
+  initialQuery = '',
+}: {
+  /** What the search starts with: the words the search palette found a memory by. */
+  readonly initialQuery?: string;
+}) {
   const { state: auth, setMe } = useAuth();
   const me = auth.status === 'signed_in' ? auth.me : null;
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [notice, setNotice] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [forgetting, setForgetting] = useState(false);
@@ -448,4 +454,11 @@ function MemoryRow({
       )}
     </li>
   );
+}
+
+/** The memory page: /memory?q=… opens it searching for those words. */
+export function MemoryRoute() {
+  const query = (useSearchParams().get('q') ?? '').slice(0, 200);
+  // A new search from the palette starts the page again with it.
+  return <MemoryScreen key={query} initialQuery={query} />;
 }

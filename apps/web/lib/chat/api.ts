@@ -47,13 +47,18 @@ export function listConversations(
 /** Conversations whose title contains `text`, or whose messages contain its words. */
 export function searchConversations(
   text: string,
-  options?: RequestOptions,
+  options?: RequestOptions & {
+    /** The most to find; the server's default is 20. */
+    readonly limit?: number;
+  },
 ): Promise<ConversationSearch> {
   const query = new URLSearchParams({ q: text });
+  const { limit, ...request } = options ?? {};
+  if (limit !== undefined) query.set('limit', String(limit));
   return apiRequest(
     `/api/v1/conversations/search?${query.toString()}`,
     ConversationSearchSchema,
-    options,
+    request,
   );
 }
 

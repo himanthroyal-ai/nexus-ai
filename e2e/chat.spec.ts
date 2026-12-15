@@ -97,6 +97,31 @@ test.describe('chat', () => {
     await expect(answer).toHaveText(written ?? '');
   });
 
+  test('Esc in the message box stops the answer, and ↑ edits the last message', async ({
+    memberPage: page,
+  }) => {
+    await page.goto('/chat');
+    await ask(page, '[[slow]] Tell me a long story');
+    await expect(anyAnswer(page)).toBeVisible();
+    await expect(composer(page)).toBeFocused();
+
+    await composer(page).press('Escape');
+    await expect(page.getByText('Stopped.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Send message' })).toBeVisible();
+
+    // ↑ edits only from an empty box: with words in it, it moves in them.
+    const edit = page.getByRole('textbox', { name: 'Edit your message' });
+    await composer(page).fill('a draft');
+    await composer(page).press('ArrowUp');
+    await expect(edit).toHaveCount(0);
+    await composer(page).fill('');
+    await composer(page).press('ArrowUp');
+    await expect(edit).toHaveValue('[[slow]] Tell me a long story');
+    await expect(edit).toBeFocused();
+    await edit.press('Escape');
+    await expect(edit).toHaveCount(0);
+  });
+
   test('writes a new answer and switches between versions', async ({ memberPage: page }) => {
     await page.goto('/chat');
     await ask(page, 'Hello there');

@@ -2,6 +2,7 @@
 
 import type { DocumentItem, KnowledgeBase } from '@nexus/shared';
 import { LibraryBigIcon, UploadIcon } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertDialog,
@@ -30,7 +31,15 @@ type Confirm =
  * The Knowledge page (UI_DESIGN §6): the documents NEXUS answers from, with live progress while
  * files are added, their status and passages, and the knowledge bases that group them.
  */
-export function KnowledgeScreen() {
+export function KnowledgeScreen({
+  requested = null,
+  onRequestDone,
+}: {
+  /** A document to show at once: the one chosen in the search palette. */
+  readonly requested?: string | null;
+  /** Called when that document is closed. */
+  readonly onRequestDone?: () => void;
+}) {
   const documents = useDocuments();
   const { library, load } = documents;
   const [shown, setShown] = useState<string | null>(null);
@@ -88,6 +97,14 @@ export function KnowledgeScreen() {
   );
   const ready = library.status === 'ready' ? library : null;
   const shownBase = ready?.knowledgeBases.find((base) => base.id === shown) ?? null;
+  // The document asked for, once the library has it and it can be read.
+  const asked =
+    requested === null
+      ? null
+      : (ready?.documents.find(
+          (document) => document.id === requested && document.status === 'ready',
+        ) ?? null);
+  const previewed = preview ?? asked;
   const listed = ready
     ? ready.documents.filter(
         (document) => !shownBase || shownBase.documentIds.includes(document.id),
@@ -288,15 +305,16 @@ export function KnowledgeScreen() {
 
       <DocumentViewer
         target={
-          preview && {
-            documentId: preview.id,
-            title: preview.title,
-            description: `${documentFacts(preview)}. Its passages are as NEXUS indexed them to answer from.`,
-            pdf: preview.mimeType === 'application/pdf',
+          previewed && {
+            documentId: previewed.id,
+            title: previewed.title,
+            description: `${documentFacts(previewed)}. Its passages are as NEXUS indexed them to answer from.`,
+            pdf: previewed.mimeType === 'application/pdf',
           }
         }
         onClose={() => {
           setPreview(null);
+          if (requested !== null) onRequestDone?.();
         }}
       />
 
@@ -334,5 +352,19 @@ export function KnowledgeScreen() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+/** The Knowledge page: /knowledge?document=… opens with that document shown. */
+export function KnowledgeRoute() {
+  const router = useRouter();
+  const requested = useSearchParams().get('document');
+  return (
+    <KnowledgeScreen
+      requested={requested}
+      onRequestDone={() => {
+        router.replace('/knowledge');
+      }}
+    />
   );
 }
