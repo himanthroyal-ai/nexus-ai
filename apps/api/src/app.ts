@@ -8,6 +8,7 @@ import type { AuthOptions } from './middleware/auth';
 import { devCors } from './middleware/dev-cors';
 import { requestContext } from './middleware/request-context';
 import { apiSecurityHeaders } from './middleware/security-headers';
+import { storableText } from './middleware/storable-text';
 import { adminRoutes } from './routes/admin';
 import { attachmentRoutes } from './routes/attachments';
 import { conversationRoutes } from './routes/conversations';
@@ -52,6 +53,8 @@ export function createApp(options: AppOptions = {}): OpenAPIHono<AppEnv> {
   const limitBody: MiddlewareHandler<AppEnv> = (c, next) =>
     c.req.path === TRANSCRIPTIONS_PATH ? speechLimit(c, next) : otherLimit(c, next);
   app.use('/api/*', limitBody);
+  // A zero byte or a broken character in any field is refused before the database sees it.
+  app.use('/api/*', storableText());
 
   const v1 = new OpenAPIHono<AppEnv>({ defaultHook: validationHook });
   registerHealthRoutes(v1);

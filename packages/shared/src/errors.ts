@@ -12,6 +12,8 @@ export const ERROR_CODES = [
   'not_found',
   'conflict',
   'payload_too_large',
+  /** The body is not in a type the route takes: JSON, or a recording's audio type. */
+  'unsupported_media_type',
   'rate_limited',
   'quota_exhausted',
   'provider_unavailable',
@@ -30,6 +32,7 @@ export const ERROR_HTTP_STATUS = {
   not_found: 404,
   conflict: 409,
   payload_too_large: 413,
+  unsupported_media_type: 415,
   rate_limited: 429,
   quota_exhausted: 429,
   provider_unavailable: 503,

@@ -407,9 +407,16 @@ async function listKnowledgeBases(db: Db, signal: AbortSignal): Promise<Knowledg
   }));
 }
 
+/** What the query tool answers for a file wider than the browser lets anyone add. */
+export const CSV_TOO_WIDE =
+  `This CSV file has more than ${String(DOCUMENT_LIMITS.maxCsvColumns)} columns, so its rows ` +
+  "can't be read. The user can split it into narrower files.";
+
 /**
  * A CSV file's rows, read as the browser reads it when the file is added (papaparse finds the
  * delimiter), from at most `CSV_READ_BYTES` of it: whole rows only, and `maxCsvRows` at most.
+ * A file wider than `maxCsvColumns`, which the browser refuses, is refused here too: one sent
+ * past the browser would cost seconds of work for each question asked of it.
  */
 export function csvRows(bytes: Uint8Array): {
   readonly rows: readonly (readonly string[])[];
@@ -421,6 +428,9 @@ export function csvRows(bytes: Uint8Array): {
   const limit = DOCUMENT_LIMITS.maxCsvRows;
   // One row past the limit shows whether the file has more.
   const { data } = Papa.parse<string[]>(text, { skipEmptyLines: 'greedy', preview: limit + 1 });
+  if (data.some((row) => row.length > DOCUMENT_LIMITS.maxCsvColumns)) {
+    throw new ToolError(CSV_TOO_WIDE);
+  }
   return {
     rows: data.length > limit ? data.slice(0, limit) : data,
     truncated: cut || data.length > limit,

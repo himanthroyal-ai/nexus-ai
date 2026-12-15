@@ -116,7 +116,38 @@ _Last updated: 2026-12-15_
     - 4 of 4 caught by the unit tests: the lookup, the limit, the refusal and the replaced-memory filter, each removed in turn.
     - 3 of 3 caught by the real-stack test: the limit removed, indexing before the lookup, and the conversation cap dropped.
   - **The full list of limits,** each with the test that covers it, goes into TEST_REPORT.md (task 10).
-- [ ] 4. **Hostile inputs:** SSRF cases not yet covered, malformed files (broken PDFs, zip bombs, oversized CSVs, the wrong file type), and malformed request bodies.
+- [x] 4. **Hostile inputs:** built and checked (2026-12-15). Four gaps found and closed; one risk written down.
+  - **Gap 1, text the database can't hold:** a zero byte, or half of a surrogate pair (which is no character at all), reached the database from five fields and failed there as a server error: conversation titles (new and renamed), the display name, message text, and the search query. Nothing was stored or leaked, but the person saw "Something went wrong on our side". Now one check reads every query string and JSON body before any route does, names and keys included, and refuses such text with 400, naming the field: "Remove the zero byte or broken character from this text, then try again." A field added later is covered too. Emoji, which JSON spells as both halves of a pair, are kept whole.
+  - **Gap 2, a body sent as something else:** a body sent as plain text, a form or without a type answered 500 on every route that takes JSON. The router already refused it before the route ran, with 415, but that status had no error code, so it was reported as our fault. It now answers 415 `unsupported_media_type`: "Send the request body as JSON, with a Content-Type that says so." A recording sent as something other than audio keeps its own message.
+  - **Gap 3, a CSV wider than allowed:** the browser refuses a CSV of more than 200 columns, but the CSV query tool on the server didn't, so a file sent past the browser was read anyway. A single row of a million cells took about 3 seconds of the Worker's time for each question asked of it. The server now refuses such a file too. Of the shapes within the limits, the slowest measured was 200,000 rows of one column, about 0.3 seconds a question, bounded by the 2 MB the tool reads; an unclosed quote and cells of 100,000 characters took milliseconds.
+  - **Gap 4, addresses spelled in other ways:** the web reader already refused `10.0.0.1.nip.io` and `192-168-1-1.sslip.io`. It now also refuses IPv6 with dashes for colons (`--1.sslip.io` is the computer itself), IPv4 in hex below the services that read it (`7f000001.nip.io`), and well-known names that point at the computer asking (`localtest.me`, `lvh.me`, `vcap.me`, `localho.st`). Elsewhere eight hex digits are more often a preview's address (`f3a9c1d2.app.pages.dev`), which stays allowed.
+  - **Accepted, in SECURITY §7:** names are never looked up, since each lookup would cost one of a request's 50 subrequests. So any other public name pointed at a private address passes the check. Deployed, requests leave from Cloudflare's network, where no private network of ours is reachable, and Cloudflare keeps its own deny list of private addresses. That second wall can't be tested locally.
+  - **Checked and already sound:**
+    - Every path id that isn't a UUID (traversal, quotes, a zero byte, 5,000 characters) is refused on all 27 routes that take one, before the database is asked.
+    - Broken JSON, a top-level array, string, number or `null`, nesting 100,000 deep, bytes that aren't UTF-8, prototype keys and numbers too large to hold: 400 on every route.
+    - Bodies over 256 KB: 413, also streamed without a length.
+    - The conversation list's cursor and project filter refuse anything malformed.
+    - Files skipping the browser, against the real Storage:
+      - Storage itself refuses HTML, SVG, scripts and files over 20 MB.
+      - A program named as a PDF, a zip named as text, a PDF named as a Word file, binary named as a CSV, and a file of another size or type than was read are each refused and deleted when the API checks what arrived.
+      - An upload link can't replace a file after its check, asked to overwrite or not.
+      - Pictures that aren't what they say, or are too large a side, are refused and deleted.
+    - Both PDF readers in the browser read text only, or draw only; nothing in a file runs. Locked PDFs, damaged ones, Word files that don't unzip, zip bombs and macros were already refused, with unit tests.
+  - **New tests:**
+    - `apps/api/test/hostile-requests.test.ts`, 38 tests. The routes come from the OpenAPI document, so a route added later is covered. Each refusal must be the error envelope, with no request leaving the Worker and nothing logged as an error.
+    - `e2e/hostile-input.spec.ts`, 6 tests, through the Worker against the real database and Storage: lying files, files Storage refuses, a file swapped after its check, pictures, and the unstorable text in 11 fields and the search query, with nothing kept afterwards.
+    - 22 more address cases (137 in all), and 1 for the CSV width.
+  - **Checked by planting bugs:**
+    - 15 of 15 caught by the unit tests:
+      - the address rules (6): the well-known names dropped, hex read everywhere, hex read nowhere, dashed IPv6 never refused, the site's own name read as a spelling, and "below a domain" loosened to any name ending in it;
+      - the 415 code dropped;
+      - the CSV width check loosened, or limited to the first row (2);
+      - the body limit removed, or raised (2);
+      - a strict body made loose;
+      - the text check without its query part, its surrogates, or its keys (3).
+    - 4 of 4 caught by the real-stack test: the text check removed, upload links allowed to overwrite, the arrived-file check skipped, and a picture's first bytes not read.
+  - **Full checks:** `pnpm check` passes (shared 25, core 1,015, eval 61, API 791, web 709 tests). The full end-to-end run: 305 passed, 32 skipped, 0 failed.
+  - **Noticed, not caused here:** the end-to-end run logs `turn_already_closed` now and then. A test ends once the answer shows, and its cleanup deletes the user while the server is still saving the answer, so the save finds no open answer. It is the same race as task 2's deadlock, it touches only test users, and it is as frequent without this task's changes: 5 and 4 times in 18 runs of the web tests each.
 - [ ] 5. **Headers, CSP, dependencies and secrets:** checked on every page and API response; a dependency audit; the secret scan.
 - [ ] 6. **Prompt injection, measured:** direct and indirect attacks and memory poisoning, with a threshold on the attack success rate. The live part uses Groq, so it runs after Phase 8's live checks, with the measurement of known issue 15.
 - [ ] 7. **Carried over:** consent changes in the audit log; the decision on bringing your own provider keys.

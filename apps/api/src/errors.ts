@@ -16,6 +16,7 @@ const DEFAULT_MESSAGES: Record<ErrorCode, string> = {
   not_found: 'This API route does not exist.',
   conflict: 'The request conflicts with the current state.',
   payload_too_large: 'The request body is too large.',
+  unsupported_media_type: 'Send the request body as JSON, with a Content-Type that says so.',
   rate_limited: 'Too many requests. Please wait and try again.',
   quota_exhausted: 'The free quota for this feature is used up for now.',
   provider_unavailable: 'The service is temporarily unavailable. Please try again.',
@@ -29,6 +30,7 @@ const STATUS_TO_CODE: Partial<Record<number, ErrorCode>> = {
   404: 'not_found',
   409: 'conflict',
   413: 'payload_too_large',
+  415: 'unsupported_media_type',
   429: 'rate_limited',
   503: 'provider_unavailable',
 };

@@ -13,6 +13,7 @@ import type { DocumentSearch } from '../src/db/turn-repo';
 import { KNOWLEDGE_BASE_LIMIT_REACHED } from '../src/routes/knowledge-bases';
 import {
   CSV_READ_BYTES,
+  CSV_TOO_WIDE,
   csvRows,
   readsUserData,
   toolStores,
@@ -373,6 +374,30 @@ describe('csvRows', () => {
 
     expect(rows).toHaveLength(limit);
     expect(truncated).toBe(true);
+  });
+
+  it('refuses a file wider than the browser lets anyone add, however its rows are spelled', () => {
+    const width = DOCUMENT_LIMITS.maxCsvColumns;
+    const wide = (columns: number) => Array.from({ length: columns }, (_, i) => `c${String(i)}`);
+    const at = (text: string) => () => csvRows(new TextEncoder().encode(text));
+
+    // The widest file allowed is read.
+    expect(csvRows(new TextEncoder().encode(`${wide(width).join(',')}\n`)).rows[0]).toHaveLength(
+      width,
+    );
+    // One column more, in the header, in a later row, with another delimiter, or quoted.
+    expect(at(`${wide(width + 1).join(',')}\n`)).toThrow(new ToolError(CSV_TOO_WIDE));
+    expect(at(`a,b\n1,2\n${wide(width + 1).join(',')}\n`)).toThrow(CSV_TOO_WIDE);
+    expect(at(`${wide(width + 1).join('\t')}\n`)).toThrow(CSV_TOO_WIDE);
+    expect(
+      at(
+        `${wide(width + 1)
+          .map((cell) => `"${cell}"`)
+          .join(',')}\n`,
+      ),
+    ).toThrow(CSV_TOO_WIDE);
+    // A row of a million cells.
+    expect(at('a,'.repeat(CSV_READ_BYTES / 2))).toThrow(CSV_TOO_WIDE);
   });
 
   it('reads a small file whole, finding its delimiter', () => {

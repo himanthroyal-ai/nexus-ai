@@ -27,6 +27,15 @@ describe('checkWebAddress: public pages', () => {
     ['https://100.128.0.1/', 'https://100.128.0.1/'],
     ['https://[2606:4700:4700::1111]/', 'https://[2606:4700:4700::1111]/'],
     ['https://1-2-3-4.example.com/', 'https://1-2-3-4.example.com/'],
+    // A preview's hash is not read as an address, except below a service that reads it so.
+    ['https://0a000001.app.pages.dev/', 'https://0a000001.app.pages.dev/'],
+    ['https://7f000001.example.com/', 'https://7f000001.example.com/'],
+    ['https://5db8d70e.nip.io/', 'https://5db8d70e.nip.io/'],
+    // Public addresses spelled out are public; so are names that only look like dashes.
+    ['https://2606-4700-4700--1111.sslip.io/', 'https://2606-4700-4700--1111.sslip.io/'],
+    ['https://xn--bcher-kva.example.de/', 'https://xn--bcher-kva.example.de/'],
+    ['https://be--ef.com/', 'https://be--ef.com/'],
+    ['https://my-localtest.me/', 'https://my-localtest.me/'],
   ])('allows %s', (address, normalized) => {
     const check = checkWebAddress(address);
     expect(check.ok && check.url.href).toBe(normalized);
@@ -172,6 +181,24 @@ describe('checkWebAddress: refused', () => {
         'http://app.10.0.0.1.nip.io/',
         'http://192-168-1-1.sslip.io/',
         'http://169.254.169.254.example.com/',
+        // In hex, below the services that read it: nip.io, sslip.io and xip.io.
+        'http://7f000001.nip.io/',
+        'http://app-0a000001.nip.io/',
+        'http://shop.c0a80101.nip.io/',
+        'http://A9FEA9FE.sslip.io/',
+        'http://www-ac100001.xip.io/',
+        // IPv6 with dashes for colons, as sslip.io reads it.
+        'http://--1.sslip.io/',
+        'http://fe80--1.sslip.io/',
+        'http://fd00-ec2--254.sslip.io/',
+        'http://0-0-0-0-0-ffff-7f00-1.sslip.io/',
+        'http://www.--1.example.com/',
+        // Public names that point at the computer asking.
+        'http://localtest.me/',
+        'http://admin.localtest.me/',
+        'http://lvh.me./',
+        'http://app.vcap.me/',
+        'http://localho.st/',
       ],
     ],
   ];

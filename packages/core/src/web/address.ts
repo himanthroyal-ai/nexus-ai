@@ -36,6 +36,22 @@ const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 /** An IPv4 address spelled out in a name, with dots or dashes: `10.0.0.1.nip.io`. */
 const SPELLED_IPV4 = /(?:^|[.-])(\d{1,3})[.-](\d{1,3})[.-](\d{1,3})[.-](\d{1,3})(?=$|[.-])/g;
 
+/** An IPv4 address in hex, as one part of a label: `app-7f000001.nip.io`. */
+const HEX_IPV4 = /^[0-9a-f]{8}$/;
+
+/**
+ * Services that answer any name below them with the address it spells, in hex too. Hex is read
+ * only below these: elsewhere, eight hex digits are more often a preview's hash
+ * (`f3a9c1d2.app.pages.dev`) than an address.
+ */
+const SPELLING_SERVICES = ['nip.io', 'sslip.io', 'xip.io'];
+
+/**
+ * Public names that point at the computer asking, below them too, from lists of SSRF tricks.
+ * Any public name can point anywhere, so this list only catches the famous ones (see above).
+ */
+const LOOPBACK_NAMES = ['localtest.me', 'lvh.me', 'vcap.me', 'localho.st'];
+
 /** An IPv4 address as an unsigned 32-bit number; undefined when `text` isn't one. */
 function ipv4Number(text: string): number | undefined {
   const parts = IPV4.exec(text)?.slice(1).map(Number);
@@ -135,17 +151,40 @@ function isPublicIPv6(groups: readonly number[]): boolean {
   return true;
 }
 
+/** Whether `name` is `domain` or a name below it. */
+function isAtOrBelow(name: string, domain: string): boolean {
+  return name === domain || name.endsWith(`.${domain}`);
+}
+
+/**
+ * Whether a label below a site's own name spells out an address that isn't public: IPv6 with
+ * dashes for colons (`--1.sslip.io` is ::1), or, below a spelling service, IPv4 in hex. Punycode
+ * labels (`xn--...`) start with letters no address has, so they never read as one.
+ */
+function spellsPrivateAddress(label: string, hex: boolean): boolean {
+  if (/^[0-9a-f-]+$/.test(label) && label.includes('-')) {
+    const groups = ipv6Groups(label.replaceAll('-', ':'));
+    if (groups && !isPublicIPv6(groups)) return true;
+  }
+  return (
+    hex &&
+    label.split('-').some((part) => HEX_IPV4.test(part) && !isPublicIPv4(Number.parseInt(part, 16)))
+  );
+}
+
 /** Whether a host name can be a public site's: at least two labels, and no private ending. */
 function isPublicName(host: string): boolean {
   const name = host.endsWith('.') ? host.slice(0, -1) : host;
   const labels = name.split('.');
   const top = labels.at(-1) ?? '';
   if (labels.length < 2 || top === '' || INTERNAL_TOP_LEVEL.has(top)) return false;
+  if (LOOPBACK_NAMES.some((domain) => isAtOrBelow(name, domain))) return false;
   for (const match of name.matchAll(SPELLED_IPV4)) {
     const spelled = ipv4Number(match.slice(1, 5).join('.'));
     if (spelled !== undefined && !isPublicIPv4(spelled)) return false;
   }
-  return true;
+  const hex = SPELLING_SERVICES.some((domain) => isAtOrBelow(name, domain));
+  return !labels.slice(0, -2).some((label) => spellsPrivateAddress(label, hex));
 }
 
 const refuse = (reason: AddressRefusal): AddressCheck => ({ ok: false, reason });

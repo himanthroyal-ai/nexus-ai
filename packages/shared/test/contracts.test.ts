@@ -16,7 +16,14 @@ describe('error contract', () => {
   });
 
   it('never marks client mistakes as retryable', () => {
-    for (const code of ['bad_request', 'unauthorized', 'forbidden', 'not_found'] as const) {
+    const mistakes = [
+      'bad_request',
+      'unauthorized',
+      'forbidden',
+      'not_found',
+      'unsupported_media_type',
+    ] as const;
+    for (const code of mistakes) {
       expect(RETRYABLE_ERROR_CODES.has(code)).toBe(false);
     }
   });
