@@ -72,7 +72,8 @@ function disconnect() {
 
 /**
  * Loading Python needs this site's files, so they are given back while it loads. No code can
- * catch them then: Python loads once, before any Python has run, and JavaScript's code runs in
+ * catch them then: Python loads before any Python has run (until a load succeeds, none can), and
+ * JavaScript's code runs in
  * QuickJS, which can't reach this worker's globals and is thrown away after each run. Never
  * importScripts: Pyodide calls it with a data: URL to tell a classic worker from a module one,
  * which the frame's policy refuses (and Firefox reports); without it, Pyodide gets the same answer
@@ -183,7 +184,8 @@ let python: Promise<{ readonly pyodide: PyodideAPI; readonly run: PyRun }> | und
 let pythonLoaded = false;
 
 function loadPython() {
-  python ??= connected(async () => {
+  if (python) return python;
+  const loading = connected(async () => {
     const indexURL = new URL(PYODIDE_DIR, import.meta.url).href;
     const { loadPyodide } = (await import(
       /* webpackIgnore: true */ new URL('pyodide.mjs', indexURL).href
@@ -200,7 +202,14 @@ function loadPython() {
     pythonLoaded = true;
     return { pyodide, run: run as PyRun };
   });
-  return python;
+  python = loading;
+  // A load that failed (a dropped connection mid-download) is tried again by the next run, still
+  // before any Python has run: the worker is kept between runs, so it would otherwise fail every
+  // Python run until the page is reloaded.
+  loading.catch(() => {
+    if (python === loading) python = undefined;
+  });
+  return loading;
 }
 
 async function runPython(

@@ -1,37 +1,10 @@
-import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { expect, signInAs, test } from './fixtures';
+import { seriousViolations, useTheme } from './support/accessibility';
 import { addFiles, askDocuments } from './support/documents';
+import { pictureFile, png } from './support/pictures';
 
-const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-
-async function seriousViolations(page: Page, exclude: string[] = []) {
-  // Transitions end first: a button fading in as it is enabled would be measured half faded.
-  await page.evaluate(async () => {
-    await Promise.all(
-      document
-        .getAnimations()
-        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
-        .map((animation) => animation.finished.catch(() => undefined)),
-    );
-  });
-  let builder = new AxeBuilder({ page }).withTags(WCAG_TAGS);
-  for (const selector of exclude) builder = builder.exclude(selector);
-  const results = await builder.analyze();
-  return results.violations
-    .filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')
-    .map((violation) => ({
-      id: violation.id,
-      help: violation.help,
-      targets: violation.nodes.map((node) => node.target.join(' ')),
-    }));
-}
-
-async function useTheme(page: Page, theme: 'dark' | 'light') {
-  await page.addInitScript((value) => {
-    localStorage.setItem('nexus-theme', value);
-  }, theme);
-}
+const composer = (page: Page) => page.getByRole('textbox', { name: 'Message NEXUS' });
 
 for (const theme of ['dark', 'light'] as const) {
   test(`overview has no serious accessibility violations (${theme})`, async ({
@@ -124,6 +97,96 @@ for (const theme of ['dark', 'light'] as const) {
     // The card shows before its answer ends, its buttons off; they fade in once it has. Measured
     // before that, a fade could start after the wait for transitions (2026-12-15, one run).
     await expect(card.getByRole('button', { name: 'Approve' })).toBeEnabled();
+    expect(await seriousViolations(page)).toEqual([]);
+  });
+}
+
+// Phase 8's screens, against the offline stand-ins (see e2e/web.spec.ts, pictures.spec.ts and
+// code.spec.ts for what each does; recording is checked in voice.spec.ts).
+for (const theme of ['dark', 'light'] as const) {
+  test(`the Web menu and a research answer have no serious accessibility violations (${theme})`, async ({
+    memberPage: page,
+  }) => {
+    await useTheme(page, theme);
+    await page.goto('/chat');
+    await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
+    await page.getByRole('button', { name: /^Web: / }).click();
+    await expect(page.getByRole('menuitemradio', { name: /^Research/ })).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
+
+    await page.getByRole('menuitemradio', { name: /^Research/ }).click();
+    await composer(page).fill('How do tides and the Moon work?');
+    await composer(page).press('Enter');
+    await expect(page.getByText(/^From the research: /)).toBeVisible({ timeout: 20_000 });
+    await page
+      .locator('summary')
+      .getByText('Planned · searched the web (2) · read a web page (2)')
+      .click();
+    await expect(page.getByText('Planned 2 searches')).toBeVisible();
+    await page
+      .getByRole('list', { name: 'Sources' })
+      .getByRole('button', { name: 'Source 1: Tides' })
+      .click();
+    await expect(page.getByRole('dialog').getByText('example.org', { exact: true })).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
+  });
+
+  test(`pictures in a message have no serious accessibility violations (${theme})`, async ({
+    memberPage: page,
+  }) => {
+    await useTheme(page, theme);
+    await page.goto('/chat');
+    await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
+    await expect(page.getByRole('button', { name: 'Attach files' })).toBeEnabled();
+    await page
+      .locator('input[type="file"]')
+      .setInputFiles([
+        pictureFile('banner.png', png(300, 7, 128)),
+        pictureFile('photo.png', png(400, 200)),
+      ]);
+    const chips = page.getByRole('list', { name: 'Pictures to send' });
+    await expect(chips.getByRole('img')).toHaveCount(2);
+    await expect(chips.getByRole('progressbar')).toHaveCount(0);
+    expect(await seriousViolations(page)).toEqual([]);
+
+    await composer(page).fill('What is in these pictures?');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    await expect(page.getByText(/^I can see 2 pictures/)).toBeVisible({ timeout: 20_000 });
+    await expect(
+      page
+        .getByRole('list', { name: 'Pictures sent' })
+        .getByRole('img', { name: 'Picture 2 of 2' }),
+    ).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
+
+    await page.getByRole('button', { name: 'Open picture 2 of 2' }).click();
+    await expect(page.getByRole('dialog', { name: 'Picture 2 of 2' })).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
+  });
+
+  test(`running code has no serious accessibility violations (${theme})`, async ({
+    memberPage: page,
+  }) => {
+    await useTheme(page, theme);
+    await page.goto('/chat');
+    await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
+    await composer(page).fill('[[code]] Show me some code');
+    await composer(page).press('Enter');
+    // The answer's third block is JavaScript that writes to its error stream too.
+    const js = page.locator('.markdown .code-block').nth(2);
+    await expect(js.getByRole('button', { name: 'Run this JavaScript' })).toBeVisible({
+      timeout: 20_000,
+    });
+    await js.getByRole('button', { name: 'Run this JavaScript' }).click();
+    const consent = page.getByRole('alertdialog', { name: 'Run code in your browser?' });
+    await expect(consent).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
+
+    await consent.getByRole('button', { name: 'Run code' }).click();
+    await expect(js.locator('.code-run-status').getByRole('status')).toHaveText(/^Ran in /, {
+      timeout: 60_000,
+    });
+    await expect(js.getByLabel('Output').locator('.code-run-stderr')).toHaveText('no files\n');
     expect(await seriousViolations(page)).toEqual([]);
   });
 }

@@ -1,5 +1,6 @@
 import type { Page, Request } from '@playwright/test';
 import { expect as baseExpect, test } from './fixtures';
+import { seriousViolations, useTheme } from './support/accessibility';
 
 /*
  * Voice (Phase 8), end to end against the local stack: Chromium's fake microphone (a steady
@@ -50,6 +51,20 @@ test.describe('speaking a message', () => {
     await expect(mic(page)).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Send message' })).toBeEnabled();
   });
+
+  for (const theme of ['dark', 'light'] as const) {
+    test(`recording has no serious accessibility violations (${theme})`, async ({
+      memberPage: page,
+    }) => {
+      await useTheme(page, theme);
+      await page.goto('/chat');
+      await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
+      await mic(page).click();
+      await expect(page.getByRole('timer')).toHaveText(/Recorded 0:0[1-9] of 2 minutes/);
+      expect(await seriousViolations(page)).toEqual([]);
+      await page.getByRole('button', { name: 'Cancel recording' }).click();
+    });
+  }
 
   test('throws a cancelled recording away', async ({ memberPage: page }) => {
     await page.goto('/chat');

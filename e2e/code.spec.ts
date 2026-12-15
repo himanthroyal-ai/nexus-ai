@@ -160,6 +160,35 @@ test.describe('running code in the browser', () => {
     await expect(output(first)).toHaveText('Hello from Python\n→ 2.5');
   });
 
+  test('tries loading Python again after its download fails', async ({
+    memberPage: page,
+    consoleGuard,
+  }) => {
+    // The connection drops once, mid-way through Python's first download.
+    let dropped = 0;
+    await page.route('**/sandbox/pyodide-*/python_stdlib.zip', async (route) => {
+      if (dropped === 0) {
+        dropped += 1;
+        await route.abort('connectionreset');
+      } else {
+        await route.continue();
+      }
+    });
+    // The dropped download, and what Pyodide's own files log about it.
+    consoleGuard.allow(/python_stdlib\.zip/);
+    consoleGuard.allow(/^Uncaught: Failed to fetch$/);
+    consoleGuard.allow(/\/sandbox\/pyodide-[^/]+\/pyodide(\.asm)?\.mjs\)$/);
+    await askForCode(page);
+    const first = block(page, 0);
+    await run(first);
+    await expect(status(first)).toHaveText(/^Couldn’t run the code: /);
+    expect(dropped).toBe(1);
+
+    // Run again: the worker loads Python afresh instead of failing the same way.
+    await run(first);
+    await expect(output(first)).toHaveText('Hello from Python\n→ 2.5');
+  });
+
   test('serves the sandbox with its own strict policy', async ({ request }) => {
     const response = await request.get('/sandbox/index.html');
     expect(response.status()).toBe(200);

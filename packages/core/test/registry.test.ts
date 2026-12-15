@@ -157,7 +157,7 @@ describe('the model registry: complete entries', () => {
         expect(limits).toEqual({
           kind: 'published',
           requestsPerMinute: 30,
-          requestsPerDay: 1_000,
+          requestsPerDay: 100,
           tokensPerMinute: 8_000,
           tokensPerDay: 200_000,
         });

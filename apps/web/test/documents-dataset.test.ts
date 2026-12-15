@@ -78,7 +78,8 @@ beforeAll(async () => {
   await Promise.all([import('@/lib/documents/pdf'), import('@/lib/documents/word')]);
 }, 60_000);
 
-describe('the evaluation passages', () => {
+// Each test parses a whole corpus: seconds of work, more under coverage on a busy computer.
+describe('the evaluation passages', { timeout: 30_000 }, () => {
   // The character maps come from pdfjs-dist, as the app serves them from public/pdfjs/cmaps.
   // Before each test: the config puts the real `fetch` back after every test.
   beforeEach(() => {

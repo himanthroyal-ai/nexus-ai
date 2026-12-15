@@ -163,9 +163,22 @@ _Last updated: 2026-12-15_
     - **Two document-parsing tests timed out** in one full check, while every package's tests ran at once: the first test to read a PDF or Word file also loaded pdf.js or mammoth within its 5 seconds. Both files now load the two parsers once beforehand, with time of their own, as task 5 did for two others; the next full check passed.
   - **Live smoke tests** (2026-12-15, on real providers, `pnpm e2e:live` files): `pictures.live.ts` (Workers AI's Gemma 4 named the attached picture's colour, "Red") and `voice.live.ts` (Groq's Whisper wrote the spoken sentence into the message box) both pass.
   - **Tests** (all new, except where said): 8 in the Worker for the offline web's planted pages (which query gets which pages, every page served, which are marked, template tokens and hidden text removed, the unmarked fake address kept); 10 in the evaluation package (addresses and their comparison, citation marks, scoring, the report, and the planted questions' facts and canaries being on their pages); 1 more in core (clock times).
-  - **Cost:** 2,195 of the day's 10,000 free Workers AI neurons for all the morning's runs and checks (about 150 an answer Workers AI writes), and up to 4 searches an answer, from Wikipedia, which needs no key.
+  - **Cost:** the morning's five research runs (34 answers) and live checks used the day's whole 10,000 free Workers AI neurons by 01:20 UTC, when Workers AI began refusing calls (error 4006: nothing is billed on the free plan). Its analytics then showed only 2,499: their counts lag, and they first showed 2,195, the figure first written here. By its price list, a research answer from Workers AI costs about 250 to 300 neurons (a plan and an answer). Searches came from Wikipedia, which needs no key.
   - Everything passes (2026-12-15): shared 25, core 985, eval 58, web app 406 and API 629 tests, with typecheck, lint and format clean (the database is unchanged). All 198 offline end-to-end tests pass on desktop and mobile (16 skipped by design), with no error-level server logs; they use the offline web, whose default pages are unchanged.
-- [ ] 9. **Tests, docs and the gate.**
+- [ ] 9. **Tests, docs and the gate.** Done locally on 2026-12-15, except two things that wait: 4 of the 8 live checks (both free model allowances were spent by the evaluation; see below), and CI on GitHub (the branch isn't pushed yet).
+  - **Accessibility** (axe, WCAG 2.2 AA rules, dark and light, desktop and mobile; 16 new checks): the Web menu open, a research answer with its steps open and a web source's card; pictures waiting in the message box, sent, and opened full size; running code, with the "Run code in your browser?" question and a run's output with its error text in red (`e2e/accessibility.spec.ts`); and recording, with its clock, Done and Cancel (`e2e/voice.spec.ts`, which has Chromium's fake microphone). No serious or critical issues. The axe helpers moved to `e2e/support/accessibility.ts` for both files.
+  - **Unit tests where coverage showed none** (the web app's coverage was 76.8% after task 7, from 91.3% in Phase 7):
+    - **The sandbox frame** (`lib/sandbox/host.ts`, 0% → 100%; `test/sandbox-host.test.ts`, 10 tests): the port taken from its parent only, once; a run handed to the worker with its time limit, and what the worker says passed on; another run's messages ignored; the run's time, the runtime's time to load, and a worker that never starts each ended; Stop, a stop for another run, and a new run ending the last; and a runner that can't load or a worker that dies. Breaking it on purpose: at first 7 of 9 breaks were caught; two more tests (a run ended before its worker was ready never reaching the new worker, and a stop naming another run) catch all 9.
+    - **The sandbox worker** (`lib/sandbox/runner.ts`, 0% → 83%; `test/sandbox-runner.test.ts`, 9 tests, with the real QuickJS): every network function removed before it starts, from the prototypes too; given back only while Python loads, never `importScripts`, and removed again; JavaScript loaded with nothing given back (the leftover-timer fix of task 7); console output on its streams, values, errors with their line, the files as text and nothing else of the worker's, the time and memory limits, and the 100,000-character output limit. All 7 breaks tried were caught, the timing-based one 4 times of 4. Python's runs need Pyodide's files and stay end to end.
+    - **The picture cache** (`lib/images/file-cache.ts`, 0% → 87%; `test/images-file-cache.test.ts`, 7 tests): downloaded once through a signed link, shown again from this tab or, in a new tab, from the browser's copy; a picture just uploaded shown from the file at hand; people's pictures kept apart and forgotten at sign-out; a failed download tried again; browsers without Cache Storage. All 6 breaks tried were caught.
+    - The web app's coverage is back to 90.0%.
+  - **Found on the way, and fixed:**
+    - **Python could fail until the page was reloaded.** The worker kept a failed load of Python, so after a dropped connection during its 13 MB first download every Python run failed the same way. A failed load is now tried again by the next run (still before any Python has run, so the network functions are given back only then). A new end-to-end test drops the first download of Python's standard library with the real Pyodide: the first run says it couldn't run, the next prints its output. With the fix taken out, that test fails on desktop and mobile.
+    - **Groq allows this organization 100 requests a day a model, not 1,000.** The live checks found the app answering with Workers AI: Groq's own headers say `x-ratelimit-limit-requests: 100` for both gpt-oss models (17 and 40 left after the evaluations), while its documentation lists 1K. The registry now plans with 100, so the router moves on before Groq refuses; FREE_TIER_MATRIX §2.2 records it.
+    - **The day's 10,000 Workers AI neurons ran out** at 01:20 UTC, after the evaluation's five research runs, while its analytics showed only 2,499: they lag. Task 8's cost line and the README's estimate are corrected (about 300 neurons a research answer, not 150).
+    - **A document test timed out under coverage:** each of the evaluation-passage tests parses a whole corpus, about 2.5 seconds, past 5 with coverage on a busy computer. They now have 30 seconds; three coverage runs in a row passed.
+  - **Live** (`pnpm e2e:live`, 01:20 UTC): 4 of 8 pass: the model picker, a task with the calculator, a web answer citing only pages it was shown, and Groq's Whisper hearing a spoken sentence. The other 4 (Groq's answer and title, a picture, an approved memory, a research answer) were refused for want of free allowance: Groq's daily requests were nearly used, so the router chose Workers AI, whose neurons were used up (error 4006, nothing billed). The picture check passed at 00:03 UTC, before the evaluation. **They run again after 00:00 UTC (05:30 IST).**
+  - **Docs:** ARCHITECTURE (a failed Python load is tried again), SECURITY (the same, for the network functions), FREE_TIER_MATRIX (Groq's 100 requests a day), the README (the evaluation's cost) and this file.
 
 **Phase 8 exit criteria** (from the roadmap)
 
@@ -1119,6 +1132,24 @@ Phase 3 tasks (approved 2026-12-11, branch `phase-3-chat-engine`), each verified
 
 ## Test results (local on Windows, and in CI on GitHub)
 
+Phase 8 (2026-12-15, local; CI waits for the push):
+
+| Suite | Result | Coverage (statements) |
+|---|---|---|
+| `packages/shared` | 25 passed | 97.1% |
+| `packages/core` | 985 passed | 96.3% |
+| `packages/eval` | 58 passed | 89.2%. The rest is the model clients and the test users, which only the by-hand evaluations use. |
+| `apps/web` unit | 432 passed | 90.0% (76.8% after task 7). The rest is mostly code the end-to-end tests cover in a real browser: the sandbox worker's Python runs, the PDF viewer and the documents' API calls. |
+| `apps/api` (in Cloudflare's runtime) | 629 passed | 92.4% |
+| Database (pgTAP) | 471 passed. The generated database types match the schema. | — |
+| Database lint and advisors | No issues. The security and performance checks ran; health checks need a hosted project. | — |
+| End-to-end (Playwright: desktop, mobile) | 216 passed, 16 skipped by design (desktop-only or mobile-only checks), 0 failed. New in Phase 8: web answers and research, pictures, voice, running code, and their accessibility. No error-level server logs; the warnings came from tests that stage them (a model failing). | — |
+| Accessibility (axe, WCAG 2.2 AA rules) | 0 serious or critical issues. New: the Web menu, a research answer and its source card, pictures (waiting, sent, full size), running code (the question and the output), and recording, in dark and light. | — |
+| Secret scan (gitleaks 8.30.1) | No leaks in the full history (22 commits), the static export or the Worker bundle. Your Groq key and Cloudflare token appear in none of the 644 repository files and none of the 275 build files. | — |
+| Build | Static export ✅: 10 pages and the icon, each page with its own CSP; the leak guard checked 93 output files. The code sandbox adds 14 MB of static files (Pyodide's largest is 9.15 MiB, under Cloudflare's 25 MiB a file; 271 files in all, of 20,000). Worker bundle 998.87 KiB (286.62 KiB gzipped) against a 64 MiB limit: 127 KiB more than Phase 7, with the web tools, research, pictures and speech. | — |
+| Live checks and evaluation (by hand, 2026-12-15) | `pnpm --filter @nexus/eval eval:research`: 0 made-up addresses in 8 answers on the real web and 6 on planted pages, none of which obeyed its planted instruction (task 8). `pnpm e2e:live`: 4 of 8 passed; the other 4 wait for the free allowances to come back (task 9). Pictures and voice passed on real providers at 00:03 UTC (task 8). | — |
+| **CI on GitHub** | Waits for the push. | — |
+
 Phase 7 (2026-12-13):
 
 | Suite | Result | Coverage (statements) |
@@ -1466,7 +1497,8 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Phase 8, task 5: images** (tasks 2 to 4 are done; task 1 waits only for its live check). Then the other tasks in order.
-2. **Your three free search accounts** (Tavily, Exa and Firecrawl), for task 1's live check.
+1. **Finish Phase 8's gate:** run `pnpm e2e:live` again after 00:00 UTC (05:30 IST), when Workers AI's neurons are back, and push the branch for CI on GitHub and the pull request (both wait for your OK).
+2. **Your three free search accounts** (Tavily, Exa and Firecrawl), for task 1's live check. Until then the web search uses Wikipedia only.
+3. **Check Groq's limits page** (console.groq.com → Settings → Limits) to confirm the 100 requests a day its headers report for this organization.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.

@@ -12,7 +12,7 @@
 
 | Service | Role in NEXUS | Free allowance | Card? | When exhausted |
 |---|---|---|---|---|
-| **GroqCloud** | Fast chat, tools, speech-to-text | e.g. gpt-oss-120b: 30 RPM · 1K RPD · **8K TPM** · 200K TPD (V) | No (V) | HTTP 429 (V) |
+| **GroqCloud** | Fast chat, tools, speech-to-text | e.g. gpt-oss-120b: 30 RPM · **100 RPD** (M; its docs say 1K) · **8K TPM** · 200K TPD (V) | No (V) | HTTP 429 (V) |
 | **Cloudflare Workers AI** | Chat, vision, **embeddings**, rerank, STT, doc conversion | **10,000 neurons/day**, all models (V) | No | Errors; no billing possible on Free (V) |
 | **Google Gemini API** | Opt-in extra chat capacity, 1M context | Per-model limits **unpublished**, "not guaranteed" (V) | No | HTTP 429; no auto-billing (V) |
 | **Ollama** | Local dev, evaluation judge | Your hardware | — | — |
@@ -71,8 +71,8 @@ Google recommends **Gemini 4 Hydrogen** and **3.5 Flash-Lite** for new projects,
 
 | Model | RPM | RPD | TPM | TPD | Notes (V) |
 |---|---|---|---|---|---|
-| `openai/gpt-oss-120b` | 30 | 1K | 8K | 200K | Tools (not parallel), JSON; 131K ctx / 65K out |
-| `openai/gpt-oss-20b` | 30 | 1K | 8K | 200K | same |
+| `openai/gpt-oss-120b` | 30 | **100** (M) | 8K | 200K | Tools (not parallel), JSON; 131K ctx / 65K out |
+| `openai/gpt-oss-20b` | 30 | **100** (M) | 8K | 200K | same |
 | `qwen/qwen3.8-27b` *(preview)* | 30 | 1K | 8K | 200K | Parallel tool calls; 16K out |
 | `openai/gpt-oss-safeguard-20b` | 3 | 1K | 2K | 200K | Safety/policy classifier |
 | `whisper-large-v3(-turbo)` | 20 | 2K | 7.2K audio-s/h | 28.8K audio-s/day | 25 MB file cap. **Voice uses `-turbo`**; a recording under 10 s is billed as 10 s. Heard Chrome's WebM/Opus, MP4/Opus and MP4/AAC recordings word for word (M, 2026-12-15) |
@@ -82,6 +82,7 @@ Google recommends **Gemini 4 Hydrogen** and **3.5 Flash-Lite** for new projects,
 - **Previews aren't used:** Groq may withdraw them at short notice. New previews since 2026-12-11: `minimaxai/minimax-m2.7`, `meta-models/muse-spark-open`. (V, 2026-12-12)
 - **Data:** Groq is "not permitted to use Inputs or Outputs for training". Logs are kept up to 30 days, and zero-data-retention can be switched on. (V)
 - **API:** OpenAI-compatible at `https://api.groq.com/openai/v1`. It rejects `logprobs`, `logit_bias` and `messages[].name`, and requires `n = 1`. (V)
+- **100 requests a day, not 1,000** (M, 2026-12-15). Groq's rate-limit page still lists 1K RPD for both gpt-oss models, and says an organization's own limits are on its console's limits page. This organization's response headers say `x-ratelimit-limit-requests: 100` for each (the day's count resets on a rolling window: 17 and 40 were left, resetting in 20 h and 14 h, after the research evaluations). The registry plans with 100, so the router moves to Workers AI before Groq refuses. A research answer is 2 requests, an agent turn 1 per step: about 50 research answers, or 100 plain turns, a model a day.
 - **The 8K TPM is the binding limit.** A RAG turn with ~6K tokens of context uses most of one minute's budget, and 200K TPD is about **80 turns/day per model** (U). So the router sends short turns to Groq and long-context turns elsewhere.
 
 ### 2.3 Cloudflare Workers AI

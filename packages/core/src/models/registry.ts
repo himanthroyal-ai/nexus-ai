@@ -138,11 +138,15 @@ export interface ModelInfo {
   readonly qualityPrior: number;
 }
 
-/** Groq's free plan gives each model its own limits; these are gpt-oss's (FREE_TIER_MATRIX §2.2). */
+/**
+ * Groq's free plan gives each model its own limits; these are gpt-oss's (FREE_TIER_MATRIX §2.2).
+ * The requests a day are what Groq's own headers state for this organization (100, measured on
+ * 2026-12-15), not the 1,000 its documentation lists: planning past them only meets its refusals.
+ */
 const GROQ_FREE: FreeLimits = {
   kind: 'published',
   requestsPerMinute: 30,
-  requestsPerDay: 1_000,
+  requestsPerDay: 100,
   tokensPerMinute: 8_000,
   tokensPerDay: 200_000,
 };
