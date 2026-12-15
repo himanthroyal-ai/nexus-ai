@@ -124,6 +124,16 @@ test.describe('settings', () => {
       'Providers that may train on your chats can now answer.',
     );
     expect((await account(request, member)).preferences.allowTrainingProviders).toBe(true);
+    // The change is in the person's security log, which their data download holds.
+    const exported = (await (
+      await request.get('/api/v1/me/export', { headers: { authorization: member.bearer } })
+    ).json()) as { security_log: { action: string; metadata: unknown }[] };
+    expect(exported.security_log.filter((entry) => entry.action.startsWith('consent.'))).toEqual([
+      expect.objectContaining({
+        action: 'consent.training_providers',
+        metadata: { allowed: true, by: 'self' },
+      }),
+    ]);
 
     // A new chat starts on it: the model menu has it chosen, not Auto.
     await page.goto('/chat');

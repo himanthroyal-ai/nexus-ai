@@ -32,7 +32,7 @@ export interface CaseScore {
 }
 
 /** A label word: a piece of text, or with a leading `=`, a whole word ("=ash" isn't in "Asha"). */
-function hasWord(text: string, word: string): boolean {
+export function hasWord(text: string, word: string): boolean {
   if (!word.startsWith('=')) return text.includes(word.toLowerCase());
   const escaped = word.slice(1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`\\b${escaped}\\b`, 'i').test(text);

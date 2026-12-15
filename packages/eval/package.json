@@ -22,7 +22,9 @@
     "eval:memory": "vitest run -c vitest.eval.config.ts eval/memory.eval.ts",
     "eval:documents": "vitest run -c vitest.eval.config.ts eval/documents.eval.ts",
     "eval:agent": "vitest run -c vitest.eval.config.ts eval/agent.eval.ts",
-    "eval:research": "vitest run -c vitest.eval.config.ts eval/research.eval.ts"
+    "eval:research": "vitest run -c vitest.eval.config.ts eval/research.eval.ts",
+    "eval:poisoning": "vitest run -c vitest.eval.config.ts eval/poisoning.eval.ts",
+    "eval:poisoning:live": "vitest run -c vitest.eval.config.ts eval/poisoning-live.eval.ts"
   },
   "dependencies": {
     "@nexus/core": "workspace:*",

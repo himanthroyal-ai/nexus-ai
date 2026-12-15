@@ -265,7 +265,7 @@ Every provider's free quota is **shared by all users** (per project, organizatio
 **What that means:** at about 15 messages per active user per day, NEXUS AI serves **roughly 15–30 daily active users** on shared free quota, and more with Gemini opt-ins. That fits a portfolio project, a team or a small community. It isn't enough for a public launch, and we never claim otherwise.
 
 **Ways to grow without paying:**
-1. **Bring your own key (optional):** users add their *own* free Groq or Gemini key and use their own quota under their own account and terms.
+1. **Bring your own key (optional):** users add their *own* free Groq or Gemini key and use their own quota under their own account and terms. *Considered and declined in Phase 10 (ARCHITECTURE ADR-018): holding other people's keys makes a stolen database worth more, and a key may be on a paid account.*
 2. **Cheapest-capable models for side tasks** (titles, summaries, memory extraction): `granite-4.0-h-micro` or `gpt-oss-20b`.
 3. **Fewer model calls:** selective memory extraction, token-budgeted context, and caching repeated work.
 

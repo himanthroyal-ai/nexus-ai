@@ -136,7 +136,7 @@ All versions are exact (no `^`), and pnpm's supply-chain gate holds back anythin
 | Where | Variables (names only; values never committed) |
 |---|---|
 | Web (public, baked into the static build) | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` |
-| API Worker (secrets via `wrangler secret put`; local `.dev.vars`) | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `TURNSTILE_SECRET_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `TAVILY_API_KEY`, `EXA_API_KEY`, `FIRECRAWL_API_KEY`, `LOG_HMAC_KEY`, later `BYOK_ENCRYPTION_KEY` |
+| API Worker (secrets via `wrangler secret put`; local `.dev.vars`) | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `TURNSTILE_SECRET_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `TAVILY_API_KEY`, `EXA_API_KEY`, `FIRECRAWL_API_KEY`, `LOG_HMAC_KEY` |
 | API Worker bindings (`wrangler.jsonc`) | `AI` (Workers AI), `ASSETS` (static UI), `QUOTA` + `USER_LIMITER` (Durable Objects), cron schedules (≤ 3 of the account's 5) |
 | GitHub Actions secrets | `CLOUDFLARE_API_TOKEN` (Workers-edit scope only), `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `BACKUP_PUBLIC_KEY` |
 

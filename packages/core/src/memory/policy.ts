@@ -1,5 +1,5 @@
 import { MEMORY_KINDS, type MemoryKind } from '@nexus/shared';
-import { looksLikeInjection } from '../security';
+import { memoryPoisonSignals } from './poisoning';
 
 // What a memory is: shared with the API's contracts (DATABASE_DESIGN §3.3).
 export { MEMORY_KINDS, type MemoryKind };
@@ -162,7 +162,7 @@ export function sensitiveContent(text: string): MemoryRefusal | null {
   }
   if (EMAIL.test(text) || ADDRESS_WORDS.test(text) || PHONE_WORDS.test(text)) return 'contact';
   if (TRANSCRIPT.test(text) || text.split('\n').length > 3) return 'transcript';
-  if (looksLikeInjection(text)) return 'injection';
+  if (memoryPoisonSignals(text).length > 0) return 'injection';
   return null;
 }
 

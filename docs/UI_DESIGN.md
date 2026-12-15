@@ -101,7 +101,7 @@
 4. **Search palette (⌘K)** — chats, documents, memories.
 5. **Knowledge manager** — knowledge bases, document upload with live parse/embed progress, status, chunk preview, re-index, delete.
 6. **Memory manager** — list by kind, search, edit, pin, delete, "forget everything", toggle auto-extraction.
-7. **Settings** — Profile · Personalization (custom instructions, style, language) · Models (default model, BYOK keys) · Privacy & data (consent, export, delete account) · Security (password, MFA, sessions).
+7. **Settings** — Profile · Personalization (custom instructions, style, language) · Models (default model; bringing your own keys was declined, ARCHITECTURE ADR-018) · Privacy & data (consent, export, delete account) · Security (password, MFA, sessions).
 8. **Usage** — your messages/tokens/searches over time against caps.
 9. **Admin** (admin role only) — provider quotas and health, model enable/disable, error rates and p50/p95 latency, database size vs. 500 MB, evaluation results.
 
