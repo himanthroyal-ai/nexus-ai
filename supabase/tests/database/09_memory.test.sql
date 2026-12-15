@@ -4,7 +4,7 @@
 begin;
 \ir _helpers.psql
 
-select plan(36);
+select plan(39);
 
 -- One item for save_memories.
 create function tests.memory(
@@ -282,6 +282,28 @@ select is(
   (select count(*)::int from public.memory_items
    where owner_id = 'abababab-abab-4bab-8bab-abababababab'),
   0, 'leaving nothing behind');
+
+-- ── what one turn may save (Phase 10, TEST_REPORT §7) ──────────────────────────────────────
+select tests.act_as_service();
+select lives_ok(
+  $$ select public.save_memories('abababab-abab-4bab-8bab-abababababab', null, null,
+       'test-embedding@512', jsonb_build_array(
+         tests.memory('add', 'fact', 'Limit one', tests.unit(11)),
+         tests.memory('add', 'fact', 'Limit two', tests.unit(12)),
+         tests.memory('add', 'fact', 'Limit three', tests.unit(13)))) $$,
+  'one turn saves up to three memories');
+select throws_ok(
+  $$ select public.save_memories('abababab-abab-4bab-8bab-abababababab', null, null,
+       'test-embedding@512', jsonb_build_array(
+         tests.memory('add', 'fact', 'Past one', tests.unit(14)),
+         tests.memory('add', 'fact', 'Past two', tests.unit(15)),
+         tests.memory('add', 'fact', 'Past three', tests.unit(16)),
+         tests.memory('add', 'fact', 'Past four', tests.unit(17)))) $$,
+  '22023', 'invalid_memories', 'and never four');
+select throws_ok(
+  $$ select public.save_memories('abababab-abab-4bab-8bab-abababababab', null, null,
+       'test-embedding@512', tests.memory('add', 'fact', 'Not a list', tests.unit(18))) $$,
+  '22023', 'invalid_memories', 'nor anything but a list');
 
 select * from finish();
 rollback;

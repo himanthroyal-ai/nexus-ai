@@ -13,8 +13,8 @@ Everything here ran locally, on branch `phase-10-testing-security`: the Worker u
   - Cloudflare's own logs would have kept IP addresses and the words of chat searches.
 - **10 risks accepted and written down** (§5), each with what limits it.
 - **Every test passes:**
-  - 2,735 unit tests;
-  - 648 database tests;
+  - 2,747 unit tests;
+  - 651 database tests;
   - 313 end-to-end tests, with 38 skipped (they need real providers, or are API checks run in one browser only);
   - the licence check, the dependency audit and the secret scan.
 - **Every new check was tested by planting bugs** in the code it guards. Several tests that looked complete weren't, and were fixed (§4).
@@ -25,14 +25,14 @@ Everything here ran locally, on branch `phase-10-testing-security`: the Worker u
 | Suite | Command | Result (2026-12-16) |
 | --- | --- | --- |
 | Unit tests, `packages/shared` | `pnpm test` (part of `pnpm check`) | 49 passed |
-| Unit tests, `packages/core` | same | 1,092 passed |
+| Unit tests, `packages/core` | same | 1,104 passed |
 | Unit tests, `packages/eval` | same | 79 passed |
 | Unit tests, `apps/api` (in workerd) | same | 796 passed |
 | Unit tests, `apps/web` | same | 719 passed |
 | Types, lint, formatting | `pnpm check` | clean |
 | Licences of the 437 packages that ship | `pnpm licenses:check` | all permissive (one pinned exception, never shipped) |
 | Known vulnerabilities in all 869 packages | `pnpm audit` | none |
-| Database (pgTAP), 28 files | `pnpm db:test` | 648 passed |
+| Database (pgTAP), 28 files | `pnpm db:test` | 651 passed |
 | Database lint | `supabase db lint` | no issues |
 | End to end, offline, desktop, mobile and admin | Playwright, full suite | 313 passed, 38 skipped, 0 failed |
 | Secrets, whole history | gitleaks | no finding; each Phase 10 commit scanned too |
@@ -222,10 +222,10 @@ Who enforces each limit: **B** = browser, **W** = Worker (and the Durable Object
 | A request's budget | 48 subrequests, 75 s | W | api (mechanism); the values: none |
 | Tool output and time | per tool, e.g. read_web_page 12,000 chars and 15 s | W | core `agent-tools` |
 | Calculator | 500 chars, 60 deep (also tokens and digits) | W | core `calculator`; tokens and digits: none |
-| CSV query tool | 10 filters, 3 groups, 8 sums, 20 columns, 100 rows | W | none |
-| Plan steps | 8 | W | none |
+| CSV query tool | 10 filters, 3 groups, 8 sums, 20 columns, 3 sorts, 1 to 100 rows; names 200 chars, values 500 | W | core `agent-limits` |
+| Plan steps | 2 to 8, each 200 chars | W | core `agent-limits` |
 | Document search tool | 5 documents, 6 passages | W | core `document-tools` |
-| Memories saved a turn | 3 | W, D | core `memory`; the database's: none |
+| Memories saved a turn | 3 | W, D | core `memory`; db `09_memory` |
 | Memories in a prompt / a run | 8 / 20 | W, D | core `memory-ranking`; db `14_agent_resume` |
 | Passages in a prompt | 8, up to 35% of the budget | W | core `rag-answers` |
 | A run's saved state | 500 passage ids, 512 KB, 16 KB a tool's input and output | W, D | none |
@@ -296,7 +296,7 @@ Who enforces each limit: **B** = browser, **W** = Worker (and the Durable Object
 | `attachments` bucket | 10 MB; PNG, JPEG, WebP, GIF. Tighter in the Worker and database: 5 MB, and no GIF | db `00_structure`; e2e `hostile-input`; api `attachments` |
 | Database size | 500 MB (shown on the admin page, not enforced) | web `admin` |
 
-**Limits with no test of their own**, listed above as "none". Each is a time-out, a ceiling the code applies in one place, or a cap behind another that is tested: the CSV query tool's caps, plan steps, a run's saved-state sizes, the 60 pages a run, the calls-at-once count, the transcription and side-task time-outs, the browser's recording size, the sandbox's file count, stack and frame connect, and the recording limiter end to end. None guards data or money on its own, so none was added in Phase 10; each is a candidate for a later test.
+**Limits with no test of their own**, listed above as "none". Each is a time-out, a ceiling the code applies in one place, or a cap behind another that is tested: a run's saved-state sizes, the 60 pages a run, the calls-at-once count, the transcription and side-task time-outs, the browser's recording size, the sandbox's file count, stack and frame connect, and the recording limiter end to end. None guards data or money on its own, so none was added in Phase 10; each is a candidate for a later test. Three that were listed here at first now have tests: the CSV query tool's caps and the plan's steps (`packages/core/test/agent-limits.test.ts`, 15 of 15 planted bugs caught) and the database's three memories a turn (`09_memory`, 2 of 2 caught).
 
 ## 8. Still to check
 
