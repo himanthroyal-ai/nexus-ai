@@ -164,9 +164,9 @@ Isolation is proven by automated tests, read from the schema and the route list 
 
 ## 10. Secrets management
 
-- Frontend env contains only public values: Supabase URL, **publishable** key (`sb_publishable_…`), Turnstile site key. The web build stops if its output contains an `sb_secret_` key, a PEM private key or the value of any secret-named build variable, or if a `NEXT_PUBLIC_` variable is named like a secret (`apps/web/scripts/leak-guard.ts`). gitleaks has an extra rule for `sb_secret_` keys.
+- Frontend env contains only public values: Supabase URL, **publishable** key (`sb_publishable_…`), Turnstile site key. The web build stops if its output contains an `sb_secret_` key, a PEM private key or the value of any secret-named build variable, or if a `NEXT_PUBLIC_` variable is named like a secret (`apps/web/scripts/leak-guard.ts`). *(Phase 10)* It reads **every** output file, byte for byte, whatever its type; until Phase 10 it read only known text types, and two `.ts` files Turbopack had copied into the output (the document workers' source, which nothing loads) went unread. They held no secret; the build now removes such source files, and stops instead if anything in the output names one. gitleaks has extra rules for `sb_secret_` and Groq keys.
 - Worker secrets via `wrangler secret put`; local development uses `.dev.vars` / `.env.local` (git-ignored). `.env.example` files document every variable without values.
-- GitHub: push protection + secret scanning; `gitleaks` in CI. Deploy tokens are least-privilege (Cloudflare token limited to Workers edit; Supabase token used only by the migration job).
+- GitHub: `gitleaks` scans every push in CI, and each commit right after it is made, before it is pushed. GitHub's own secret scanning and push protection are free only for public repositories: they are turned on when the repository is made public (Phase 12), not before (checked in Phase 10: the private repository has neither). *(Phase 10)* The whole history, 40 commits, was scanned with no finding; the two committed `.env` files hold public settings only. Deploy tokens are least-privilege (Cloudflare token limited to Workers edit; Supabase token used only by the migration job).
 - Optional *bring-your-own-key* (users add their own free Gemini/Groq key to get their own quota): keys encrypted with AES-GCM under a Worker-held key-encryption key, never returned to the client (only the last 4 characters shown).
 
 ## 11. Transport & browser hardening
@@ -180,6 +180,7 @@ Isolation is proven by automated tests, read from the schema and the route list 
   - API responses carry their own: `default-src 'none'` CSP, `no-store`, `nosniff`, `X-Frame-Options: DENY`, `Cross-Origin-Resource-Policy: same-origin`, `Referrer-Policy: no-referrer`.
   - HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Cross-Origin-Opener-Policy: same-origin`.
   - `Permissions-Policy`: microphone on self only, for voice input.
+  - *(Phase 10)* **Checked as served, on everything** (`e2e/headers.spec.ts`, against the Worker serving the real build): every file of the build (over 250) has the site's headers, a type of its own (pdf.js's character maps had none, so the browser was left to guess; `_headers` now gives them `application/octet-stream`) and, but for the sandbox, no way to be framed, with the sandbox's and the workers' own policies pinned; the hosting's `_headers` file and source code are not served. Every page, the 404 page included, has its `<meta>` policy before its first script, allowing exactly the hashes of its own inline scripts, and apart from those the same policy as every other page, pinned directive by directive. Every API route (53), answered without signing in, and the errors (404, 413, 415), a signed-in read and a streamed answer carry the API's headers and `no-store`; no response lets another site read it, a preflight from another origin included.
 
 ## 12. Logging, errors and audit
 
@@ -189,7 +190,9 @@ Isolation is proven by automated tests, read from the schema and the route list 
 
 ## 13. Supply chain
 
-- Minimal dependencies (thin `fetch` adapters instead of provider SDKs), lockfile committed, Dependabot, `pnpm audit --audit-level high` in CI, license check (no copyleft in the Worker bundle).
+- Minimal dependencies (thin `fetch` adapters instead of provider SDKs), lockfile committed and installed frozen, GitHub Actions pinned to commits, Dependabot with a week's cooldown, pnpm's hold on versions published very recently (exceptions are listed in `pnpm-workspace.yaml`), and no install scripts but the two allowed by name (esbuild, workerd).
+- *(Phase 10)* **Audited:** `pnpm audit` finds no known vulnerability in any of the 869 packages, tools included. CI now fails on a high or critical one in what ships (`pnpm audit --prod --audit-level high`; until Phase 10 this document said it did, and it didn't).
+- *(Phase 10)* **Licenses:** `pnpm licenses:check` (in `pnpm check` and CI; `scripts/licenses.mjs`) reads the license of each of the 437 packages that ship and fails on anything but a permissive one, reading SPDX expressions (`MIT OR GPL-3.0` passes as MIT). MPL-2.0 is accepted, since it binds only changes to its own files and Pyodide ships unchanged. One exception is pinned with its reason: sharp's native binary (LGPL-3.0), which Next installs but the static export never uses, whose install script is blocked, and of which nothing is in the build output. Until Phase 10 this document claimed a license check that didn't exist.
 
 ## 14. OWASP Top 10 for LLM Applications (2025) coverage
 
@@ -214,5 +217,5 @@ Isolation is proven by automated tests, read from the schema and the route list 
 - SSRF cases (private IPs, DNS rebinding-style redirects, odd ports, `file:` URLs). *(Phase 10: `packages/core/test/web-address.test.ts`, 137 cases.)*
 - File fuzzing: malformed PDFs, zip bombs, oversized CSVs, wrong magic bytes. *(Phase 10: hostile bodies on every route, `apps/api/test/hostile-requests.test.ts`; files past the browser against the real Storage, `e2e/hostile-input.spec.ts`.)*
 - Rate-limit and quota-exhaustion tests (provider 429 simulation, fair-share caps).
-- Header/CSP verification, dependency audit, secret scan.
+- Header/CSP verification, dependency audit, secret scan. *(Phase 10: `e2e/headers.spec.ts`; `pnpm audit`, now in CI; gitleaks over the whole history; `pnpm licenses:check`.)*
 - Checklist pass against OWASP ASVS Level 1 for web/API controls.

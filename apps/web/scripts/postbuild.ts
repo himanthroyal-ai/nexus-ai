@@ -3,14 +3,16 @@
  *   node scripts/postbuild.ts out
  *
  * 1. Stops if the output contains a secret (see leak-guard.ts).
- * 2. Moves segment-prefetch files to the flat names the client requests (Windows workaround,
+ * 2. Removes source files nothing in the output loads (Turbopack copies a worker's source next
+ *    to the worker it builds from it); stops if something does load one.
+ * 3. Moves segment-prefetch files to the flat names the client requests (Windows workaround,
  *    see segments.ts).
- * 3. Adds a per-page Content-Security-Policy to every exported HTML file (see csp.ts), except
+ * 4. Adds a per-page Content-Security-Policy to every exported HTML file (see csp.ts), except
  *    the code sandbox's frame, which has a stricter policy of its own (public/_headers).
  *
  * Settings come from the same .env files `next build` read, loaded the same way.
  */
-import { mkdir, readdir, readFile, rename, rmdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import nextEnv from '@next/env';
 import { injectCsp, inlineScriptHashes, type CspSettings } from './csp.ts';
@@ -24,6 +26,8 @@ export interface PostbuildResult {
   pages: { file: string; scriptHashes: number }[];
   /** Output files checked for secrets. */
   scannedFiles: number;
+  /** Source files removed, which nothing in the output loaded. */
+  removedSources: string[];
 }
 
 export interface PostbuildOptions {
@@ -32,8 +36,25 @@ export interface PostbuildOptions {
   env?: Readonly<Record<string, string | undefined>>;
 }
 
-/** Files that can carry inlined settings: pages, scripts, RSC payloads, styles, data. */
-const TEXT_FILE = /\.(html|js|mjs|txt|json|css|map|xml|webmanifest)$/i;
+/** Source code, which a browser never needs: TypeScript, as written. */
+const SOURCE_FILE = /\.(ts|tsx|mts|cts)$/i;
+
+/**
+ * Every output file's bytes as text, one character per byte: a secret is ASCII, so it is found
+ * whatever the file's type, even inside a binary one. A file of a type no list foresaw is
+ * checked too (until Phase 10 only known text types were, and two `.ts` files went unread).
+ */
+async function readAll(
+  outDir: string,
+  files: readonly string[],
+): Promise<{ file: string; text: string }[]> {
+  return Promise.all(
+    files.map(async (file) => ({
+      file,
+      text: (await readFile(path.join(outDir, file))).toString('latin1'),
+    })),
+  );
+}
 
 async function checkForSecrets(
   outDir: string,
@@ -47,19 +68,38 @@ async function checkForSecrets(
         'Secrets must not use the NEXT_PUBLIC_ prefix.',
     );
   }
-  const textFiles = files.filter((file) => TEXT_FILE.test(file));
-  const contents = await Promise.all(
-    textFiles.map(async (file) => ({
-      file,
-      text: await readFile(path.join(outDir, file), 'utf8'),
-    })),
-  );
+  const contents = await readAll(outDir, files);
   const leaks = findLeaks(contents, env);
   if (leaks.length > 0) {
     const list = leaks.map((leak) => `  ${leak.file}: ${leak.finding}`).join('\n');
     throw new Error(`Refusing to build: the output contains secrets.\n${list}`);
   }
-  return textFiles.length;
+  return contents.length;
+}
+
+/**
+ * Removes the source files in the output, which only publish code no page runs. One that another
+ * file names may be loaded, so the build stops instead of breaking it.
+ */
+async function removeStraySources(outDir: string, files: readonly string[]): Promise<string[]> {
+  const sources = files.filter((file) => SOURCE_FILE.test(file));
+  if (sources.length === 0) return [];
+  const others = await readAll(
+    outDir,
+    files.filter((file) => !SOURCE_FILE.test(file)),
+  );
+  for (const source of sources) {
+    const name = path.posix.basename(source);
+    const user = others.find(({ text }) => text.includes(name));
+    if (user) {
+      throw new Error(
+        `Refusing to build: ${source} is source code, and ${user.file} names it, so it may be ` +
+          'loaded. Build it into a script instead.',
+      );
+    }
+  }
+  await Promise.all(sources.map((source) => rm(path.join(outDir, source))));
+  return sources;
 }
 
 async function listFiles(dir: string): Promise<string[]> {
@@ -120,9 +160,13 @@ export async function postbuild(
     throw new Error(`No HTML files found in ${outDir}`);
   }
   const scannedFiles = await checkForSecrets(outDir, files, options.env ?? {});
-  const movedSegments = await flattenSegmentFiles(outDir, files);
+  const removedSources = await removeStraySources(outDir, files);
+  const movedSegments = await flattenSegmentFiles(
+    outDir,
+    files.filter((file) => !removedSources.includes(file)),
+  );
   const pages = await addContentSecurityPolicy(outDir, await listFiles(outDir), options.csp ?? {});
-  return { movedSegments, pages, scannedFiles };
+  return { movedSegments, pages, scannedFiles, removedSources };
 }
 
 if (import.meta.main) {
@@ -138,6 +182,9 @@ if (import.meta.main) {
     env: process.env,
   });
   console.log(`Checked ${String(result.scannedFiles)} output files for secrets: none found`);
+  for (const source of result.removedSources) {
+    console.log(`Removed ${source}: source code that nothing in the output loads`);
+  }
   if (result.movedSegments > 0) {
     console.log(`Moved ${String(result.movedSegments)} segment prefetch file(s) to flat names`);
   }

@@ -14,6 +14,11 @@
 /_next/static/*
   Cache-Control: public, max-age=31536000, immutable
 
+# pdf.js's character maps (.bcmap, and their LICENSE) have a type the host doesn't know, so it
+# would send none and leave the browser to guess. pdf.js fetches them as bytes.
+/pdfjs/cmaps/*
+  Content-Type: application/octet-stream
+
 # The document workers (reading a file, drawing a PDF) start from Turbopack's worker script,
 # which loads their code from the site. A worker takes its policy from its own script, not
 # from its page, so it gets one here: scripts and requests from the site only (its code, and

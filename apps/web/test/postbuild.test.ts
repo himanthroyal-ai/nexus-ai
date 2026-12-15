@@ -135,12 +135,57 @@ describe('postbuild', () => {
     );
   });
 
-  it('checks every text file for secrets and reports how many it read', async () => {
+  it('checks every file for secrets, whatever its type, and reports how many it read', async () => {
     await put('index.html', PAGE);
     await put('_next/static/chunks/app.js', 'console.log(1)');
     await put('_next/static/media/font.woff2', 'binary');
     const result = await postbuild(outDir, { env: {} });
-    expect(result.scannedFiles).toBe(2);
+    expect(result.scannedFiles).toBe(3);
+  });
+
+  it.each([
+    ['a source file', '_next/static/media/parse.worker.abc.ts', 'const k = "sb_secret_x";'],
+    ['a file of a type no list foresaw', '_next/static/media/data.bin', 'sb_secret_x'],
+    ['a file with no extension', 'LICENSE', 'sb_secret_x'],
+  ])('finds a secret in %s', async (_, file, text) => {
+    await put('index.html', PAGE);
+    await put(file, text);
+    await expect(postbuild(outDir, { env: {} })).rejects.toThrow(`${file}: a Supabase secret key`);
+  });
+
+  it('finds a secret inside a binary file, as its bytes', async () => {
+    await put('index.html', PAGE);
+    const bytes = Buffer.concat([
+      Buffer.from([0, 1, 2, 0xff]),
+      Buffer.from('sb_secret_x'),
+      Buffer.from([0]),
+    ]);
+    await writeFile(path.join(outDir, 'module.wasm'), bytes);
+    await expect(postbuild(outDir, { env: {} })).rejects.toThrow(
+      'module.wasm: a Supabase secret key',
+    );
+  });
+
+  it('removes source files nothing loads, before anything else is done', async () => {
+    await put('index.html', PAGE);
+    await put('_next/static/chunks/turbopack-worker-1.js', 'importScripts("/chunks/w.js")');
+    await put('_next/static/media/parse.worker.abc.ts', 'import { x } from "./parse";');
+    const result = await postbuild(outDir, { env: {} });
+    expect(result.removedSources).toEqual(['_next/static/media/parse.worker.abc.ts']);
+    expect(await listing()).not.toContain('_next/static/media/parse.worker.abc.ts');
+  });
+
+  it('stops when something names a source file, which it may load', async () => {
+    await put('index.html', PAGE);
+    await put(
+      '_next/static/chunks/app.js',
+      'new Worker("/_next/static/media/parse.worker.abc.ts")',
+    );
+    await put('_next/static/media/parse.worker.abc.ts', 'export {};');
+    await expect(postbuild(outDir, { env: {} })).rejects.toThrow(
+      /parse\.worker\.abc\.ts is source code, and _next\/static\/chunks\/app\.js names it/,
+    );
+    expect(await listing()).toContain('_next/static/media/parse.worker.abc.ts');
   });
 
   it('stops before changing anything when the output contains a secret', async () => {

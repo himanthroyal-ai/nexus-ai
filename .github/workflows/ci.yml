@@ -33,6 +33,12 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Known vulnerabilities in what ships (the pages' and the Worker's packages): high or
+      # critical fails the build. Dependabot proposes the fixes.
+      - name: No known serious vulnerabilities
+        run: pnpm audit --prod --audit-level high
+      - name: Shipped packages' licenses are permissive
+        run: pnpm licenses:check
       - name: Worker types match wrangler.jsonc
         run: pnpm --filter @nexus/api types:check
       - run: pnpm typecheck
