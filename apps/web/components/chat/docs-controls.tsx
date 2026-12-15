@@ -359,7 +359,7 @@ export function DocsChips({ docs }: { readonly docs: DocsState }) {
         ))}
       </ul>
       {problems.length > 0 ? (
-        <div role="alert" className="mt-1.5 text-xs text-destructive">
+        <div role="alert" className="mt-1.5 text-xs text-destructive-text">
           {problems.map((upload) => (
             <p key={upload.key}>
               {upload.name}: {upload.message}

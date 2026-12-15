@@ -125,7 +125,10 @@ describe('pictures in the message box', () => {
       'late.png: You can attach 40 pictures a day. Try again tomorrow.',
     );
     expect(current().ready).toBe(0);
-    expect(current().adding).toBe(false);
+    // The alert can show a moment before adding ends.
+    await waitFor(() => {
+      expect(current().adding).toBe(false);
+    });
   });
 
   it('deletes a picture taken away, and stops one still being attached', async () => {

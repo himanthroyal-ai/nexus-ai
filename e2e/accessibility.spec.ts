@@ -13,7 +13,7 @@ for (const theme of ['dark', 'light'] as const) {
     await useTheme(page, theme);
     await page.goto('/');
     await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
-    await expect(page.getByRole('status')).toContainText('Operational');
+    await expect(page.getByRole('banner').getByRole('status')).toContainText('Operational');
 
     expect(await seriousViolations(page)).toEqual([]);
   });
@@ -149,7 +149,8 @@ for (const theme of ['dark', 'light'] as const) {
       ]);
     const chips = page.getByRole('list', { name: 'Pictures to send' });
     await expect(chips.getByRole('img')).toHaveCount(2);
-    await expect(chips.getByRole('progressbar')).toHaveCount(0);
+    // Uploads take longer while many tests run at once, as in the full run.
+    await expect(chips.getByRole('progressbar')).toHaveCount(0, { timeout: 20_000 });
     expect(await seriousViolations(page)).toEqual([]);
 
     await composer(page).fill('What is in these pictures?');

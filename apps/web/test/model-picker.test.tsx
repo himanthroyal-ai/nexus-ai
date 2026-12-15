@@ -57,9 +57,10 @@ function openMenu(name: string) {
 
 // The first load compiles the picker and its menus, which takes seconds on a busy computer:
 // done once here, with time of its own, so each test's fresh copy only runs compiled code.
+// When every test file starts at once it waits its turn to compile: over 60 s at times.
 beforeAll(async () => {
   await import('@/components/chat/model-picker');
-}, 60_000);
+}, 120_000);
 
 beforeEach(() => {
   vi.resetModules();

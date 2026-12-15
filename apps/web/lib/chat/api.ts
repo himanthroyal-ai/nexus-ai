@@ -1,4 +1,5 @@
 import {
+  PERSONAL,
   ConversationPageSchema,
   ConversationSchema,
   ConversationSearchSchema,
@@ -31,11 +32,16 @@ const PAGE_SIZE = 30;
 /** One page of the sidebar: pinned first, then the most recently active. */
 export function listConversations(
   cursor: string | null,
-  options?: RequestOptions,
+  options?: RequestOptions & {
+    /** A project's id: its chats only. null: the Personal chats, in no project. */
+    readonly project?: string | null;
+  },
 ): Promise<ConversationPage> {
   const query = new URLSearchParams({ limit: String(PAGE_SIZE) });
   if (cursor !== null) query.set('cursor', cursor);
-  return apiRequest(`/api/v1/conversations?${query.toString()}`, ConversationPageSchema, options);
+  const { project, ...request } = options ?? {};
+  if (project !== undefined) query.set('project', project ?? PERSONAL);
+  return apiRequest(`/api/v1/conversations?${query.toString()}`, ConversationPageSchema, request);
 }
 
 /** Conversations whose title contains `text`, or whose messages contain its words. */
@@ -59,6 +65,8 @@ export function updateConversation(
     readonly pinned?: boolean;
     /** `auto` or a model's id; null goes back to the user's default. */
     readonly modelPreference?: string | null;
+    /** Moves it into a project; null takes it back to Personal. */
+    readonly projectId?: string | null;
   },
   options?: RequestOptions,
 ): Promise<Conversation> {
@@ -80,9 +88,12 @@ export async function deleteConversation(
   });
 }
 
-/** Starts a conversation; without `modelPreference`, the user's default model answers in it. */
+/**
+ * Starts a conversation, in a project if given; without `modelPreference`, the user's default
+ * model answers in it.
+ */
 export function createConversation(
-  body: { readonly modelPreference?: string } = {},
+  body: { readonly modelPreference?: string; readonly projectId?: string } = {},
   options?: RequestOptions,
 ): Promise<Conversation> {
   return apiRequest('/api/v1/conversations', ConversationSchema, {

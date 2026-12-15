@@ -55,7 +55,7 @@ export function CodeField({
         className="w-40 font-mono tracking-[0.3em]"
       />
       {problem ? (
-        <p id={`${id}-problem`} role="alert" className="text-sm text-destructive">
+        <p id={`${id}-problem`} role="alert" className="text-sm text-destructive-text">
           {problem}
         </p>
       ) : null}

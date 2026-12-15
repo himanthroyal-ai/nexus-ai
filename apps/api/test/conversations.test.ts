@@ -104,6 +104,31 @@ describe('GET /api/v1/conversations', () => {
     expect(requests[0]?.url.searchParams.get('archived_at')).toBe('not.is.null');
   });
 
+  it("lists one project's chats, or with personal those in no project", async () => {
+    const project = '00000000-0000-4000-8000-0000000000a1';
+    const requests = interceptFetch(() => json([]));
+
+    expect((await call(`?project=${project}`)).status).toBe(200);
+    expect((await call('?project=personal')).status).toBe(200);
+    expect((await call('')).status).toBe(200);
+
+    expect(requests.map((request) => request.url.searchParams.get('project_id'))).toEqual([
+      `eq.${project}`,
+      'is.null',
+      null,
+    ]);
+    // Still only the caller's, and not archived.
+    expect(requests[0]?.url.searchParams.get('owner_id')).toBe(`eq.${USER_ID}`);
+    expect(requests[1]?.url.searchParams.get('archived_at')).toBe('is.null');
+  });
+
+  it('refuses a project that is neither an id nor personal', async () => {
+    const requests = interceptFetch(() => json([]));
+    expect((await call('?project=Personal')).status).toBe(400);
+    expect((await call('?project=x),or(owner_id.neq.0')).status).toBe(400);
+    expect(requests).toEqual([]);
+  });
+
   for (const cursor of ['not-base64!', btoa('[true,"yesterday","x"]'), btoa('{"or":"1=1"}')]) {
     it(`refuses a tampered cursor (${cursor.slice(0, 12)}…) before querying`, async () => {
       const requests = interceptFetch(unexpected);

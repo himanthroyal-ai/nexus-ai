@@ -212,7 +212,7 @@ export function MemoryScreen() {
             </p>
             <Button
               variant="outline"
-              className="text-destructive"
+              className="text-destructive-text"
               disabled={memories.length === 0}
               onClick={() => {
                 setConfirming(true);
@@ -375,7 +375,7 @@ function MemoryRow({
               }}
             />
             {error === '' ? null : (
-              <p id={`${contentId}-error`} className="mt-1 text-xs text-destructive">
+              <p id={`${contentId}-error`} className="mt-1 text-xs text-destructive-text">
                 {error}
               </p>
             )}

@@ -16,6 +16,7 @@ import { knowledgeBaseRoutes } from './routes/knowledge-bases';
 import { meRoutes } from './routes/me';
 import { memoryRoutes } from './routes/memories';
 import { modelRoutes } from './routes/models';
+import { projectRoutes } from './routes/projects';
 import { transcriptionRoutes } from './routes/transcriptions';
 import type { AppEnv } from './types';
 
@@ -56,6 +57,7 @@ export function createApp(options: AppOptions = {}): OpenAPIHono<AppEnv> {
   // Each of these routers requires a verified access token for every route it serves.
   v1.route('/me', meRoutes(options.auth));
   v1.route('/conversations', conversationRoutes(options.auth));
+  v1.route('/projects', projectRoutes(options.auth));
   v1.route('/models', modelRoutes(options.auth));
   v1.route('/memories', memoryRoutes(options.auth));
   v1.route('/documents', documentRoutes(options.auth));

@@ -31,7 +31,9 @@ export type ConversationListAction =
   /** A conversation this screen created, opened or saved: the server's copy. */
   | { readonly type: 'upsert'; readonly conversation: Conversation }
   | { readonly type: 'change'; readonly id: string; readonly changes: ConversationChanges }
-  | { readonly type: 'remove'; readonly id: string };
+  | { readonly type: 'remove'; readonly id: string }
+  /** Keeps only one project's chats (null: Personal's), before that project's first page. */
+  | { readonly type: 'only'; readonly projectId: string | null };
 
 export const LOADING_LIST: ConversationListState = {
   status: 'loading',
@@ -107,6 +109,11 @@ export function conversationListReducer(
     }
     case 'remove':
       return { ...state, items: state.items.filter((item) => item.id !== action.id) };
+    case 'only':
+      return {
+        ...state,
+        items: state.items.filter((item) => item.projectId === action.projectId),
+      };
   }
 }
 

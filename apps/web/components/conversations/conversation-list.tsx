@@ -3,6 +3,7 @@
 import type { Conversation, ConversationSearchResult } from '@nexus/shared';
 import {
   EllipsisIcon,
+  FolderInputIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
@@ -22,7 +23,17 @@ import {
   AlertDialogFooter,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Button } from '@/components/ui/button';
+import { ProjectSwitcher } from '@/components/projects/project-switcher';
+import { useProjects } from '@/components/projects/projects-provider';
+import { Button, buttonVariants } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,13 +66,14 @@ export function ConversationList({ onNavigate }: { readonly onNavigate?: () => v
   const headingId = useId();
   const [query, setQuery] = useState('');
   const text = query.trim();
-  const { notice, dismissNotice } = useConversations();
+  const { notice, dismissNotice, moved, dismissMoved } = useConversations();
 
   return (
     <section aria-labelledby={headingId} className="mt-4 flex min-h-0 flex-1 flex-col">
       <h2 id={headingId} className="sr-only">
         Chats
       </h2>
+      <ProjectSwitcher />
       <div className="relative mx-3">
         <SearchIcon
           className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle-foreground"
@@ -96,6 +108,17 @@ export function ConversationList({ onNavigate }: { readonly onNavigate?: () => v
           </Button>
         </div>
       )}
+      {/* Always there, so a screen reader hears what is put in it. */}
+      <div role="status">
+        {moved === null ? null : (
+          <div className="mx-3 mt-2 flex items-start gap-2 rounded-lg border bg-surface-2 px-2.5 py-1.5 text-xs">
+            <p className="min-w-0 flex-1 break-words">{moved}</p>
+            <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={dismissMoved}>
+              <XIcon aria-hidden="true" />
+            </Button>
+          </div>
+        )}
+      </div>
       <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {text === '' ? (
           <Recent onNavigate={onNavigate} />
@@ -201,8 +224,10 @@ function ConversationItem({
   readonly onNavigate?: (() => void) | undefined;
 }) {
   const { rename, setPinned, remove } = useConversations();
+  const { projects } = useProjects();
   const router = useRouter();
   const [renaming, setRenaming] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const title = titleOf(conversation);
@@ -272,6 +297,16 @@ function ConversationItem({
             )}
             {conversation.pinned ? 'Unpin' : 'Pin'}
           </DropdownMenuItem>
+          {projects.length > 0 || conversation.projectId !== null ? (
+            <DropdownMenuItem
+              onSelect={() => {
+                setMoving(true);
+              }}
+            >
+              <FolderInputIcon aria-hidden="true" />
+              Move to project…
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuSeparator />
           <DropdownMenuItem
             variant="destructive"
@@ -299,7 +334,7 @@ function ConversationItem({
             <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
             <AlertDialogAction
               disabled={deleting}
-              className="bg-destructive text-white hover:bg-destructive/90"
+              className={buttonVariants({ variant: 'danger', size: 'lg' })}
               onClick={(event) => {
                 // Stay open until the server has deleted it.
                 event.preventDefault();
@@ -311,7 +346,103 @@ function ConversationItem({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <MoveDialog
+        conversation={conversation}
+        title={title}
+        open={moving}
+        onOpenChange={setMoving}
+      />
     </li>
+  );
+}
+
+/** Where a chat goes: Personal or one of the projects, except where it is now. */
+function MoveDialog({
+  conversation,
+  title,
+  open,
+  onOpenChange,
+}: {
+  readonly conversation: Conversation;
+  readonly title: string;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogTitle className="break-words">Move “{title}”</DialogTitle>
+        <DialogDescription>Choose where this chat belongs.</DialogDescription>
+        {/* Inside the content, so each opening starts afresh. */}
+        <MoveForm
+          conversation={conversation}
+          onDone={() => {
+            onOpenChange(false);
+          }}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function MoveForm({
+  conversation,
+  onDone,
+}: {
+  readonly conversation: Conversation;
+  readonly onDone: () => void;
+}) {
+  const { projects } = useProjects();
+  const { move } = useConversations();
+  const name = useId();
+  const places = [
+    { id: null, name: 'Personal' },
+    ...projects.map((project) => ({ id: project.id, name: project.name })),
+  ].filter((place) => place.id !== conversation.projectId);
+  const [chosen, setChosen] = useState<string | null | undefined>(places[0]?.id);
+
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (chosen === undefined) return;
+        // The list changes at once; a refusal puts the chat back and says so.
+        void move(conversation, chosen);
+        onDone();
+      }}
+    >
+      <fieldset className="grid max-h-72 gap-1 overflow-y-auto">
+        <legend className="sr-only">Move to</legend>
+        {places.map((place) => (
+          <label
+            key={place.id ?? 'personal'}
+            className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-surface-2 has-checked:bg-surface-2 has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+          >
+            <input
+              type="radio"
+              name={name}
+              checked={chosen === place.id}
+              onChange={() => {
+                setChosen(place.id);
+              }}
+              className="size-4 shrink-0 accent-accent-text focus-visible:outline-none"
+            />
+            <span className="min-w-0 truncate">{place.name}</span>
+          </label>
+        ))}
+      </fieldset>
+      <DialogFooter>
+        <DialogClose asChild>
+          <Button type="button" variant="outline" size="lg">
+            Cancel
+          </Button>
+        </DialogClose>
+        <Button type="submit" size="lg" disabled={chosen === undefined}>
+          Move
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }
 

@@ -5,6 +5,7 @@ import {
   ConversationSchema,
   ConversationSearchSchema,
   CreateConversationSchema,
+  PERSONAL,
   SEARCH_QUERY_MAX_CHARS,
   UpdateConversationSchema,
   type Conversation,
@@ -129,6 +130,13 @@ export const listConversationsRoute = createRoute({
       limit: z.coerce.number().int().min(1).max(100).default(30),
       cursor: z.string().max(400).optional(),
       archived: z.enum(['true', 'false']).default('false'),
+      project: z
+        .union([z.literal(PERSONAL), z.uuid()])
+        .optional()
+        .describe(
+          'Only the chats of this project, or with `personal` only those in no project. ' +
+            'Left out: every chat.',
+        ),
     }),
   },
   responses: {
@@ -241,13 +249,15 @@ export function conversationRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEn
 
   app.openapi(listConversationsRoute, async (c) => {
     const { user } = c.var;
-    const { limit, cursor, archived } = c.req.valid('query');
+    const { limit, cursor, archived, project } = c.req.valid('query');
     let query = userDb(c.env, user.accessToken)
       .from('conversations')
       .select(COLUMNS)
       .eq('owner_id', user.id);
     query =
       archived === 'true' ? query.not('archived_at', 'is', null) : query.is('archived_at', null);
+    if (project === PERSONAL) query = query.is('project_id', null);
+    else if (project !== undefined) query = query.eq('project_id', project);
     if (cursor !== undefined) query = query.or(rowsAfter(decodeCursor(cursor)));
 
     const { data, error, status } = await query

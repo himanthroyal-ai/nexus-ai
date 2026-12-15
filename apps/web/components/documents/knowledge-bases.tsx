@@ -246,7 +246,7 @@ function KnowledgeBaseForm({
         </div>
       </div>
       {error === '' ? null : (
-        <p id={`${id}-error`} role="alert" className="mt-2 text-xs text-destructive">
+        <p id={`${id}-error`} role="alert" className="mt-2 text-xs text-destructive-text">
           {error}
         </p>
       )}

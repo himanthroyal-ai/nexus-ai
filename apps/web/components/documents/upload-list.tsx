@@ -119,7 +119,7 @@ function Outcome({ upload }: { readonly upload: UploadItem }) {
       );
     case 'failed':
       return (
-        <p role="alert" className="mt-1 flex items-start gap-1.5 text-xs text-destructive">
+        <p role="alert" className="mt-1 flex items-start gap-1.5 text-xs text-destructive-text">
           <CircleAlertIcon aria-hidden="true" className="mt-px size-3.5 shrink-0" />
           <span>{upload.message}</span>
         </p>

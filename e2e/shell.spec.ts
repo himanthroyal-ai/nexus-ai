@@ -8,7 +8,7 @@ test.describe('app shell (signed in)', () => {
     await expect(
       page.getByRole('heading', { level: 1, name: 'Welcome to NEXUS AI' }),
     ).toBeVisible();
-    await expect(page.getByRole('status')).toContainText('Operational');
+    await expect(page.getByRole('banner').getByRole('status')).toContainText('Operational');
 
     const panel = page.getByRole('region', { name: 'System status' });
     await expect(panel).toContainText('test'); // environment reported by the API
@@ -17,12 +17,12 @@ test.describe('app shell (signed in)', () => {
 
   test('re-checks the API on demand', async ({ memberPage: page }) => {
     await page.goto('/');
-    await expect(page.getByRole('status')).toContainText('Operational');
+    await expect(page.getByRole('banner').getByRole('status')).toContainText('Operational');
 
     const healthCall = page.waitForResponse('**/api/v1/health');
     await page.getByRole('button', { name: 'Check again' }).click();
     expect((await healthCall).status()).toBe(200);
-    await expect(page.getByRole('status')).toContainText('Operational');
+    await expect(page.getByRole('banner').getByRole('status')).toContainText('Operational');
   });
 
   test('switches theme and remembers it after a reload', async ({ memberPage: page }) => {

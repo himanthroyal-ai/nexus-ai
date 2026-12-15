@@ -148,7 +148,7 @@ export function SignInPanel() {
           </Button>
         ))}
         {failure ? (
-          <p role="alert" className="text-center text-sm text-destructive">
+          <p role="alert" className="text-center text-sm text-destructive-text">
             {failure}
           </p>
         ) : null}

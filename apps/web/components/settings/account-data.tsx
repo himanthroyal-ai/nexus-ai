@@ -166,7 +166,11 @@ export function DeleteAccount() {
               }}
             />
             {failure ? (
-              <p id={`${confirmId}-failure`} role="alert" className="text-[13px] text-destructive">
+              <p
+                id={`${confirmId}-failure`}
+                role="alert"
+                className="text-[13px] text-destructive-text"
+              >
                 {FAILURE_TEXT[failure]}
               </p>
             ) : null}

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom';
 import { ConversationsProvider } from '@/components/conversations/conversations-provider';
 import { DocumentsProvider } from '@/components/documents/documents-provider';
+import { ProjectsProvider } from '@/components/projects/projects-provider';
 import { HealthProvider } from '@/components/status/health-context';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { UsageProvider } from '@/components/usage/usage-context';
@@ -81,72 +82,78 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <HealthProvider>
-      <ConversationsProvider>
-        <DocumentsProvider>
-          <UsageProvider>
-            <a
-              href="#main"
-              className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"
-            >
-              Skip to content
-            </a>
-
-            <div className="flex h-dvh overflow-hidden">
-              <aside
-                id={SIDEBAR_ID}
-                ref={sidebarRef}
-                aria-label="Sidebar"
-                data-collapsed={collapsed ? 'true' : undefined}
-                className={cn(
-                  'hidden w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground',
-                  !collapsed && 'md:flex',
-                )}
+      <ProjectsProvider>
+        <ConversationsProvider>
+          <DocumentsProvider>
+            <UsageProvider>
+              <a
+                href="#main"
+                className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"
               >
-                <SidebarContent
-                  collapseButtonRef={collapseButtonRef}
-                  onCollapse={() => {
-                    setDesktopCollapsed(true);
-                  }}
-                />
-              </aside>
+                Skip to content
+              </a>
 
-              <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
-                <SheetContent
-                  side="left"
-                  className="w-72 max-w-[85vw] gap-0 bg-sidebar p-0 text-sidebar-foreground md:hidden"
+              <div className="flex h-dvh overflow-hidden">
+                <aside
+                  id={SIDEBAR_ID}
+                  ref={sidebarRef}
+                  aria-label="Sidebar"
+                  data-collapsed={collapsed ? 'true' : undefined}
+                  className={cn(
+                    'hidden w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground',
+                    !collapsed && 'md:flex',
+                  )}
                 >
-                  <SheetTitle className="sr-only">Navigation</SheetTitle>
-                  <SheetDescription className="sr-only">
-                    Pages and conversations in NEXUS AI.
-                  </SheetDescription>
                   <SidebarContent
-                    onNavigate={() => {
-                      setDrawerOpen(false);
+                    collapseButtonRef={collapseButtonRef}
+                    onCollapse={() => {
+                      setDesktopCollapsed(true);
                     }}
                   />
-                </SheetContent>
-              </Sheet>
+                </aside>
 
-              <div className="flex min-w-0 flex-1 flex-col">
-                <TopBar
-                  sidebarCollapsed={collapsed}
-                  drawerOpen={drawerOpen}
-                  expandButtonRef={expandButtonRef}
-                  onExpandSidebar={() => {
-                    setDesktopCollapsed(false);
-                  }}
-                  onOpenDrawer={() => {
-                    setDrawerOpen(true);
-                  }}
-                />
-                <main id="main" tabIndex={-1} className="flex-1 overflow-y-auto focus:outline-none">
-                  {children}
-                </main>
+                <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+                  <SheetContent
+                    side="left"
+                    className="w-72 max-w-[85vw] gap-0 bg-sidebar p-0 text-sidebar-foreground md:hidden"
+                  >
+                    <SheetTitle className="sr-only">Navigation</SheetTitle>
+                    <SheetDescription className="sr-only">
+                      Pages and conversations in NEXUS AI.
+                    </SheetDescription>
+                    <SidebarContent
+                      onNavigate={() => {
+                        setDrawerOpen(false);
+                      }}
+                    />
+                  </SheetContent>
+                </Sheet>
+
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <TopBar
+                    sidebarCollapsed={collapsed}
+                    drawerOpen={drawerOpen}
+                    expandButtonRef={expandButtonRef}
+                    onExpandSidebar={() => {
+                      setDesktopCollapsed(false);
+                    }}
+                    onOpenDrawer={() => {
+                      setDrawerOpen(true);
+                    }}
+                  />
+                  <main
+                    id="main"
+                    tabIndex={-1}
+                    className="flex-1 overflow-y-auto focus:outline-none"
+                  >
+                    {children}
+                  </main>
+                </div>
               </div>
-            </div>
-          </UsageProvider>
-        </DocumentsProvider>
-      </ConversationsProvider>
+            </UsageProvider>
+          </DocumentsProvider>
+        </ConversationsProvider>
+      </ProjectsProvider>
     </HealthProvider>
   );
 }

@@ -111,25 +111,34 @@ afterEach(() => {
 });
 
 describe('the sandbox frame', () => {
-  it('tells its parent it has loaded, and takes a port from the parent only, once', async () => {
-    await import('@/lib/sandbox/host');
-    expect(parent.postMessage).toHaveBeenCalledWith({ type: 'sandbox-loaded' }, '*');
+  // The first test loads the frame's script fresh, which can take more than the default 5 s when
+  // every test file runs at once. If it timed out, the script would finish loading during the
+  // next test and take that test's port, so it gets a longer limit.
+  it(
+    'tells its parent it has loaded, and takes a port from the parent only, once',
+    {
+      timeout: 30_000,
+    },
+    async () => {
+      await import('@/lib/sandbox/host');
+      expect(parent.postMessage).toHaveBeenCalledWith({ type: 'sandbox-loaded' }, '*');
 
-    const other = fakePort();
-    hello(window, { type: 'connect' }, [other.port]); // another window
-    hello(parent, { type: 'hello' }, [other.port]); // not a connect
-    hello(parent, { type: 'connect' }, []); // no port
-    expect(other.port.onmessage).toBeNull();
+      const other = fakePort();
+      hello(window, { type: 'connect' }, [other.port]); // another window
+      hello(parent, { type: 'hello' }, [other.port]); // not a connect
+      hello(parent, { type: 'connect' }, []); // no port
+      expect(other.port.onmessage).toBeNull();
 
-    const page = fakePort();
-    hello(parent, { type: 'connect' }, [page.port]);
-    expect(page.sent).toEqual([{ type: 'ready' }]);
+      const page = fakePort();
+      hello(parent, { type: 'connect' }, [page.port]);
+      expect(page.sent).toEqual([{ type: 'ready' }]);
 
-    const later = fakePort();
-    hello(parent, { type: 'connect' }, [later.port]);
-    expect(later.port.onmessage).toBeNull();
-    expect(later.sent).toEqual([]);
-  });
+      const later = fakePort();
+      hello(parent, { type: 'connect' }, [later.port]);
+      expect(later.port.onmessage).toBeNull();
+      expect(later.sent).toEqual([]);
+    },
+  );
 
   it('starts a worker that imports the runner, then gives it the run with its time limit', async () => {
     const page = await connected();

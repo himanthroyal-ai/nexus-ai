@@ -23,6 +23,7 @@ import {
 } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
 import { useConversations } from '@/components/conversations/conversations-provider';
+import { useProjects } from '@/components/projects/projects-provider';
 import {
   citationTarget,
   DocumentViewer,
@@ -136,6 +137,7 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
   const router = useRouter();
   const { state: auth } = useAuth();
   const { upsert, change, find } = useConversations();
+  const { current: project, count: countChat } = useProjects();
   const { refresh: refreshUsage } = useUsage();
   // A conversation created a moment ago by the new-chat screen: its first message to send.
   const [first] = useState(() =>
@@ -390,10 +392,13 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     // Taken now, so a picture removed while the conversation is created can't be sent.
     const sent = pictures.take();
     try {
-      const conversation = await createConversation(
-        model === null ? {} : { modelPreference: model },
-      );
+      // In the project chosen in the sidebar, or Personal.
+      const conversation = await createConversation({
+        ...(model === null ? {} : { modelPreference: model }),
+        ...(project ? { projectId: project } : {}),
+      });
       upsert(conversation);
+      countChat(conversation.projectId, 1);
       remember(sent);
       firstMessages.set(conversation.id, {
         content,

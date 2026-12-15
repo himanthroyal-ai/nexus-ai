@@ -217,11 +217,11 @@ function OnboardingForm({
         ) : null}
         <div aria-live="polite" className="text-center text-[13px]">
           {!TURNSTILE_SITE_KEY ? (
-            <p className="text-destructive">
+            <p className="text-destructive-text">
               The security check isn’t set up for this copy of NEXUS AI.
             </p>
           ) : problem ? (
-            <p className="text-destructive">
+            <p className="text-destructive-text">
               {PROBLEMS[problem]}{' '}
               {problem === 'load' ? (
                 <button
@@ -246,7 +246,7 @@ function OnboardingForm({
       </div>
 
       {failure ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-destructive-text">
           {failure}
         </p>
       ) : null}

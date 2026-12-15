@@ -125,7 +125,9 @@ export function Composer({
             <span
               className={cn(
                 'text-xs tabular-nums',
-                value.length >= MESSAGE_MAX_CHARS ? 'text-destructive' : 'text-subtle-foreground',
+                value.length >= MESSAGE_MAX_CHARS
+                  ? 'text-destructive-text'
+                  : 'text-subtle-foreground',
               )}
             >
               {value.length.toLocaleString()} / {MESSAGE_MAX_CHARS.toLocaleString()}

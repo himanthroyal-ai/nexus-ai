@@ -154,7 +154,9 @@ test.describe('sidebar chats', () => {
     const results = chats(page).getByRole('link');
 
     await search.fill('lisbon');
-    await expect(chats(page).getByRole('status')).toHaveText('1 chat found');
+    await expect(chats(page).getByRole('status').filter({ hasText: 'found' })).toHaveText(
+      '1 chat found',
+    );
     await expect(results).toHaveCount(1);
     await expect(results).toHaveAccessibleName(/^Lisbon trip ideas/);
 
@@ -193,7 +195,9 @@ test.describe('sidebar chats', () => {
       expect(await seriousViolations(page)).toEqual([]);
 
       await chats(page).getByRole('searchbox', { name: 'Search chats' }).fill('lisbon');
-      await expect(chats(page).getByRole('status')).toHaveText('1 chat found');
+      await expect(chats(page).getByRole('status').filter({ hasText: 'found' })).toHaveText(
+        '1 chat found',
+      );
       expect(await seriousViolations(page)).toEqual([]);
     });
   }

@@ -113,7 +113,7 @@ export function DocumentRow({
               }}
             />
             {error === '' ? null : (
-              <p id={`${id}-error`} className="mt-1 text-xs text-destructive">
+              <p id={`${id}-error`} className="mt-1 text-xs text-destructive-text">
                 {error}
               </p>
             )}

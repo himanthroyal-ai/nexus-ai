@@ -136,7 +136,9 @@ function StepItem({ step }: { readonly step: RunStep }) {
             {head}
           </summary>
           <div className="mt-1.5 space-y-2 pl-5.5">
-            {step.error === undefined ? null : <p className="text-destructive">{step.error}</p>}
+            {step.error === undefined ? null : (
+              <p className="text-destructive-text">{step.error}</p>
+            )}
             {shown(step.input) ? <Payload label="Input" value={step.input} /> : null}
             {shown(step.output) ? <Payload label="Result" value={step.output} /> : null}
           </div>

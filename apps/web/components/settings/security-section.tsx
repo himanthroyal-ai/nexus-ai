@@ -252,7 +252,7 @@ export function TwoFactorSetting({ announce }: { announce: Announce }) {
               : 'Ask for a code from an authenticator app each time you sign in, as well as your GitHub or Google account.'}
           </p>
           {state.status === 'failed' ? (
-            <p role="alert" className="mt-1 text-[13px] text-destructive">
+            <p role="alert" className="mt-1 text-[13px] text-destructive-text">
               We couldn’t check whether it’s on.
             </p>
           ) : null}
@@ -274,7 +274,7 @@ export function TwoFactorSetting({ announce }: { announce: Announce }) {
             at any time, with your authenticator app set up afresh.
           </AlertDialogDescription>
           {offFailed ? (
-            <p role="alert" className="text-[13px] text-destructive">
+            <p role="alert" className="text-[13px] text-destructive-text">
               It couldn’t be turned off. Try again.
             </p>
           ) : null}
@@ -377,7 +377,7 @@ export function DevicesSetting({ announce }: { announce: Announce }) {
         <p className="text-[13px] text-muted-foreground">Loading your devices…</p>
       ) : state.status === 'failed' ? (
         <div className="flex flex-wrap items-center gap-3">
-          <p role="alert" className="text-[13px] text-destructive">
+          <p role="alert" className="text-[13px] text-destructive-text">
             Your devices couldn’t be loaded.
           </p>
           <Button

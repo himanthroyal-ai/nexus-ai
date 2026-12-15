@@ -164,7 +164,7 @@ export function PassageList({ documentId, focus }: PassageListProps) {
             {more === 'loading' ? 'Loading…' : 'Show more'}
           </Button>
           {more === 'failed' ? (
-            <p role="alert" className="text-xs text-destructive">
+            <p role="alert" className="text-xs text-destructive-text">
               More passages couldn’t be loaded. Try again.
             </p>
           ) : null}

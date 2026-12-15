@@ -8,9 +8,11 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
+import { useProjects } from '@/components/projects/projects-provider';
 import { ApiError } from '@/lib/api';
 import { deleteConversation, listConversations, updateConversation } from '@/lib/chat/api';
 import {
@@ -18,6 +20,7 @@ import {
   LOADING_LIST,
   type ConversationChanges,
   type ConversationListState,
+  titleOf,
 } from '@/lib/chat/conversation-list';
 
 interface ConversationsContextValue {
@@ -36,33 +39,53 @@ interface ConversationsContextValue {
   readonly setPinned: (conversation: Conversation, pinned: boolean) => Promise<void>;
   /** Resolves true once the conversation is gone. */
   readonly remove: (conversation: Conversation) => Promise<boolean>;
+  /** Moves a chat into a project, or with null to Personal. Resolves true once it has moved. */
+  readonly move: (conversation: Conversation, projectId: string | null) => Promise<boolean>;
+  /** What the last move did, said politely: "Moved “Tomatoes” to Garden." */
+  readonly moved: string | null;
+  readonly dismissMoved: () => void;
 }
 
 const ConversationsContext = createContext<ConversationsContextValue | null>(null);
 
 /**
- * The signed-in user's conversations, shared by the sidebar (both the column and the drawer)
- * and the chat screen, so a new chat, a new title or a rename shows everywhere at once.
+ * The signed-in user's conversations in the chosen project (or Personal), shared by the sidebar
+ * (both the column and the drawer) and the chat screen, so a new chat, a new title or a rename
+ * shows everywhere at once.
  */
 export function ConversationsProvider({ children }: { readonly children: ReactNode }) {
-  const [list, dispatch] = useReducer(conversationListReducer, LOADING_LIST);
+  const [loaded, dispatch] = useReducer(conversationListReducer, LOADING_LIST);
+  // The project the loaded list is of: another project's list is never shown, even briefly.
+  const [loadedFor, setLoadedFor] = useState<string | null | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [moved, setMoved] = useState<string | null>(null);
+  const projects = useProjects();
+  const { current: project, count } = projects;
+  const list = project !== undefined && loadedFor === project ? loaded : LOADING_LIST;
 
   useEffect(() => {
+    // The projects decide which list to show; until then, the list stays loading.
+    if (project === undefined) return;
     const controller = new AbortController();
-    listConversations(null, { signal: controller.signal }).then(
+    listConversations(null, { signal: controller.signal, project }).then(
       (page) => {
+        // Another project's chats go; a chat made here while this page loaded stays.
+        dispatch({ type: 'only', projectId: project });
         dispatch({ type: 'first_page', page });
+        setLoadedFor(project);
       },
       () => {
-        if (!controller.signal.aborted) dispatch({ type: 'first_page_failed' });
+        if (controller.signal.aborted) return;
+        dispatch({ type: 'only', projectId: project });
+        dispatch({ type: 'first_page_failed' });
+        setLoadedFor(project);
       },
     );
     return () => {
       controller.abort();
     };
-  }, [attempt]);
+  }, [attempt, project]);
 
   const reload = useCallback(() => {
     dispatch({ type: 'reload' });
@@ -73,7 +96,7 @@ export function ConversationsProvider({ children }: { readonly children: ReactNo
   const loadMore = useCallback(() => {
     if (loadingMore || nextCursor === null) return;
     dispatch({ type: 'more' });
-    listConversations(nextCursor).then(
+    listConversations(nextCursor, { project }).then(
       (page) => {
         dispatch({ type: 'next_page', page });
       },
@@ -82,7 +105,7 @@ export function ConversationsProvider({ children }: { readonly children: ReactNo
         setNotice('More chats could not be loaded. Try again.');
       },
     );
-  }, [loadingMore, nextCursor]);
+  }, [loadingMore, nextCursor, project]);
 
   const { items } = list;
   const find = useCallback(
@@ -90,8 +113,22 @@ export function ConversationsProvider({ children }: { readonly children: ReactNo
     [items],
   );
 
+  // Read through a ref, so `upsert` never changes: the chat screen loads the open chat again
+  // whenever it does.
+  const shownProject = useRef(project);
+  useEffect(() => {
+    shownProject.current = project;
+  }, [project]);
+
+  // A chat of another project isn't listed here: opened from a link, or moved elsewhere. Before
+  // the project is known, the first page keeps only the right ones.
   const upsert = useCallback((conversation: Conversation) => {
-    dispatch({ type: 'upsert', conversation });
+    const shown = shownProject.current;
+    dispatch(
+      shown === undefined || conversation.projectId === shown
+        ? { type: 'upsert', conversation }
+        : { type: 'remove', id: conversation.id },
+    );
   }, []);
 
   const change = useCallback((id: string, changes: ConversationChanges) => {
@@ -134,22 +171,55 @@ export function ConversationsProvider({ children }: { readonly children: ReactNo
     [update],
   );
 
-  const remove = useCallback(async (conversation: Conversation) => {
-    try {
-      await deleteConversation(conversation.id);
-    } catch (error) {
-      // Already gone (deleted in another tab, say): the same outcome.
-      if (!(error instanceof ApiError && error.status === 404)) {
-        setNotice('The chat could not be deleted. Try again.');
+  const remove = useCallback(
+    async (conversation: Conversation) => {
+      try {
+        await deleteConversation(conversation.id);
+      } catch (error) {
+        // Already gone (deleted in another tab, say): the same outcome.
+        if (!(error instanceof ApiError && error.status === 404)) {
+          setNotice('The chat could not be deleted. Try again.');
+          return false;
+        }
+      }
+      dispatch({ type: 'remove', id: conversation.id });
+      count(conversation.projectId, -1);
+      return true;
+    },
+    [count],
+  );
+
+  // The chat leaves this list at once, and comes back if the server refuses.
+  const move = useCallback(
+    async (conversation: Conversation, projectId: string | null) => {
+      if (projectId === conversation.projectId) return true;
+      dispatch({ type: 'remove', id: conversation.id });
+      setMoved(null);
+      try {
+        const saved = await updateConversation(conversation.id, { projectId });
+        count(conversation.projectId, -1);
+        count(projectId, 1);
+        const to =
+          projectId === null
+            ? 'Personal'
+            : (projects.projects.find((item) => item.id === projectId)?.name ?? 'the project');
+        setMoved(`Moved “${titleOf(saved)}” to ${to}.`);
+        return true;
+      } catch {
+        dispatch({ type: 'upsert', conversation });
+        setNotice('The chat could not be moved. Try again.');
         return false;
       }
-    }
-    dispatch({ type: 'remove', id: conversation.id });
-    return true;
-  }, []);
+    },
+    [count, projects.projects],
+  );
 
   const dismissNotice = useCallback(() => {
     setNotice(null);
+  }, []);
+
+  const dismissMoved = useCallback(() => {
+    setMoved(null);
   }, []);
 
   const value = useMemo<ConversationsContextValue>(
@@ -165,6 +235,9 @@ export function ConversationsProvider({ children }: { readonly children: ReactNo
       rename,
       setPinned,
       remove,
+      move,
+      moved,
+      dismissMoved,
     }),
     [
       list,
@@ -178,6 +251,9 @@ export function ConversationsProvider({ children }: { readonly children: ReactNo
       rename,
       setPinned,
       remove,
+      move,
+      moved,
+      dismissMoved,
     ],
   );
 
