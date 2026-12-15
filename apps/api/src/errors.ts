@@ -11,6 +11,7 @@ const DEFAULT_MESSAGES: Record<ErrorCode, string> = {
   bad_request: 'The request is invalid.',
   unauthorized: 'Sign in to continue.',
   forbidden: 'You do not have access to this resource.',
+  recent_sign_in_required: 'Sign in again first.',
   not_found: 'This API route does not exist.',
   conflict: 'The request conflicts with the current state.',
   payload_too_large: 'The request body is too large.',

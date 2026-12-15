@@ -91,6 +91,25 @@ export function rememberReturnPath(path: string): void {
   sessionStorage.setItem(RETURN_TO_KEY, safeReturnPath(path));
 }
 
+const ACCOUNT_DELETED_KEY = 'nexus-account-deleted';
+
+/** Remembers, for this tab's sign-in page, that the account was just deleted. */
+export function noteAccountDeleted(): void {
+  sessionStorage.setItem(ACCOUNT_DELETED_KEY, '1');
+}
+
+/** Whether the account was just deleted in this tab. */
+export function accountJustDeleted(): boolean {
+  return (
+    typeof sessionStorage !== 'undefined' && sessionStorage.getItem(ACCOUNT_DELETED_KEY) === '1'
+  );
+}
+
+/** Forgets that note, once the sign-in page has shown it. */
+export function forgetAccountDeleted(): void {
+  sessionStorage.removeItem(ACCOUNT_DELETED_KEY);
+}
+
 /** The page remembered before signing in (once), or '/'. */
 export function takeReturnPath(): string {
   const path = sessionStorage.getItem(RETURN_TO_KEY);

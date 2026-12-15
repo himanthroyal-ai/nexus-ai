@@ -8,6 +8,12 @@ export interface AuthUser {
   readonly accessToken: string;
   /** `app_metadata.role === 'admin'`. Only the secret key can change app_metadata. */
   readonly isAdmin: boolean;
+  /**
+   * When the person last proved who they are (signed in, or passed a second factor): the
+   * latest time in the token's `amr` claim. A refreshed token keeps its session's times, so
+   * this says how long ago they really signed in. Null when the token gives none.
+   */
+  readonly signedInAt: Date | null;
 }
 
 /** A token that must be refused. The reason goes to logs; responses stay generic. */
@@ -52,6 +58,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+/** The latest `timestamp` (seconds) among Supabase's `amr` entries, e.g. `{ method: 'oauth' }`. */
+function latestSignIn(amr: unknown): Date | null {
+  if (!Array.isArray(amr)) return null;
+  let latest = 0;
+  for (const entry of amr) {
+    if (!isRecord(entry)) continue;
+    const { timestamp } = entry;
+    if (typeof timestamp === 'number' && Number.isFinite(timestamp) && timestamp > latest) {
+      latest = timestamp;
+    }
+  }
+  return latest > 0 ? new Date(latest * 1000) : null;
+}
+
 /**
  * Verifies a Supabase access token: ES256 signature from the project's keys, issuer, audience
  * and expiry, then the claims the API relies on. Throws InvalidTokenError for a token that
@@ -94,5 +114,6 @@ export async function verifyAccessToken(
     id: sub.toLowerCase(),
     accessToken: token,
     isAdmin: isRecord(appMetadata) && appMetadata.role === 'admin',
+    signedInAt: latestSignIn(payload.amr),
   };
 }

@@ -11,7 +11,7 @@ import type { PostgrestError } from '@supabase/postgrest-js';
 import { z } from 'zod';
 import type { Database, Json, Tables } from './database.types';
 import { dbFailure } from './errors';
-import { systemDb, systemStorage } from './system-db';
+import { systemAuth, systemDb, systemStorage } from './system-db';
 import {
   NumberedPassageSchema,
   TurnContextSchema,
@@ -647,11 +647,49 @@ export interface SystemRepo {
   claimSpeech(ownerId: string, seconds: number): Promise<SpeechClaim>;
   /** Gives back a claim no provider could transcribe, on the day it was made. */
   releaseSpeech(ownerId: string, claim: SpeechClaim, seconds: number): Promise<void>;
+  /**
+   * Deletes the account (the Auth user, and with it every row of theirs), records the deletion,
+   * and returns the account's files for the caller to delete. An account already gone is
+   * deleted again without error, so a retry after a failure finishes the job.
+   */
+  deleteAccount(ownerId: string): Promise<AccountFiles>;
 }
+
+/** An account's files, by bucket, as `account_deleted` finds them. */
+export interface AccountFiles {
+  readonly documents: readonly string[];
+  readonly attachments: readonly string[];
+}
+
+const AccountFilesSchema = z.object({
+  documents: z.array(z.string()),
+  attachments: z.array(z.string()),
+});
+
+export const ACCOUNT_NOT_DELETED = 'Your account couldn’t be deleted right now. Try again.';
 
 export function systemRepo(env: Cloudflare.Env): SystemRepo {
   const db = systemDb(env);
   return {
+    async deleteAccount(ownerId) {
+      let response: Response;
+      try {
+        response = await systemAuth(env).deleteUser(ownerId);
+      } catch (error) {
+        throw new AppError('provider_unavailable', ACCOUNT_NOT_DELETED, { cause: error });
+      }
+      // 404: already deleted, by an earlier try that failed after this step.
+      if (!response.ok && response.status !== 404) {
+        throw new AppError('provider_unavailable', ACCOUNT_NOT_DELETED, {
+          cause: new Error(`Auth answered ${String(response.status)}`),
+        });
+      }
+      await response.body?.cancel();
+      const { data, error, status } = await db.rpc('account_deleted', { p_user_id: ownerId });
+      if (error) throw dbFailure(error, status);
+      return AccountFilesSchema.parse(data);
+    },
+
     async completeOnboarding(ownerId, record) {
       const { data, error, status } = await db
         .rpc('complete_onboarding', {

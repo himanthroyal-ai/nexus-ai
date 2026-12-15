@@ -63,6 +63,32 @@ export const ProfilePatchSchema = z
   .refine((patch) => Object.keys(patch).length > 0, 'Send at least one field.');
 export type ProfilePatch = z.infer<typeof ProfilePatchSchema>;
 
+/** What the person types to confirm deleting their account. */
+export const DELETE_ACCOUNT_CONFIRMATION = 'DELETE';
+
+/**
+ * Deleting an account needs a sign-in this recent, so a session left open, or a stolen token,
+ * can't erase someone's account.
+ */
+export const RECENT_SIGN_IN_MINUTES = 15;
+
+export const DeleteAccountRequestSchema = z.strictObject({
+  confirmation: z.literal(DELETE_ACCOUNT_CONFIRMATION),
+});
+export type DeleteAccountRequest = z.infer<typeof DeleteAccountRequestSchema>;
+
+/**
+ * The data download (GET /api/v1/me/export): what it is and whose, then a list for each kind
+ * of data, with the database's own column names.
+ */
+export const AccountExportSchema = z.looseObject({
+  format: z.literal('nexus-export'),
+  version: z.literal(1),
+  exported_at: z.string(),
+  account_id: z.uuid(),
+});
+export type AccountExport = z.infer<typeof AccountExportSchema>;
+
 export const MeResponseSchema = z.object({
   profile: ProfileSchema,
   preferences: PreferencesSchema,

@@ -1,7 +1,9 @@
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import { AppError } from '@nexus/core';
 import {
+  AccountExportSchema,
   DailyUsageSchema,
+  DeleteAccountRequestSchema,
   MeResponseSchema,
   ONBOARDING_TURNSTILE_ACTION,
   OnboardingRequestSchema,
@@ -9,6 +11,7 @@ import {
   PreferencesSchema,
   ProfilePatchSchema,
   ProfileSchema,
+  RECENT_SIGN_IN_MINUTES,
   TERMS_VERSION,
   type MeResponse,
   type Preferences,
@@ -19,16 +22,23 @@ import {
 import { verifyTurnstile } from '../auth/turnstile';
 import type { Tables, TablesUpdate } from '../db/database.types';
 import { dbFailure } from '../db/errors';
-import { systemRepo } from '../db/system-repo';
+import { attachmentFiles, documentFiles, systemRepo } from '../db/system-repo';
 import { turnRepo } from '../db/turn-repo';
-import { userDb } from '../db/user-db';
+import { exportMyData, userDb } from '../db/user-db';
 import { validationHook } from '../errors';
 import { log, serializeError } from '../log';
 import { requireUser, type AuthOptions } from '../middleware/auth';
 import { isModelChoice, modelChoices } from '../providers';
 import { modelHealth } from '../routing/health';
 import type { AuthedEnv } from '../types';
-import { BAD_MODEL, BEARER, FORBIDDEN, SIGNED_IN_ERRORS, UNKNOWN_MODEL } from './responses';
+import {
+  BAD_MODEL,
+  BEARER,
+  errorContent,
+  FORBIDDEN,
+  SIGNED_IN_ERRORS,
+  UNKNOWN_MODEL,
+} from './responses';
 
 const PROFILE_COLUMNS =
   'id, display_name, avatar_url, timezone, age_confirmed_at, terms_accepted_at, terms_version';
@@ -194,6 +204,93 @@ export const usageRoute = createRoute({
   },
 });
 
+const TOO_MANY_ACCOUNT_CALLS = {
+  429: {
+    description: 'More than 3 downloads or deletions in a minute; wait, then try again.',
+    content: errorContent,
+  },
+} as const;
+
+export const exportRoute = createRoute({
+  method: 'get',
+  path: '/export',
+  tags: ['Account'],
+  summary: 'Download your data',
+  description:
+    'Everything NEXUS holds about you, as one JSON file: your profile and preferences, ' +
+    'conversations and messages, feedback, citations, memories, documents’ details, knowledge ' +
+    'bases, pictures’ details, tasks and their steps, usage and your security log. Files ' +
+    'themselves, embeddings and search indexes are not included.',
+  security: BEARER,
+  responses: {
+    200: {
+      description: 'The data, as a file to save.',
+      content: { 'application/json': { schema: AccountExportSchema } },
+    },
+    ...SIGNED_IN_ERRORS,
+    ...TOO_MANY_ACCOUNT_CALLS,
+  },
+});
+
+export const deleteAccountRoute = createRoute({
+  method: 'delete',
+  path: '/',
+  tags: ['Account'],
+  summary: 'Delete your account',
+  description:
+    'Deletes the account and everything NEXUS holds about you, at once and for good: rows, ' +
+    'files and the sign-in. Needs the typed confirmation, and a sign-in in the last ' +
+    `${String(RECENT_SIGN_IN_MINUTES)} minutes (otherwise 403 recent_sign_in_required).`,
+  security: BEARER,
+  request: {
+    body: {
+      content: { 'application/json': { schema: DeleteAccountRequestSchema } },
+      required: true,
+    },
+  },
+  responses: {
+    204: { description: 'The account is deleted.' },
+    ...SIGNED_IN_ERRORS,
+    403: {
+      description: 'Sign in again first: the last sign-in is too old.',
+      content: errorContent,
+    },
+    ...TOO_MANY_ACCOUNT_CALLS,
+  },
+});
+
+export const TOO_MANY_ACCOUNT_CALLS_MESSAGE = 'Wait a minute, then try again.';
+export const EXPORT_FAILED = 'Your data couldn’t be gathered right now. Try again.';
+export const SIGN_IN_AGAIN_TO_DELETE =
+  'To delete your account, sign in again first. Deleting needs a sign-in from the last ' +
+  `${String(RECENT_SIGN_IN_MINUTES)} minutes.`;
+
+/**
+ * Per user, at most 3 data downloads or deletions a minute (ACCOUNT_LIMITER in wrangler.jsonc):
+ * each is a heavy query. If the limiter can't be asked, the call goes ahead.
+ */
+async function checkAccountRate(env: Cloudflare.Env, userId: string, traceId: string) {
+  let allowed: boolean;
+  try {
+    ({ success: allowed } = await env.ACCOUNT_LIMITER.limit({ key: userId }));
+  } catch (error) {
+    log('warn', 'account_rate_unchecked', { traceId, error: serializeError(error) });
+    return;
+  }
+  if (!allowed) {
+    log('info', 'account_rate_limited', { traceId });
+    throw new AppError('rate_limited', TOO_MANY_ACCOUNT_CALLS_MESSAGE);
+  }
+}
+
+/** Whether the token's sign-in is recent enough to delete the account. */
+function signedInRecently(signedInAt: Date | null, now: Date): boolean {
+  if (signedInAt === null) return false;
+  const age = now.getTime() - signedInAt.getTime();
+  // A little allowance for clocks that differ; a sign-in "from the future" beyond it is refused.
+  return age <= RECENT_SIGN_IN_MINUTES * 60_000 && age >= -60_000;
+}
+
 /** The next midnight UTC, when the daily count starts again. */
 function nextUtcMidnight(now: Date): string {
   return new Date(
@@ -300,6 +397,64 @@ export function meRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
       .single();
     if (error) throw dbFailure(error, status);
     return c.json(toProfile(data), 200);
+  });
+
+  // Documented like the others, but served as raw bytes: the typed handler would want the
+  // JSON parsed, which is what this route avoids.
+  app.openAPIRegistry.registerPath(exportRoute);
+  app.get(exportRoute.path, async (c) => {
+    const { user, traceId } = c.var;
+    await checkAccountRate(c.env, user.id, traceId);
+    let upstream: Response;
+    try {
+      upstream = await exportMyData(c.env, user.accessToken);
+    } catch (error) {
+      throw new AppError('provider_unavailable', EXPORT_FAILED, { cause: error });
+    }
+    if (upstream.status === 401) {
+      await upstream.body?.cancel();
+      throw new AppError('unauthorized', 'Your session has expired. Sign in again.');
+    }
+    if (!upstream.ok || !upstream.body) {
+      await upstream.body?.cancel();
+      throw new AppError('provider_unavailable', EXPORT_FAILED, {
+        cause: new Error(`The export answered ${String(upstream.status)}`),
+      });
+    }
+    log('info', 'account_exported', { traceId });
+    const day = new Date().toISOString().slice(0, 10);
+    // The database's JSON goes out as it came, without being parsed here.
+    return new Response(upstream.body, {
+      status: 200,
+      headers: {
+        'content-type': 'application/json; charset=utf-8',
+        'content-disposition': `attachment; filename="nexus-ai-data-${day}.json"`,
+        'cache-control': 'no-store',
+      },
+    });
+  });
+
+  app.openapi(deleteAccountRoute, async (c) => {
+    const { user, traceId } = c.var;
+    c.req.valid('json');
+    if (!signedInRecently(user.signedInAt, new Date())) {
+      throw new AppError('recent_sign_in_required', SIGN_IN_AGAIN_TO_DELETE);
+    }
+    await checkAccountRate(c.env, user.id, traceId);
+    const files = await systemRepo(c.env).deleteAccount(user.id);
+    log('info', 'account_deleted', {
+      traceId,
+      documentFiles: files.documents.length,
+      pictureFiles: files.attachments.length,
+    });
+    // The account is gone; its files go now. Any left, the hourly cleanup deletes.
+    try {
+      await documentFiles(c.env).remove(files.documents);
+      await attachmentFiles(c.env).remove(files.attachments);
+    } catch (error) {
+      log('warn', 'account_files_left', { traceId, error: serializeError(error) });
+    }
+    return c.body(null, 204);
   });
 
   app.openapi(usageRoute, async (c) => {

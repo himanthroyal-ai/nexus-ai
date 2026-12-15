@@ -36,6 +36,9 @@ async function run(code: Locator, name = 'Run this Python') {
 }
 
 test.describe('running code in the browser', () => {
+  // Each browser loads Python's 13 MB from the one local server; with a dozen at once that took
+  // over 30 s. The test's time covers its waits, which allow 60 s each.
+  test.describe.configure({ timeout: 120_000 });
   test('asks first, then runs Python and JavaScript in the sandbox', async ({
     memberPage: page,
   }) => {

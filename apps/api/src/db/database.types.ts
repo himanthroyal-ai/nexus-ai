@@ -1226,6 +1226,7 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      account_deleted: { Args: { p_user_id: string }; Returns: Json };
       agent_checkpoint: {
         Args: {
           p_answer?: string;
@@ -1311,6 +1312,7 @@ export type Database = {
       delete_attachment: { Args: { p_attachment_id: string; p_owner_id: string }; Returns: string };
       delete_document: { Args: { p_document_id: string; p_owner_id: string }; Returns: string };
       document_cleanup: { Args: { p_limit?: number }; Returns: Json };
+      export_my_data: { Args: Record<PropertyKey, never>; Returns: Json };
       fail_document: {
         Args: { p_document_id: string; p_error: string; p_owner_id: string };
         Returns: Json;

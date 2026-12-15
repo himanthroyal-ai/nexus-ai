@@ -197,8 +197,10 @@ describe('the sandbox worker', { timeout: 20_000 }, () => {
 
   it('ends code that uses too much memory', async () => {
     await newWorker();
+    // Filling 128 MB took 8 s under a full test run's load: the time limit must not come first.
     const memory = await run(
       'const kept = []; while (true) kept.push(new ArrayBuffer(1024 * 1024));',
+      { runMs: 15_000 },
     );
     expect(memory.done.outcome).toBe('error');
     expect(memory.done.error).toMatch(/out of memory/i);

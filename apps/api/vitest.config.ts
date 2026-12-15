@@ -26,6 +26,7 @@ export default defineConfig({
         ratelimits: {
           TURN_LIMITER: { namespace_id: '4001', simple: { limit: 10_000, period: 60 } },
           SPEECH_LIMITER: { namespace_id: '4002', simple: { limit: 10_000, period: 60 } },
+          ACCOUNT_LIMITER: { namespace_id: '4003', simple: { limit: 10_000, period: 60 } },
         },
       },
     }),

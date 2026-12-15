@@ -1,8 +1,9 @@
+import { readFile } from 'node:fs/promises';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { MeResponseSchema, type MeResponse } from '@nexus/shared';
 import { expect as baseExpect, test } from './fixtures';
 import { seriousViolations, useTheme } from './support/accessibility';
-import type { TestUser } from './support/supabase';
+import { userExists, type TestUser } from './support/supabase';
 
 /*
  * Settings, end to end (Phase 9), against the offline models (`pnpm preview`): what is saved
@@ -28,7 +29,7 @@ test.describe('settings', () => {
     request,
   }) => {
     await page.goto('/chat');
-    await page.getByRole('button', { name: 'Account' }).click();
+    await page.getByRole('button', { name: 'Account', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Settings' }).click();
     await expect(page).toHaveURL(/\/settings$/u);
     await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
@@ -46,7 +47,7 @@ test.describe('settings', () => {
     });
 
     // The account menu shows the new name, and a reload shows what was saved.
-    await page.getByRole('button', { name: 'Account' }).click();
+    await page.getByRole('button', { name: 'Account', exact: true }).click();
     await expect(page.getByRole('menu')).toContainText('Ada Lovelace');
     await page.keyboard.press('Escape');
     await page.reload();
@@ -149,6 +150,62 @@ test.describe('settings', () => {
     await expect(page.getByRole('heading', { name: 'Privacy & data' })).toBeInViewport();
   });
 
+  test('downloads everything NEXUS holds about you, as one JSON file', async ({
+    memberPage: page,
+  }) => {
+    await page.goto('/chat');
+    await composer(page).fill('Remind me what a kilonova is');
+    await composer(page).press('Enter');
+    await expect(page.getByRole('button', { name: 'Write a new answer' })).toHaveCount(1);
+
+    await page.goto('/settings');
+    const privacy = section(page, 'Privacy & data');
+    const downloading = page.waitForEvent('download');
+    await privacy.getByRole('button', { name: 'Download' }).click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toMatch(/^nexus-ai-data-\d{4}-\d{2}-\d{2}\.json$/u);
+    await expect(privacy.getByRole('status')).toHaveText(
+      `Your data is downloading as ${download.suggestedFilename()}.`,
+    );
+
+    const data = JSON.parse(await readFile(await download.path(), { encoding: 'utf8' })) as Record<
+      string,
+      unknown
+    >;
+    expect(data).toMatchObject({ format: 'nexus-export', version: 1 });
+    expect(JSON.stringify(data.messages)).toContain('Remind me what a kilonova is');
+    expect(Array.isArray(data.conversations) && data.conversations.length).toBe(1);
+  });
+
+  test('deletes the account and everything in it, once DELETE is typed', async ({
+    memberPage: page,
+    member,
+    request,
+    consoleGuard,
+  }) => {
+    // Signing out afterwards asks Auth to end a session the deletion already ended: it answers
+    // 403, which the browser logs, and the session is removed from this browser all the same.
+    consoleGuard.allow(
+      /403 \(Forbidden\) \(http:\/\/127\.0\.0\.1:54321\/auth\/v1\/logout\?scope=local\)$/u,
+    );
+    await page.goto('/settings');
+    await section(page, 'Privacy & data').getByRole('button', { name: 'Delete account' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Delete your account?' });
+    const confirm = dialog.getByRole('button', { name: 'Delete my account' });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole('textbox', { name: 'Type DELETE to confirm' }).fill('DELETE');
+    await confirm.click();
+
+    // Signed out, on the sign-in page, which says the account is gone.
+    await expect(page).toHaveURL(/\/sign-in/u);
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Your account and everything in it' }),
+    ).toBeVisible();
+    expect(await userExists(member)).toBe(false);
+    const me = await request.get('/api/v1/me', { headers: { authorization: member.bearer } });
+    expect(me.status()).toBe(401);
+  });
+
   for (const theme of ['dark', 'light'] as const) {
     test(`the Settings page has no serious accessibility violations (${theme})`, async ({
       memberPage: page,
@@ -160,6 +217,14 @@ test.describe('settings', () => {
         section(page, 'Models').getByRole('combobox', { name: 'Default model for new chats' }),
       ).toBeEnabled();
       expect(await seriousViolations(page)).toEqual([]);
+
+      // The deletion dialog too, with its button enabled. The page behind it is inert and
+      // dimmed, and was checked above.
+      await section(page, 'Privacy & data').getByRole('button', { name: 'Delete account' }).click();
+      const dialog = page.getByRole('alertdialog');
+      await dialog.getByRole('textbox', { name: 'Type DELETE to confirm' }).fill('DELETE');
+      await expect(dialog.getByRole('button', { name: 'Delete my account' })).toBeEnabled();
+      expect(await seriousViolations(page, [], '[role="alertdialog"]')).toEqual([]);
     });
   }
 });

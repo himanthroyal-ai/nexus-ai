@@ -13,7 +13,7 @@ import {
   AlertDialogFooter,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SettingSwitch } from '@/components/ui/setting-switch';
 import { ApiError, updatePreferences } from '@/lib/api';
@@ -287,7 +287,7 @@ export function MemoryScreen() {
             <AlertDialogCancel disabled={forgetting}>Cancel</AlertDialogCancel>
             <AlertDialogAction
               disabled={forgetting}
-              className="bg-destructive text-white hover:bg-destructive/90"
+              className={buttonVariants({ variant: 'danger', size: 'lg' })}
               onClick={(event) => {
                 // Stay open until the server has forgotten them.
                 event.preventDefault();

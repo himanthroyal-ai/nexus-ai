@@ -1,4 +1,3 @@
-import AxeBuilder from '@axe-core/playwright';
 import type { APIRequestContext, Page } from '@playwright/test';
 import {
   ConversationSchema,
@@ -8,6 +7,7 @@ import {
   type MemoryItem,
 } from '@nexus/shared';
 import { expect as baseExpect, test } from './fixtures';
+import { seriousViolations } from './support/accessibility';
 import {
   completeOnboarding,
   createTestUser,
@@ -198,17 +198,12 @@ test.describe('memory', () => {
       await page.goto('/memory');
       await expect(page.getByRole('main').getByText('I prefer tea to coffee')).toBeVisible();
 
-      const results = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-        .analyze();
-      expect(
-        results.violations
-          .filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')
-          .map((violation) => ({
-            id: violation.id,
-            targets: violation.nodes.map((node) => node.target.join(' ')),
-          })),
-      ).toEqual([]);
+      expect(await seriousViolations(page)).toEqual([]);
+
+      // The "Forget everything" dialog: its red button reads in both themes.
+      await page.getByRole('button', { name: 'Forget everything' }).click();
+      await expect(page.getByRole('alertdialog')).toBeVisible();
+      expect(await seriousViolations(page, [], '[role="alertdialog"]')).toEqual([]);
     });
   }
 });

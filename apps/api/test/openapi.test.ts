@@ -48,6 +48,8 @@ describe('GET /api/v1/openapi.json', () => {
       expect.arrayContaining([
         'GET /api/v1/health',
         'GET /api/v1/me',
+        'DELETE /api/v1/me',
+        'GET /api/v1/me/export',
         'POST /api/v1/me/onboarding',
         'PATCH /api/v1/me/preferences',
         'PATCH /api/v1/me/profile',

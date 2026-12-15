@@ -6,7 +6,9 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import {
+  accountJustDeleted,
   enabledProviders,
+  forgetAccountDeleted,
   OAUTH_PROVIDERS,
   safeReturnPath,
   signInWith,
@@ -39,6 +41,11 @@ export function SignInPanel() {
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState<OAuthProviderId | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // Read while rendering, forgotten once shown, so a reload doesn't say it again.
+  const [deleted] = useState(accountJustDeleted);
+  useEffect(() => {
+    if (deleted) forgetAccountDeleted();
+  }, [deleted]);
 
   // Already signed in (say, the back button after signing in): carry on.
   useEffect(() => {
@@ -154,6 +161,11 @@ export function SignInPanel() {
         title="Sign in to NEXUS AI"
         description="New here? Signing in creates your free account."
       />
+      {deleted ? (
+        <p role="status" className="rounded-xl border border-border bg-surface-2 px-4 py-3 text-sm">
+          Your account and everything in it have been deleted.
+        </p>
+      ) : null}
       <div className="rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-6">{body}</div>
       <p className="text-center text-xs leading-relaxed text-subtle-foreground">
         By continuing, you agree to the{' '}

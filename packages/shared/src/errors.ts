@@ -5,6 +5,8 @@ export const ERROR_CODES = [
   'bad_request',
   'unauthorized',
   'forbidden',
+  /** The action needs a sign-in in the last few minutes (deleting the account): sign in again. */
+  'recent_sign_in_required',
   'not_found',
   'conflict',
   'payload_too_large',
@@ -21,6 +23,7 @@ export const ERROR_HTTP_STATUS = {
   bad_request: 400,
   unauthorized: 401,
   forbidden: 403,
+  recent_sign_in_required: 403,
   not_found: 404,
   conflict: 409,
   payload_too_large: 413,

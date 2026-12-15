@@ -26,7 +26,28 @@ _Last updated: 2026-12-15_
     - End to end: 228 pass on desktop and mobile, 16 skipped by design, and no server errors.
       - 14 new tests: saving the profile; language, length and instructions reaching the model; the default model starting new chats; the sidebar and section links; and axe in both themes.
       - In one full run, the accessibility check of a task's steps waited only 5 s for its answer and timed out. It now waits 20 s, as the task tests do, and passed in the next two runs.
-- [ ] 2. **Settings: privacy and data:** download everything NEXUS holds about you (conversations, memories, documents' details and files' links, usage), and delete your account and all of it, after typing a confirmation.
+- [x] 2. **Settings: privacy and data** (Settings → Privacy & data): built and checked (2026-12-15).
+  - **Download your data** (`GET /api/v1/me/export`): one JSON file of everything NEXUS holds about you.
+    - It holds your profile and settings, chats and messages, feedback, citations, memories, documents' and pictures' details, knowledge bases, tasks with their steps, daily usage, model calls and your security log.
+    - It leaves out the files themselves (they stay on the Knowledge page), embeddings and search indexes (numbers derived from the text, which is included), and passages' text.
+    - Postgres builds it (`export_my_data`), with your own sign-in, so Row Level Security applies. The Worker passes it on without parsing it: a request on the Free plan gets about 10 ms of CPU.
+    - Instead of "files' links" as planned, the file says where the files are. A link lasts a minute, so it would be dead in a saved file.
+  - **Delete your account** (`DELETE /api/v1/me`): type DELETE, and the account and everything in it go at once.
+    - It needs a sign-in from the last 15 minutes, read from the token's `amr` claim, which a refreshed token keeps. So a session left open, or a stolen token, can't erase an account. Otherwise the dialog explains this and offers "Sign in again".
+    - The server deletes the Auth user with the secret key, and every row cascades. `account_deleted` writes the audit entry and lists the account's files, which are deleted next; any missed, the hourly cleanup deletes. A retry after a failure finishes the job.
+    - Afterwards this browser signs out, and the sign-in page says the account was deleted. Auth answers that sign-out with a 403, since the session is already gone, and the browser logs it; the local sign-out completes all the same.
+  - Downloads and deletions are limited to 3 a minute per person (`ACCOUNT_LIMITER`), as each is a heavy query.
+  - **Found and fixed by the checks:**
+    - The dialog's red button failed colour contrast: tinted it was too faint in the light theme, and solid it was too faint in the dark. A new `danger` button style is solid in light and tinted in dark. The Memory page's "Forget everything" button had the same dark-theme problem and now uses it too; its dialog is now scanned in both themes.
+    - The sandbox's memory test gave the code 5 s, and under a full run's load filling 128 MB took 8 s, so the time limit came first. It now has 15 s.
+    - The Python tests gave each test 30 s, while their checks wait up to 60 s. With a dozen browsers loading Python's 13 MB at once, it took longer than 30 s. Each test now has 2 minutes.
+  - **Checks:**
+    - Unit tests: 2,205 pass. shared 25, core 987, eval 58, api 660, web 475. New: 19 for the two routes (the sign-in times, the confirmation, the limiter, the order of deletion, and Auth's or Storage's failures), and 13 for the web side.
+    - Planted bugs: all 16 caught. One test at first used a time in milliseconds, which the "from the future" check refused anyway; it now uses a recent time in seconds, so only the number check catches it.
+    - Database: 492 tests pass, 13 of them new. The export holds every kind of your data and nothing of anyone else's, and no passages, embeddings or search indexes. Deleting removes every row of yours and leaves others'. Only the server records a deletion, and only for an account that is gone. Lint is clean.
+    - End to end: 232 pass on desktop and mobile, 16 skipped by design, and no server errors.
+      - New: the download saved and read back, with your chat in it; deleting with DELETE typed, after which the sign-in page says so and Auth no longer has the user; and axe on the open dialog in both themes.
+      - Your Kaggle solver (`vx.exe`) was using nearly the whole processor during the last run, so it ran 3 browsers at a time instead of 7.
 - [ ] 3. **Settings: security:** sign out of every other device; two-factor sign-in with an authenticator app (Supabase's TOTP, free).
 - [ ] 4. **Usage** (`/usage`): your messages, tokens, searches, voice minutes and pictures over the last 30 days against their daily limits, with when each resets.
 - [ ] 5. **Projects:** the project switcher in the sidebar (Personal and named projects); create, rename and delete a project; move a chat into one; the chat list shows the chosen project's.

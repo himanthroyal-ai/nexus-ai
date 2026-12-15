@@ -109,6 +109,14 @@ export async function deleteTestUser(user: TestUser): Promise<void> {
   }
 }
 
+/** Whether Auth still has the user (an account deleted from Settings has none). */
+export async function userExists(user: TestUser): Promise<boolean> {
+  const response = await authRequest(`/admin/users/${user.id}`, {}, localSupabase().secretKey);
+  if (response.status === 404) return false;
+  if (!response.ok) throw new Error(`Could not look up a test user: ${String(response.status)}`);
+  return true;
+}
+
 /**
  * Marks the user as onboarded straight in the database (the server-only function the API's
  * onboarding endpoint calls), for tests about everything after onboarding.

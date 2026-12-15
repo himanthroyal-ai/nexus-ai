@@ -1,5 +1,6 @@
 import {
   DailyUsageSchema,
+  DELETE_ACCOUNT_CONFIRMATION,
   ErrorEnvelopeSchema,
   HealthResponseSchema,
   MeResponseSchema,
@@ -16,7 +17,7 @@ import {
   type ProfilePatch,
 } from '@nexus/shared';
 import { isAuthRetryableFetchError } from '@supabase/auth-js';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { authClient } from './auth';
 import { API_ORIGIN } from './config';
 
@@ -224,6 +225,53 @@ export function completeOnboarding(
     ...options,
     method: 'POST',
     body,
+  });
+}
+
+/** A gathered data download: the file, and the name to save it as. */
+export interface DataDownload {
+  readonly blob: Blob;
+  readonly filename: string;
+}
+
+/** A large account's data can take a while to gather and arrive. */
+const EXPORT_TIMEOUT_MS = 60_000;
+
+/** The name the server gives the file, or one like it when its header can't be read. */
+function downloadName(disposition: string | null, now: Date): string {
+  const given = /filename="([\w.-]+)"/u.exec(disposition ?? '')?.[1];
+  return given ?? `nexus-ai-data-${now.toISOString().slice(0, 10)}.json`;
+}
+
+/** Everything NEXUS holds about the signed-in user, as a JSON file to save. */
+export function downloadMyData(options: RequestOptions = {}): Promise<DataDownload> {
+  return asUser(async (accessToken) => {
+    const timeout = AbortSignal.timeout(options.timeoutMs ?? EXPORT_TIMEOUT_MS);
+    const response = await fetch(`${API_ORIGIN}/api/v1/me/export`, {
+      headers: { accept: 'application/json', authorization: `Bearer ${accessToken}` },
+      signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
+    });
+    if (!response.ok) {
+      const payload: unknown = await response.json().catch(() => null);
+      const envelope = ErrorEnvelopeSchema.safeParse(payload);
+      throw new ApiError(response.status, envelope.success ? envelope.data.error : null);
+    }
+    return {
+      blob: await response.blob(),
+      filename: downloadName(response.headers.get('content-disposition'), new Date()),
+    };
+  });
+}
+
+/**
+ * Deletes the signed-in user's account and everything in it. The server refuses with
+ * `recent_sign_in_required` when the last sign-in is too old.
+ */
+export async function deleteMyAccount(options: RequestOptions = {}): Promise<void> {
+  await apiRequest('/api/v1/me', z.undefined(), {
+    ...options,
+    method: 'DELETE',
+    body: { confirmation: DELETE_ACCOUNT_CONFIRMATION },
   });
 }
 

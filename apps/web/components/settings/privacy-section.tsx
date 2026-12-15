@@ -4,13 +4,15 @@ import type { Preferences } from '@nexus/shared';
 import { useState } from 'react';
 import { SettingSwitch } from '@/components/ui/setting-switch';
 import { trainingOptInNote, trainingOptInPatch } from '@/lib/settings';
+import { DeleteAccount, DownloadData } from './account-data';
 import type { ModelsLoad } from './models-section';
 import { SettingsSection } from './settings-section';
 import { useSavePreferences } from './use-save-preferences';
 
 /**
  * Privacy & data (UI_DESIGN §7, ADR-016): whether free providers that may train on chats
- * (Gemini's free tier) may answer. Off unless the user opts in, here or at onboarding.
+ * (Gemini's free tier) may answer, off unless the user opts in, here or at onboarding; then
+ * downloading everything, and deleting the account.
  */
 export function PrivacySection({
   preferences,
@@ -59,6 +61,10 @@ export function PrivacySection({
             No model of this kind is set up right now, so this setting changes nothing yet.
           </p>
         ) : null}
+        <hr className="border-border" />
+        <DownloadData announce={setNotice} />
+        <hr className="border-border" />
+        <DeleteAccount />
       </div>
     </SettingsSection>
   );

@@ -47,3 +47,26 @@ export function systemStorage(env: Cloudflare.Env): SystemStorage {
     },
   };
 }
+
+/** Auth admin requests with the secret key, quarantined like `systemDb`. */
+export interface SystemAuth {
+  /**
+   * Deletes a user, which deletes every row of theirs (their owner keys cascade). Returns
+   * Auth's response: 404 when no such user exists.
+   */
+  deleteUser(userId: string): Promise<Response>;
+}
+
+export function systemAuth(env: Cloudflare.Env): SystemAuth {
+  const { url } = supabaseSettings(env);
+  const key = secretKey(env);
+  return {
+    deleteUser(userId) {
+      return fetch(`${url}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+        method: 'DELETE',
+        headers: { apikey: key },
+        signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS),
+      });
+    },
+  };
+}
