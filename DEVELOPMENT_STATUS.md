@@ -4,6 +4,61 @@ _Last updated: 2026-12-15_
 
 ## Current phase
 
+**Phase 10 — Testing & security: in progress** (started 2026-12-15, on your go-ahead; branch `phase-10-testing-security`, which starts from Phase 9's). Earlier phases tested each control as it was built; this phase checks all of them again against SECURITY §15 and OWASP ASVS Level 1, closes the gaps, measures performance, and gathers the results in `TEST_REPORT.md`. Tasks, each to be verified on its own:
+
+- [x] 1. **Tenant isolation, everywhere:** built and checked (2026-12-15). No gap found: every table, rule and function already kept each user's data to its owner. The new test makes sure that stays true as the schema grows.
+  - **The test:** `supabase/tests/database/24_isolation_catalogue.test.sql`, 31 checks. It reads the database's own catalogue (its tables, rules, grants, keys and functions) instead of a hand-made list. A table or function added later fails the test until it is classified, and is then checked like the rest.
+  - **Every table is classified:** 19 belong to a user (each with the column naming that user), 4 are shared lists (models, providers, tools, switches) and 1 is for admins only (daily model totals).
+  - **Rules (row-level security):**
+    - Every rule applies to signed-in users only.
+    - Every table also needs a session that is still signed in.
+    - Every rule on a user's table starts with "this row is the caller's", joined to anything else by AND, both for reading and for writing.
+    - Shared tables can be read by everyone and changed only by admins.
+    - The rules for stored files are pinned too, so a new one is noticed.
+  - **Grants:**
+    - No user can write the column that says whose a row is.
+    - A row a user adds defaults to them.
+    - The tables users may change (9) and delete from (7) are pinned, so a new grant needs a probe.
+  - **Keys:** every link between two users' tables pairs the owner columns, so even the server's secret key can't tie A's row to B's. The 3 exceptions stay inside one conversation and are pinned.
+  - **Two users, a row in every table each** (the test checks none is empty):
+    - **Reading:** each user sees exactly their own rows. That includes rows left behind by a deleted account, which nobody sees.
+    - **Changing and deleting:** B changes or deletes 0 of A's rows in every table, or is refused outright. As the control, B's own rows change.
+    - **Adding:** B can't add a row in A's name.
+    - **Linking:** 13 ways to point a row at another row fail with A's ids and work with B's own.
+  - **Functions:**
+    - The 31 functions a signed-in user can run are pinned.
+    - Each definer function (which bypasses the rules) works from the caller's own id or requires an admin.
+    - 13 that read data were called with A's ids. As A they show A's data, so the probe is real. As B they show nothing of A's: not the word planted in A's rows, not A's ids, not A's user id, session or message count.
+    - The 9 that write, aimed at A's data by B, are refused: starting a turn, regenerating, attaching images, opening a turn, and admin tasks.
+    - Afterwards every row of A's is still there.
+  - **Checked by planting bugs:** 17 of 17 caught. They include:
+    - a read-everything rule;
+    - an OR that opens documents;
+    - a write rule without its check;
+    - a rule that lets anonymous visitors in;
+    - a missing session rule;
+    - admin toggles opened to everyone;
+    - a writable owner column;
+    - an unprobed grant to change or delete;
+    - a dropped owner default;
+    - an unclassified table;
+    - a key without the owner;
+    - image attaching without the owner check;
+    - the sessions list without the user check;
+    - a function switched to bypass the rules;
+    - a trigger function made callable;
+    - a file rule that reads every document.
+  - **Result:** database tests 607 passed (576 before, plus 31). The database lint finds no issues.
+- [ ] 2. **API authorization on every route,** from the route list: no token, an expired, forged or wrong-audience token, another user's ids (IDOR), and attempts to become an administrator.
+- [ ] 3. **Abuse and quotas:** every rate limit and daily cap, a provider's 429s, and fair shares of the free allowances.
+- [ ] 4. **Hostile inputs:** SSRF cases not yet covered, malformed files (broken PDFs, zip bombs, oversized CSVs, the wrong file type), and malformed request bodies.
+- [ ] 5. **Headers, CSP, dependencies and secrets:** checked on every page and API response; a dependency audit; the secret scan.
+- [ ] 6. **Prompt injection, measured:** direct and indirect attacks and memory poisoning, with a threshold on the attack success rate. The live part uses Groq, so it runs after Phase 8's live checks, with the measurement of known issue 15.
+- [ ] 7. **Carried over:** consent changes in the audit log; the decision on bringing your own provider keys.
+- [ ] 8. **Performance:** the API's latency (p50 and p95) and the pages' weight, measured.
+- [ ] 9. **OWASP ASVS Level 1:** each requirement mapped to the control and the test that cover it.
+- [ ] 10. **TEST_REPORT.md, docs and the gate.**
+
 **Phase 9 — Advanced frontend: complete, waiting for CI and your approval to merge** (started and finished 2026-12-15, on your go-ahead to carry on while Phase 8's last live checks wait; branch `phase-9-advanced-frontend`, which starts from Phase 8's). The screens the design still lacks, the ⌘K palette, every screen's empty, loading, error, quota and offline states, and checks of every screen's accessibility and look in both themes. Tasks, each to be verified on its own:
 
 - [x] 1. **Settings: profile, personalization and models** (`/settings`): built and checked (2026-12-15).
@@ -393,7 +448,7 @@ _Last updated: 2026-12-15_
 | 7 Agentic system | ✅ Complete (2026-12-13) |
 | 8 Web research & multimodal | 🟡 In progress |
 | 9 Advanced frontend | 🟡 Complete; waiting to merge, after Phase 8 |
-| 10 Testing & security | ⏳ |
+| 10 Testing & security | 🟡 In progress |
 | 11 Free deployment | ⏳ |
 | 12 Optimization | ⏳ |
 
