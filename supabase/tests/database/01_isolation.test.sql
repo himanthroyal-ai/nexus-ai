@@ -165,6 +165,7 @@ select is((select count(*)::int from u), 0, 'a non-admin cannot disable a model'
 -- Users can edit their own user_metadata through the Auth API, so a role there grants nothing.
 select set_config('request.jwt.claims', jsonb_build_object(
   'sub', '22222222-2222-4222-8222-222222222222', 'role', 'authenticated',
+  'session_id', tests.session_for('22222222-2222-4222-8222-222222222222'), 'aal', 'aal1',
   'user_metadata', jsonb_build_object('role', 'admin'))::text, true);
 with u as (update public.models set enabled = false where id = 'groq:test-model' returning 1)
 select is((select count(*)::int from u), 0, 'role: admin in user_metadata grants nothing');

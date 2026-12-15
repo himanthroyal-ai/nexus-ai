@@ -345,28 +345,27 @@
     //   "inactivity_timeout": "8h"
     // },
 
-    // This hook runs before a new user is created and allows developers to reject the request based on the incoming user object.
-    // "hook": {
-    //   "before_user_created": {
-    //     "enabled": true,
-    //     "uri": "pg-functions://postgres/auth/before-user-created-hook"
-    //   },
-    //   // This hook runs before a token is issued and allows you to add additional claims based on the authentication method used.
-    //   "custom_access_token": {
-    //     "enabled": true,
-    //     "uri": "pg-functions://<database>/<schema>/<hook_name>"
-    //   }
-    // },
+    // This hook runs before a token is issued and allows you to add additional claims based on the authentication method used.
+    // NEXUS: adds `mfa_enrolled`, which the API requires (migration 20261215200000). The
+    // hosted project needs the same hook: Authentication → Auth Hooks → Customize Access Token.
+    // Available on the Free plan.
+    "hook": {
+      "custom_access_token": {
+        "enabled": true,
+        "uri": "pg-functions://postgres/public/custom_access_token_hook",
+      },
+    },
 
-    // Multi-factor-authentication is available to Supabase Pro plan.
+    // NEXUS: TOTP (an authenticator app) is free on every plan; phone codes are a paid add-on
+    // and stay off.
     "mfa": {
       // Control how many MFA factors can be enrolled at once per user.
       "max_enrolled_factors": 10,
 
       // Control MFA via App Authenticator (TOTP)
       "totp": {
-        "enroll_enabled": false,
-        "verify_enabled": false,
+        "enroll_enabled": true,
+        "verify_enabled": true,
       },
 
       // Configure MFA via Phone Messaging

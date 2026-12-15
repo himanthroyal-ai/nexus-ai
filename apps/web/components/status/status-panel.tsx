@@ -55,7 +55,7 @@ export function StatusPanel() {
       </dl>
 
       {status === 'unreachable' && error ? (
-        <p className="mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <p className="mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive-text">
           {error}
         </p>
       ) : null}

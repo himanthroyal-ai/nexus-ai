@@ -288,7 +288,7 @@ export function OnboardingPanel() {
 
   const onboarded = state.status === 'signed_in' && state.me?.onboarded === true;
   useEffect(() => {
-    if (state.status === 'signed_out') {
+    if (state.status === 'signed_out' || state.status === 'second_factor') {
       router.replace(next === '/' ? '/sign-in' : `/sign-in?next=${encodeURIComponent(next)}`);
     } else if (onboarded) {
       router.replace(next);

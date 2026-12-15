@@ -12,6 +12,7 @@ import { vi } from 'vitest';
 export const PROJECT_URL = 'https://project.supabase.test';
 export const ISSUER = `${PROJECT_URL}/auth/v1`;
 export const USER_ID = '11111111-1111-4111-8111-111111111111';
+export const SESSION_ID = '22222222-2222-4222-8222-222222222222';
 const KEY_ID = 'test-key';
 
 export interface TestKeys {
@@ -51,6 +52,10 @@ export function signToken(keys: TestKeys, options: TokenOptions = {}): Promise<s
     is_anonymous: false,
     app_metadata: { provider: 'github', providers: ['github'] },
     user_metadata: {},
+    session_id: SESSION_ID,
+    aal: 'aal1',
+    // Added by our Auth hook (custom_access_token_hook).
+    mfa_enrolled: false,
     ...options.claims,
   })
     .setProtectedHeader({ alg: 'ES256', kid: options.kid ?? KEY_ID, typ: 'JWT' })

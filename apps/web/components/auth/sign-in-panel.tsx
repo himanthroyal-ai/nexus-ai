@@ -18,6 +18,7 @@ import { AUTH_CONFIGURED } from '@/lib/config';
 import { AuthHeading } from './auth-frame';
 import { useAuth } from './auth-provider';
 import { ProviderIcon } from './provider-icons';
+import { SecondFactorPanel } from './second-factor-panel';
 
 type Providers =
   { status: 'loading' } | { status: 'ready'; ids: OAuthProviderId[] } | { status: 'failed' };
@@ -154,6 +155,9 @@ export function SignInPanel() {
       </div>
     );
   }
+
+  // Signed in, with the code from the authenticator app still to come.
+  if (state.status === 'second_factor') return <SecondFactorPanel />;
 
   return (
     <div className="w-full max-w-sm space-y-6">

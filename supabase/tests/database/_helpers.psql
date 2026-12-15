@@ -24,13 +24,32 @@ returns uuid language sql as $$
   returning id;
 $$;
 
+-- The user's session in Auth, created on first use as signing in would; the token names it.
+-- Every table lets only a token whose session exists through (session_security migration).
+-- For a user who doesn't exist, a made-up id that matches no session. Runs as the owner,
+-- since tests call it while acting as a user, who can't write Auth's tables.
+create function tests.session_for(p_id uuid) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_id uuid;
+begin
+  select s.id into v_id from auth.sessions s where s.user_id = p_id order by s.created_at limit 1;
+  if v_id is null and exists (select 1 from auth.users u where u.id = p_id) then
+    insert into auth.sessions (id, user_id, created_at, updated_at, aal)
+    values (gen_random_uuid(), p_id, now(), now(), 'aal1')
+    returning id into v_id;
+  end if;
+  return coalesce(v_id, gen_random_uuid());
+end $$;
+
 -- Act as a signed-in user, the way PostgREST does for a request carrying that user's token.
 create function tests.act_as(p_id uuid, p_app_meta jsonb default '{}') returns void
 language plpgsql as $$
 begin
-  perform set_config('role', 'authenticated', true);
   perform set_config('request.jwt.claims',
-    jsonb_build_object('sub', p_id, 'role', 'authenticated', 'app_metadata', p_app_meta)::text, true);
+    jsonb_build_object('sub', p_id, 'role', 'authenticated', 'app_metadata', p_app_meta,
+                       'session_id', tests.session_for(p_id), 'aal', 'aal1')::text, true);
+  perform set_config('role', 'authenticated', true);
 end $$;
 
 -- A request with the publishable key and no user token.

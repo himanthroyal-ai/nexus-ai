@@ -8,12 +8,14 @@ import { ModelsSection, type ModelsLoad } from './models-section';
 import { PersonalizationSection } from './personalization-section';
 import { PrivacySection } from './privacy-section';
 import { ProfileSection } from './profile-section';
+import { SecuritySection } from './security-section';
 
 const SECTIONS = [
   { id: 'profile', title: 'Profile' },
   { id: 'personalization', title: 'Personalization' },
   { id: 'models', title: 'Models' },
   { id: 'privacy', title: 'Privacy & data' },
+  { id: 'security', title: 'Security' },
 ] as const;
 
 /** Settings (UI_DESIGN §7): the user's profile and how NEXUS works for them. */
@@ -78,6 +80,7 @@ export function SettingsScreen() {
             }}
           />
           <PrivacySection preferences={me.preferences} models={models} />
+          <SecuritySection />
         </div>
       ) : (
         <div className="mt-8 space-y-3" aria-busy="true">

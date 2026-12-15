@@ -21,7 +21,7 @@
 
 ## 2. Authentication *(Phase 2)*
 
-- **Supabase Auth, OAuth-first** (GitHub and Google). Supabase's built-in email service sends only 2 emails/hour, and only to project team addresses, so email/password (confirmation on; at least 15 characters and no composition rules, following NIST SP 800-63B rev. 4) is enabled only after a free custom SMTP provider is verified. TOTP MFA is available in settings.
+- **Supabase Auth, OAuth-first** (GitHub and Google). Supabase's built-in email service sends only 2 emails/hour, and only to project team addresses, so email/password (confirmation on; at least 15 characters and no composition rules, following NIST SP 800-63B rev. 4) is enabled only after a free custom SMTP provider is verified. *(Phase 9)* Two-factor sign-in with an authenticator app (TOTP, free on every plan) is in Settings → Security; see below.
 - **Signup requires confirming age 18+** and accepting the terms (Gemini's terms require adult users; recorded in `profiles`).
 - **Cloudflare Turnstile** (free) on the onboarding step stops scripted signups that would burn shared quotas. Supabase's CAPTCHA integration doesn't cover OAuth sign-ins, so the **Worker verifies the token itself** (siteverify) before onboarding completes. Tokens are single-use and expire after 5 minutes. With real keys, the action (`onboarding`) and the hostname must match, and Cloudflare's test keys are refused in production.
 - The **Worker verifies every request's access token itself** with `jose`:
@@ -35,6 +35,13 @@
   - **Sign-out** clears the local session first, then revokes the session on the server. A test checks that the old refresh token stops working.
   - **GitHub's and Google's own tokens are never stored.** Supabase passes them to the browser once after sign-in, and auth-js would keep them with the session. NEXUS never calls those services for the user, so the session is saved without them (a test checks this).
   - After signing in, people return only to a path on this site (open-redirect guard).
+- *(Phase 9)* **Two-factor sign-in** (Settings → Security) uses Supabase Auth's TOTP factor; phone codes are a paid add-on and stay off.
+  - Supabase keeps the factor and checks the codes, and allows removing a factor, or adding another, only to a session that has passed the code (checked locally: `insufficient_aal`).
+  - Our custom access token hook adds `mfa_enrolled` to every token. The Worker refuses a token with `mfa_enrolled: true` that hasn't passed the code (`aal2`) with 403 `second_factor_required`, before anything else runs. It refuses every token that lacks the claim with 503 and logs `auth_hook_missing` at error level, so a missing hook can't silently switch two-factor off.
+  - The database checks the same thing from `auth.mfa_factors` on every query (DATABASE_DESIGN §4). So a direct call with a first-step token gets nothing, and so does a token issued before its device's account turned two-factor on.
+  - The browser reads the same claims to ask for the code before loading anything. The QR code Supabase returns as SVG markup is shown as an image (`data:` URL), never put in the page.
+  - There are no recovery codes: Supabase's are experimental and need a server switch hosted projects lack. Setup shows the key with advice to keep it in a password manager. Otherwise the operator removes the factor in the Supabase dashboard (Authentication → Users).
+- *(Phase 9)* **Signing out other devices** (Settings → Security) asks Supabase Auth to end every other session (`scope: others`), which deletes them. Their refresh tokens stop working, and every table refuses their still-unexpired access tokens at once, because the database checks that a token's session exists (a test checks both). The device list (`my_sessions`) shows when each device signed in, when it was last active and its browser, never its address.
 
 ## 3. Authorization & tenant isolation *(Phase 2, tested Phase 10)*
 
@@ -132,6 +139,7 @@ Isolation is proven by automated tests: pgTAP RLS tests per table/RPC, and API t
   - It needs the word DELETE typed, and a sign-in from the last 15 minutes. That time comes from the token's `amr` claim, which a refreshed token keeps, so a session left open or a stolen token can't erase an account. Otherwise the answer is `recent_sign_in_required`, and the page offers to sign in again.
   - The Worker deletes the Auth user with the secret key, and every row cascades. Usage counts and audit entries stay without the person (`set null`). `account_deleted` records the deletion and lists the account's files, which the Worker then deletes. Any it misses, the hourly cleanup deletes.
   - A retry after a failure finishes the job: a user already gone counts as deleted.
+  - Before deleting, the Worker asks the database whether the session is still allowed (`session_ok`): the deletion runs with the secret key, past the policies that check it.
   - Downloads and deletions are limited to 3 a minute per person (`ACCOUNT_LIMITER`).
   - Logs give the counts of files, never names or ids.
 - *(Phase 9)* **The data download** (`GET /api/v1/me/export`) is built by `export_my_data`, run with the person's own token, so Row Level Security applies on top of its filters. It holds the person's profile, settings, chats and messages, feedback, citations, memories, documents' and pictures' details, knowledge bases, tasks with their steps, usage, model calls and security log. It leaves out the files themselves, embeddings, search indexes and passages' text. Its JSON passes through the Worker unparsed, as an attachment that is never cached.

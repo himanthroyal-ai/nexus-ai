@@ -7,6 +7,8 @@ export const ERROR_CODES = [
   'forbidden',
   /** The action needs a sign-in in the last few minutes (deleting the account): sign in again. */
   'recent_sign_in_required',
+  /** The sign-in still needs the code from the user's authenticator app (two-factor). */
+  'second_factor_required',
   'not_found',
   'conflict',
   'payload_too_large',
@@ -24,6 +26,7 @@ export const ERROR_HTTP_STATUS = {
   unauthorized: 401,
   forbidden: 403,
   recent_sign_in_required: 403,
+  second_factor_required: 403,
   not_found: 404,
   conflict: 409,
   payload_too_large: 413,

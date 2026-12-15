@@ -1,12 +1,14 @@
 import {
   DailyUsageSchema,
   DELETE_ACCOUNT_CONFIRMATION,
+  DeviceSessionListSchema,
   ErrorEnvelopeSchema,
   HealthResponseSchema,
   MeResponseSchema,
   PreferencesSchema,
   ProfileSchema,
   type DailyUsage,
+  type DeviceSession,
   type ErrorBody,
   type HealthResponse,
   type MeResponse,
@@ -273,6 +275,12 @@ export async function deleteMyAccount(options: RequestOptions = {}): Promise<voi
     method: 'DELETE',
     body: { confirmation: DELETE_ACCOUNT_CONFIRMATION },
   });
+}
+
+/** The devices signed in to the account, this one first. */
+export async function fetchDevices(options?: RequestOptions): Promise<DeviceSession[]> {
+  const { sessions } = await apiRequest('/api/v1/me/sessions', DeviceSessionListSchema, options);
+  return sessions;
 }
 
 /** Saves the display name (blank clears it) and the time zone. */

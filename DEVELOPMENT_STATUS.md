@@ -48,7 +48,24 @@ _Last updated: 2026-12-15_
     - End to end: 232 pass on desktop and mobile, 16 skipped by design, and no server errors.
       - New: the download saved and read back, with your chat in it; deleting with DELETE typed, after which the sign-in page says so and Auth no longer has the user; and axe on the open dialog in both themes.
       - Your Kaggle solver (`vx.exe`) was using nearly the whole processor during the last run, so it ran 3 browsers at a time instead of 7.
-- [ ] 3. **Settings: security:** sign out of every other device; two-factor sign-in with an authenticator app (Supabase's TOTP, free).
+- [x] 3. **Settings: security** (Settings → Security): built and checked (2026-12-15).
+  - **Two-factor sign-in** with an authenticator app: Supabase's TOTP, free on every plan; phone codes are a paid add-on and stay off.
+    - Turning it on shows a QR code and the setup key, and asks for one code. Every later sign-in asks for the code on the sign-in page before anything loads. Turning it off asks first.
+    - The page isn't the only guard. Our Auth hook (`custom_access_token_hook`) marks every token `mfa_enrolled`. The API refuses a marked token that hasn't passed the code (403 `second_factor_required`), and refuses every token without the mark (503, logged at error level), so a missing hook can't switch two-factor off. The database checks the same on every table, from Supabase's own list of factors.
+    - Supabase lets only a session that passed the code remove the factor or add another (checked: `insufficient_aal`).
+    - No recovery codes: Supabase's are experimental and need a server switch hosted projects lack. Setup shows the key to keep in a password manager; otherwise the operator removes the factor in the Supabase dashboard.
+  - **Signed-in devices:** the list shows each device's browser, when it signed in and when it was last active (no addresses). **Sign out of other devices** ends their sessions. Their refresh tokens stop working, and every table refuses their still-unexpired access tokens at once: the database checks that a token's session still exists.
+  - The rule is one restrictive policy on every table and on the file store. A database test fails if a new table lacks it. Before deleting an account, which it does with the secret key, the API asks the database the same question (`session_ok`).
+  - **Found and fixed by the checks:**
+    - Red text on a red tint fell below 4.5:1 contrast: the "Delete account" button on hover in both themes, red menu items and the status page's error. A `destructive-text` colour (#b91c1c light, #fca5a5 dark) fixes all of them.
+    - The "Use another account" link was yellow on white; it is now an ordinary quiet button.
+    - Supabase returns the QR code as SVG markup. It is shown as an image, so nothing in it can run in the page.
+  - **Checks:**
+    - Unit tests: 2,289 pass. shared 25, core 987, eval 58, api 672, web 547. New: 12 for the API (second-factor tokens, the hook claim, the device list, the deletion check) and 72 for the web (the token check, setup, codes, devices, the sign-in step).
+    - Planted bugs: all 41 caught (web, API and the database's session check). One, a failed "Turn off" going on to say it was off, went unnoticed at first; the test now checks the setting stays on.
+    - Database: 520 tests pass, 28 of them new: signed-out, expired and other people's sessions; the second factor; the device list; and the hook. Lint is clean.
+    - End to end: 235 pass on desktop and mobile, 16 skipped by design, no server errors. 8 new: two-factor on, the code at the next sign-in (with a wrong code first) and off; signing out another device, whose token then gets nothing from the API or the database; and axe on setup and on the code page, in both themes.
+      - 5 chat and code tests timed out in the full run: your Kaggle solver (`vy.exe`) was using most of the processor, and database calls timed out. Run again with 2 browsers at a time, all 43 chat and code tests pass.
 - [ ] 4. **Usage** (`/usage`): your messages, tokens, searches, voice minutes and pictures over the last 30 days against their daily limits, with when each resets.
 - [ ] 5. **Projects:** the project switcher in the sidebar (Personal and named projects); create, rename and delete a project; move a chat into one; the chat list shows the chosen project's.
 - [ ] 6. **The ⌘K palette and shortcuts:** search chats, documents and memories from anywhere (Ctrl/⌘+K); Ctrl/⌘+Shift+O for a new chat; Esc stops an answer while the message box has focus; ↑ edits your last message.
@@ -1500,6 +1517,7 @@ Phase 7:
   - Measure an indexing batch's CPU time in production against the 10 ms limit (about 2 ms on this laptop for the heaviest batch).
   - Build what we deploy in clean CI, so a local `.env.local` (which points at 127.0.0.1) can never end up in production. Add a build check that refuses a local Supabase address in a production build.
   - Create the Supabase project in Singapore, switch on GitHub and Google with production callback URLs, and check its pgvector version.
+  - Switch on the custom access token hook (`public.custom_access_token_hook`, Authentication → Auth Hooks), or push `supabase/config.jsonc`. Without it the API refuses every sign-in with 503 (`auth_hook_missing`), on purpose. A smoke test signs in and checks the token has `mfa_enrolled`.
   - Use real Turnstile keys: the site key in the web build, the secret as a Worker secret.
   - Add email/password sign-in only if a free SMTP provider checks out.
   - Review the Terms and Privacy drafts.

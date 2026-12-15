@@ -25,6 +25,8 @@ const SUPABASE = 'https://project.supabase.test';
 const EXPORT_RPC = `${SUPABASE}/rest/v1/rpc/export_my_data`;
 const ADMIN_USER = `${SUPABASE}/auth/v1/admin/users/${USER_ID}`;
 const DELETED_RPC = `${SUPABASE}/rest/v1/rpc/account_deleted`;
+const SESSION_OK_RPC = `${SUPABASE}/rest/v1/rpc/session_ok`;
+const SESSIONS_RPC = `${SUPABASE}/rest/v1/rpc/my_sessions`;
 const DOCUMENT_FILES = `${SUPABASE}/storage/v1/object/documents`;
 const PICTURE_FILES = `${SUPABASE}/storage/v1/object/attachments`;
 
@@ -153,9 +155,16 @@ describe('GET /api/v1/me/export', () => {
   });
 });
 
-/** Auth, PostgREST and Storage stand-ins for a deletion; `auth` is Auth's answer. */
-function fakeDeletion(auth: () => Response = () => new Response(null, { status: 200 })) {
+/**
+ * Auth, PostgREST and Storage stand-ins for a deletion; `auth` is Auth's answer, and
+ * `sessionOk` the database's on whether this session is still allowed.
+ */
+function fakeDeletion(
+  auth: () => Response = () => new Response(null, { status: 200 }),
+  sessionOk: () => Response = () => json(true),
+) {
   return interceptFetch((request) => {
+    if (request.url.href === SESSION_OK_RPC) return sessionOk();
     if (request.url.href === ADMIN_USER) return auth();
     if (request.url.href === DELETED_RPC) {
       return json({
@@ -181,11 +190,16 @@ describe('DELETE /api/v1/me', () => {
 
     expect(response.status).toBe(204);
     expect(requests.map((request) => `${request.method} ${request.url.href}`)).toEqual([
+      `POST ${SESSION_OK_RPC}`,
       `DELETE ${ADMIN_USER}`,
       `POST ${DELETED_RPC}`,
       `DELETE ${DOCUMENT_FILES}`,
       `DELETE ${PICTURE_FILES}`,
     ]);
+    // The session check is the user's own: their token, so the database sees their session.
+    const check = find(requests, SESSION_OK_RPC);
+    expect(check?.headers.get('authorization')).toMatch(/^Bearer /);
+    expect(check?.headers.get('apikey')).toBe('sb_publishable_test');
     const auth = find(requests, ADMIN_USER);
     expect(auth?.headers.get('apikey')).toBe('sb_secret_test');
     // The secret key is never sent as a bearer token, and the user's token isn't sent at all.
@@ -214,11 +228,23 @@ describe('DELETE /api/v1/me', () => {
       code: 'provider_unavailable',
       message: 'Your account couldn’t be deleted right now. Try again.',
     });
-    expect(requests).toHaveLength(1);
+    expect(requests.map((request) => request.url.href)).toEqual([SESSION_OK_RPC, ADMIN_USER]);
+  });
+
+  it.each([
+    ['signed out from another device', () => json(false)],
+    ['expired, says the database', () => json({ code: 'PGRST303' }, { status: 401 })],
+  ])('deletes nothing when this session is %s', async (_name, sessionOk) => {
+    const requests = fakeDeletion(undefined, sessionOk);
+    const response = await deleteAccount({ token: await signedInToken(2), body: CONFIRMED });
+    expect(response.status).toBe(401);
+    expect(await errorOf(response)).toMatchObject({ code: 'unauthorized' });
+    expect(requests.map((request) => request.url.href)).toEqual([SESSION_OK_RPC]);
   });
 
   it('still answers 204 when Storage fails: the hourly cleanup deletes the files', async () => {
     interceptFetch((request) => {
+      if (request.url.href === SESSION_OK_RPC) return json(true);
       if (request.url.href === ADMIN_USER) return new Response(null, { status: 200 });
       if (request.url.href === DELETED_RPC) return json({ documents: ['x/a'], attachments: [] });
       return json({ message: 'down' }, { status: 503 });
@@ -287,5 +313,71 @@ describe('DELETE /api/v1/me', () => {
     });
     expect(response.status).toBe(429);
     expect(requests).toHaveLength(0);
+  });
+});
+
+function getSessions() {
+  return createApp({ auth: { keySet: () => keys.keySet } }).request(
+    `${BASE}/sessions`,
+    { headers: { authorization: `Bearer ${token}` } },
+    env,
+  );
+}
+
+describe('GET /api/v1/me/sessions', () => {
+  const THIS_DEVICE = '22222222-2222-4222-8222-222222222222';
+  const OTHER_DEVICE = '33333333-3333-4333-8333-333333333333';
+
+  it('lists the devices from the database, read with the user’s token', async () => {
+    const requests = interceptFetch((request) =>
+      request.url.href === SESSIONS_RPC
+        ? json([
+            {
+              id: THIS_DEVICE,
+              created_at: '2026-12-15T08:00:00.123456+00:00',
+              last_active_at: '2026-12-15T09:30:00+00:00',
+              user_agent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143.0',
+              current: true,
+            },
+            {
+              id: OTHER_DEVICE,
+              created_at: '2026-12-01T10:00:00+00:00',
+              last_active_at: '2026-12-02T10:00:00+00:00',
+              user_agent: '',
+              current: false,
+            },
+          ])
+        : unexpected(request),
+    );
+
+    const response = await getSessions();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      sessions: [
+        {
+          id: THIS_DEVICE,
+          createdAt: '2026-12-15T08:00:00.123Z',
+          lastActiveAt: '2026-12-15T09:30:00.000Z',
+          userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143.0',
+          current: true,
+        },
+        {
+          id: OTHER_DEVICE,
+          createdAt: '2026-12-01T10:00:00.000Z',
+          lastActiveAt: '2026-12-02T10:00:00.000Z',
+          userAgent: null,
+          current: false,
+        },
+      ],
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get('authorization')).toBe(`Bearer ${token}`);
+  });
+
+  it('says to sign in again when the database refuses the token', async () => {
+    interceptFetch(() => json({ code: 'PGRST303', message: 'JWT expired' }, { status: 401 }));
+    const response = await getSessions();
+    expect(response.status).toBe(401);
   });
 });

@@ -1308,6 +1308,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      custom_access_token_hook: { Args: { event: Json }; Returns: Json };
       daily_usage: { Args: { p_capacity_left?: number }; Returns: Json };
       delete_attachment: { Args: { p_attachment_id: string; p_owner_id: string }; Returns: string };
       delete_document: { Args: { p_document_id: string; p_owner_id: string }; Returns: string };
@@ -1397,6 +1398,7 @@ export type Database = {
         Args: { p_count?: number; p_model: string; p_query: unknown };
         Returns: Json;
       };
+      my_sessions: { Args: Record<PropertyKey, never>; Returns: Json };
       purge_expired_memories: { Args: Record<PropertyKey, never>; Returns: number };
       record_usage: {
         Args: { p_calls: Json; p_owner_id: string; p_trace_id: string };
@@ -1456,6 +1458,7 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      session_ok: { Args: Record<PropertyKey, never>; Returns: boolean };
     };
     Enums: {
       [_ in never]: never;

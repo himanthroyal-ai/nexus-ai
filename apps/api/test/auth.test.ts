@@ -1,7 +1,7 @@
 import { ErrorEnvelopeSchema, MeResponseSchema } from '@nexus/shared';
 import { env } from 'cloudflare:workers';
 import { errors, SignJWT, UnsecuredJWT, type JWTVerifyGetKey } from 'jose';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
 import {
   createTestKeys,
@@ -188,6 +188,83 @@ describe('requireUser: refused tokens', () => {
       expect(requests, 'no database call for a refused token').toHaveLength(0);
     });
   }
+});
+
+describe('requireUser: two-factor sign-in', () => {
+  async function expectSecondFactorRequired(token: string) {
+    const info = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const requests = interceptFetch(unexpected);
+    const response = await getMe(`Bearer ${token}`);
+
+    expect(response.status).toBe(403);
+    // Not a refused token: the client asks for the code instead of signing out.
+    expect(response.headers.get('www-authenticate')).toBeNull();
+    const body = ErrorEnvelopeSchema.parse(await response.json());
+    expect(body.error).toMatchObject({ code: 'second_factor_required', retryable: false });
+    expect(body.error.message).toMatch(/authenticator app/);
+    expect(requests, 'nothing runs before the second factor').toHaveLength(0);
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'auth_rejected', reason: 'second_factor' }),
+    );
+  }
+
+  it('refuses a first-step token of an account with an authenticator app', async () => {
+    await expectSecondFactorRequired(
+      await signToken(keys, { claims: { mfa_enrolled: true, aal: 'aal1' } }),
+    );
+  });
+
+  it('refuses one that names no assurance level', async () => {
+    await expectSecondFactorRequired(
+      await signToken(keys, { claims: { mfa_enrolled: true, aal: undefined } }),
+    );
+  });
+
+  it('lets the token through once the code has been entered (aal2)', async () => {
+    fakeProfileReads();
+    const token = await signToken(keys, { claims: { mfa_enrolled: true, aal: 'aal2' } });
+    expect((await getMe(`Bearer ${token}`)).status).toBe(200);
+  });
+
+  it('lets a first-step token through for an account without one', async () => {
+    fakeProfileReads();
+    const token = await signToken(keys, { claims: { mfa_enrolled: false, aal: 'aal1' } });
+    expect((await getMe(`Bearer ${token}`)).status).toBe(200);
+  });
+
+  for (const [name, value] of [
+    ['missing', undefined],
+    ['a string', 'false'],
+    ['null', null],
+  ] as const) {
+    it(`refuses every token, with a 503, when our Auth hook's claim is ${name}`, async () => {
+      const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const requests = interceptFetch(unexpected);
+      const token = await signToken(keys, { claims: { mfa_enrolled: value } });
+
+      const response = await getMe(`Bearer ${token}`);
+
+      expect(response.status).toBe(503);
+      const body = ErrorEnvelopeSchema.parse(await response.json());
+      expect(body.error.code).toBe('provider_unavailable');
+      expect(requests).toHaveLength(0);
+      expect(errorLog).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'auth_hook_missing' }),
+      );
+    });
+  }
+
+  it('checks the signature before the hook claim', async () => {
+    const forged = await signToken(keys, {
+      key: keys.strangerKey,
+      claims: { mfa_enrolled: undefined },
+    });
+    await expectRejected(
+      await getMe(`Bearer ${forged}`),
+      'Bearer error="invalid_token"',
+      /sign in/i,
+    );
+  });
 });
 
 describe('requireUser: key set outages', () => {

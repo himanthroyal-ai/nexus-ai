@@ -23,8 +23,10 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 
   const needsOnboarding = state.status === 'signed_in' && state.me?.onboarded === false;
   useEffect(() => {
-    if (state.status === 'signed_out') router.replace(withReturnPath('/sign-in'));
-    else if (needsOnboarding) router.replace(withReturnPath('/onboarding'));
+    // The sign-in page also asks for the code of a two-factor sign-in.
+    if (state.status === 'signed_out' || state.status === 'second_factor') {
+      router.replace(withReturnPath('/sign-in'));
+    } else if (needsOnboarding) router.replace(withReturnPath('/onboarding'));
   }, [state.status, needsOnboarding, router]);
 
   if (state.status === 'signed_in' && state.me?.onboarded) return children;

@@ -1,7 +1,13 @@
 import { AppError } from '@nexus/core';
 import type { Context, MiddlewareHandler } from 'hono';
 import type { JWTVerifyGetKey } from 'jose';
-import { InvalidTokenError, projectKeySet, verifyAccessToken } from '../auth/jwt';
+import {
+  AuthHookMissingError,
+  InvalidTokenError,
+  projectKeySet,
+  SecondFactorRequiredError,
+  verifyAccessToken,
+} from '../auth/jwt';
 import { supabaseSettings } from '../config';
 import { errorResponse } from '../errors';
 import { log, serializeError } from '../log';
@@ -17,6 +23,8 @@ const BEARER = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/;
 
 type RejectReason = 'missing' | 'expired' | 'invalid';
 
+export const SECOND_FACTOR_MESSAGE = 'Enter the code from your authenticator app to continue.';
+
 function unauthorized(c: Context<AuthedEnv>, reason: RejectReason): Response {
   log('info', 'auth_rejected', { traceId: c.var.traceId, reason });
   const message =
@@ -31,8 +39,9 @@ function unauthorized(c: Context<AuthedEnv>, reason: RejectReason): Response {
 }
 
 /**
- * Lets a request through only with a valid Supabase access token (SECURITY §2) and puts the
- * verified caller in `c.var.user`. Routes behind it trust that id and nothing from the request.
+ * Lets a request through only with a valid Supabase access token (SECURITY §2) that has passed
+ * its second factor when the account has one, and puts the verified caller in `c.var.user`.
+ * Routes behind it trust that id and nothing from the request.
  */
 export function requireUser(options: AuthOptions = {}): MiddlewareHandler<AuthedEnv> {
   const keySetFor = options.keySet ?? projectKeySet;
@@ -45,10 +54,14 @@ export function requireUser(options: AuthOptions = {}): MiddlewareHandler<Authed
       c.set('user', await verifyAccessToken(token, keySetFor(issuer), issuer));
     } catch (error) {
       if (error instanceof InvalidTokenError) return unauthorized(c, error.reason);
-      log('error', 'auth_keys_unavailable', {
-        traceId: c.var.traceId,
-        error: serializeError(error),
-      });
+      if (error instanceof SecondFactorRequiredError) {
+        log('info', 'auth_rejected', { traceId: c.var.traceId, reason: 'second_factor' });
+        // 403, not 401: the token is good, and refreshing it would not help.
+        return errorResponse(c, new AppError('second_factor_required', SECOND_FACTOR_MESSAGE));
+      }
+      const event =
+        error instanceof AuthHookMissingError ? 'auth_hook_missing' : 'auth_keys_unavailable';
+      log('error', event, { traceId: c.var.traceId, error: serializeError(error) });
       throw new AppError(
         'provider_unavailable',
         'Sign-in is temporarily unavailable. Please try again.',

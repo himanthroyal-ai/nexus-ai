@@ -98,6 +98,21 @@ export async function createTestUser(label: string): Promise<TestUser> {
   return { id, email, password, session, bearer: `Bearer ${session.access_token}` };
 }
 
+/**
+ * The same user signed in once more, as on another device: a new session, and a token from
+ * the first step of the sign-in (the second factor, if any, is still to come).
+ */
+export async function signInAgain(user: TestUser): Promise<TestUser> {
+  const response = await authRequest(
+    '/token?grant_type=password',
+    { method: 'POST', body: JSON.stringify({ email: user.email, password: user.password }) },
+    localSupabase().publishableKey,
+  );
+  if (!response.ok) throw new Error(`Could not sign in again: ${String(response.status)}`);
+  const session = (await response.json()) as Session;
+  return { ...user, session, bearer: `Bearer ${session.access_token}` };
+}
+
 export async function deleteTestUser(user: TestUser): Promise<void> {
   const response = await authRequest(
     `/admin/users/${user.id}`,

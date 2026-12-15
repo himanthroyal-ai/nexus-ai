@@ -89,6 +89,22 @@ export const AccountExportSchema = z.looseObject({
 });
 export type AccountExport = z.infer<typeof AccountExportSchema>;
 
+/** A device signed in to the account: one Supabase session (GET /api/v1/me/sessions). */
+export const DeviceSessionSchema = z.object({
+  id: z.uuid(),
+  createdAt: z.iso.datetime(),
+  lastActiveAt: z.iso.datetime(),
+  /** How the browser described itself when it signed in; null when it didn't say. */
+  userAgent: z.string().max(300).nullable(),
+  /** The device that asked. */
+  current: z.boolean(),
+});
+export type DeviceSession = z.infer<typeof DeviceSessionSchema>;
+
+/** This device first, then the most recently active. */
+export const DeviceSessionListSchema = z.object({ sessions: z.array(DeviceSessionSchema) });
+export type DeviceSessionList = z.infer<typeof DeviceSessionListSchema>;
+
 export const MeResponseSchema = z.object({
   profile: ProfileSchema,
   preferences: PreferencesSchema,

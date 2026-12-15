@@ -27,6 +27,31 @@ export class InvalidTokenError extends Error {
   }
 }
 
+/**
+ * A valid token from the first step of a two-factor sign-in: the account has an authenticator
+ * app, and its code has not been entered in this session yet.
+ */
+export class SecondFactorRequiredError extends Error {
+  override readonly name = 'SecondFactorRequiredError';
+
+  constructor() {
+    super('The second factor is still to come');
+  }
+}
+
+/**
+ * A valid token without the `mfa_enrolled` claim that our Auth hook adds
+ * (custom_access_token_hook): the hook is not set up. Our fault, not the caller's, and every
+ * token is refused until it is fixed, so two-factor sign-in can't be skipped.
+ */
+export class AuthHookMissingError extends Error {
+  override readonly name = 'AuthHookMissingError';
+
+  constructor() {
+    super('Access tokens lack the mfa_enrolled claim: is the Auth hook enabled?');
+  }
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // jose errors that mean the key set could not be loaded: our outage, not a bad token.
@@ -75,7 +100,9 @@ function latestSignIn(amr: unknown): Date | null {
 /**
  * Verifies a Supabase access token: ES256 signature from the project's keys, issuer, audience
  * and expiry, then the claims the API relies on. Throws InvalidTokenError for a token that
- * must be refused; any other error means the keys could not be loaded.
+ * must be refused, SecondFactorRequiredError for one that still needs its second factor, and
+ * AuthHookMissingError when tokens lack our hook's claim; any other error means the keys could
+ * not be loaded.
  */
 export async function verifyAccessToken(
   token: string,
@@ -109,6 +136,10 @@ export async function verifyAccessToken(
   ) {
     throw new InvalidTokenError('invalid');
   }
+  // Checked after the signature, so only a genuine token can report a missing hook.
+  const { mfa_enrolled: mfaEnrolled, aal } = payload;
+  if (typeof mfaEnrolled !== 'boolean') throw new AuthHookMissingError();
+  if (mfaEnrolled && aal !== 'aal2') throw new SecondFactorRequiredError();
   const appMetadata = payload.app_metadata;
   return {
     id: sub.toLowerCase(),

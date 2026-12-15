@@ -27,6 +27,9 @@
   --accent: #e8e8e5;
   --accent-foreground: #18181b;
   --destructive: #dc2626;
+  /* Red text on a red tint (tinted buttons, menu items, notices): #dc2626 falls below 4.5:1
+     on a 10–20% tint, this stays above it. */
+  --destructive-text: #b91c1c;
   --border: rgb(0 0 0 / 0.08);
   --input: rgb(0 0 0 / 0.14);
   --ring: #a16207;
@@ -72,6 +75,7 @@
   --accent: #202024;
   --accent-foreground: #ededef;
   --destructive: #f87171;
+  --destructive-text: #fca5a5;
   --border: rgb(255 255 255 / 0.08);
   --input: rgb(255 255 255 / 0.14);
   --ring: #ffd60a;
@@ -115,6 +119,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-text: var(--destructive-text);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);

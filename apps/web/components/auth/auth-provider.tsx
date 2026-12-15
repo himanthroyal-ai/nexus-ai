@@ -18,10 +18,17 @@ import { authClient } from '@/lib/auth';
 import { forgetDocumentFiles } from '@/lib/documents/file-cache';
 import { forgetPictureFiles } from '@/lib/images/file-cache';
 import { AUTH_CONFIGURED } from '@/lib/config';
+import { needsSecondFactor } from '@/lib/two-factor';
 
 export interface SignedInUser {
   id: string;
   email: string | null;
+}
+
+/** Who is signed in, and whether their session still needs its second factor. */
+interface Signed {
+  user: SignedInUser;
+  secondFactor: boolean;
 }
 
 export type AuthState =
@@ -30,6 +37,11 @@ export type AuthState =
   /** This build has no Supabase settings, so nobody can sign in. */
   | { status: 'unconfigured' }
   | { status: 'signed_out' }
+  /**
+   * Signed in, but the account has two-factor sign-in and this session hasn't entered the
+   * code yet. Nothing loads until it has: the API would refuse.
+   */
+  | { status: 'second_factor'; user: SignedInUser }
   /** `me` is null while the account loads, or when loading it failed (`meError`). */
   | { status: 'signed_in'; user: SignedInUser; me: MeResponse | null; meError: unknown };
 
@@ -56,19 +68,26 @@ interface Account {
   error: unknown;
 }
 
-function toUser(session: Session | null): SignedInUser | null {
-  return session ? { id: session.user.id, email: session.user.email ?? null } : null;
+function toSigned(session: Session | null): Signed | null {
+  if (!session) return null;
+  return {
+    user: { id: session.user.id, email: session.user.email ?? null },
+    secondFactor: needsSecondFactor(session.access_token),
+  };
 }
 
-function sameUser(a: SignedInUser | null | undefined, b: SignedInUser | null): boolean {
+function sameSigned(a: Signed | null | undefined, b: Signed | null): boolean {
   if (a === undefined) return false;
-  return a?.id === b?.id && a?.email === b?.email;
+  if (a === null || b === null) return a === b;
+  return (
+    a.user.id === b.user.id && a.user.email === b.user.email && a.secondFactor === b.secondFactor
+  );
 }
 
 /** Tracks the session and the signed-in user's account for the whole app. */
 export function AuthProvider({ children }: { children: ReactNode }) {
   // undefined until the client has read the stored session.
-  const [user, setUser] = useState<SignedInUser | null | undefined>(undefined);
+  const [signed, setSigned] = useState<Signed | null | undefined>(undefined);
   const [account, setAccount] = useState<Account | null>(null);
 
   useEffect(() => {
@@ -77,20 +96,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // and token refresh, including those made in other tabs. Only record state here: the
     // client is still busy while it calls this.
     const { data } = authClient().onAuthStateChange((_event, session) => {
-      const next = toUser(session);
-      setUser((current) => (sameUser(current, next) ? current : next));
+      const next = toSigned(session);
+      setSigned((current) => (sameSigned(current, next) ? current : next));
       // Files kept in this browser belong to whoever is signed in, and no one else.
-      void forgetDocumentFiles(next?.id);
-      void forgetPictureFiles(next?.id);
+      void forgetDocumentFiles(next?.user.id);
+      void forgetPictureFiles(next?.user.id);
     });
     return () => {
       data.subscription.unsubscribe();
     };
   }, []);
 
-  // Load the account whenever the signed-in user changes, and again on request.
+  // Load the account whenever the signed-in user changes, and again on request; not before
+  // the second factor.
   const [attempt, setAttempt] = useState(0);
-  const userId = user?.id;
+  const userId = signed && !signed.secondFactor ? signed.user.id : undefined;
   useEffect(() => {
     if (userId === undefined) return;
     const controller = new AbortController();
@@ -139,17 +159,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const state = useMemo<AuthState>(() => {
     if (!AUTH_CONFIGURED) return { status: 'unconfigured' };
-    if (user === undefined) return { status: 'loading' };
-    if (user === null) return { status: 'signed_out' };
+    if (signed === undefined) return { status: 'loading' };
+    if (signed === null) return { status: 'signed_out' };
+    if (signed.secondFactor) return { status: 'second_factor', user: signed.user };
     // An account loaded for a previous user never shows for the next one.
-    const current = account?.userId === user.id ? account : null;
+    const current = account?.userId === signed.user.id ? account : null;
     return {
       status: 'signed_in',
-      user,
+      user: signed.user,
       me: current?.me ?? null,
       meError: current?.error ?? null,
     };
-  }, [user, account]);
+  }, [signed, account]);
 
   const value = useMemo(
     () => ({ state, reloadMe, setMe, updateMe, signOut }),

@@ -127,6 +127,12 @@ All tables have RLS **enabled**; `anon` has no grants on any application table.
 
 "own" = `owner_id = (select auth.uid())` (the sub-select form is evaluated once per statement — Supabase's recommended pattern for RLS performance). ¹ Answers, `system` and `tool` messages are written only by the server (`finalize_turn`), so nobody can plant instructions or fake answers in a conversation through the Data API (§9). ² `(select auth.jwt()->'app_metadata'->>'role') = 'admin'`.
 
+**Signed-in sessions only** *(Phase 9)*: on top of the matrix, every table in `public` and `storage.objects` has one more policy, `restrictive` and for every command, so it applies whatever the others allow. It lets a token through only while `private.session_allowed()` holds:
+- the session its `session_id` names still exists in `auth.sessions`, belongs to its `sub` and hasn't passed `not_after`, so a device that was signed out gets nothing, though its access token lasts up to an hour more;
+- and the token has passed the second factor (`aal = 'aal2'`), unless the user has no verified factor in `auth.mfa_factors`.
+
+The check runs once per statement. A pgTAP test fails when a table in `public` lacks the policy, so a new table can't forget it.
+
 **Service key discipline:** the Worker holds the secret key only for server-written tables and admin work. When it uses that key it must set `owner_id` from the verified JWT `sub` — never from the request — and a unit test asserts no service-key code path reads `owner_id` from request input.
 
 RLS isolation is tested with pgTAP (`supabase/tests/`) in CI: user A must get zero rows / permission errors for every table and every RPC when targeting user B's data.
@@ -159,6 +165,9 @@ A request gets at most 50 external subrequests, and every round trip to Postgres
 | `claim_speech(owner_id, seconds)`, `release_speech(owner_id, day, seconds)` | system | *(Phase 8)* Counts a recording's measured length (1–120 s, at least 10 counted) against the owner's 15 minutes of speech for the UTC day, before any provider hears it; returns the seconds left and the day. Past the allowance it raises `speech_daily_limit_reached` and counts nothing. `release_speech` gives a claim back, to the day it was made on, when no provider could hear the recording. |
 | `export_my_data()` | user | *(Phase 9)* Everything the caller's rows hold, as one JSON document built in Postgres, so the Worker passes it on without parsing it. Columns are named, never `*`, so a new column joins the export only when added here. Embeddings, search indexes, passages' text and a task's resume state are left out. |
 | `account_deleted(user_id)` | system | *(Phase 9)* Called after the Worker deletes the Auth user, whose rows cascade. Refuses while the profile still exists, writes the `account.delete` audit entry, and returns the account's files in both buckets for the Worker to delete. |
+| `session_ok()` | user | *(Phase 9)* Whether the caller's session is still allowed (the check above). The Worker asks it before deleting an account, which it does with the secret key, past the policies. |
+| `my_sessions()` | user | *(Phase 9)* The devices signed in to the caller's account, from `auth.sessions`: when each signed in, when it was last active, its browser's description and whether it is the caller's. This device first, at most 50, no addresses. Empty for a session that isn't allowed. |
+| `custom_access_token_hook(event)` | Auth | *(Phase 9)* Supabase Auth's custom access token hook: adds `mfa_enrolled` (a verified factor exists) to every token it issues. Only `supabase_auth_admin` may run it. |
 | `forget_memories(owner_id, memory_id?)` | system | *(Phase 5)* Forgets one memory or all of them, and writes the audit log entry (a count, never the text). |
 | `rollup_usage()`, `purge_expired_memories()`, `document_cleanup(limit?)`, `agent_cleanup(limit?)`, `keepalive()` | system (cron) | Maintenance done inside Postgres, because cron Workers also get only 10 ms of CPU. *(Phase 6)* `document_cleanup` deletes documents left unfinished for a day and returns the files no document owns, for the Worker to delete (§6, §11). *(Phase 7)* `agent_cleanup` ends runs left behind and deletes runs that ended over 30 days ago (§12). |
 

@@ -4,6 +4,7 @@ import {
   AccountExportSchema,
   DailyUsageSchema,
   DeleteAccountRequestSchema,
+  DeviceSessionListSchema,
   MeResponseSchema,
   ONBOARDING_TURNSTILE_ACTION,
   OnboardingRequestSchema,
@@ -13,12 +14,14 @@ import {
   ProfileSchema,
   RECENT_SIGN_IN_MINUTES,
   TERMS_VERSION,
+  type DeviceSession,
   type MeResponse,
   type Preferences,
   type PreferencesPatch,
   type Profile,
   type ProfilePatch,
 } from '@nexus/shared';
+import { z } from 'zod';
 import { verifyTurnstile } from '../auth/turnstile';
 import type { Tables, TablesUpdate } from '../db/database.types';
 import { dbFailure } from '../db/errors';
@@ -259,6 +262,25 @@ export const deleteAccountRoute = createRoute({
   },
 });
 
+export const sessionsRoute = createRoute({
+  method: 'get',
+  path: '/sessions',
+  tags: ['Account'],
+  summary: 'Your signed-in devices',
+  description:
+    'Every device signed in to the account, this one first: when it signed in, when it was ' +
+    'last active and how its browser describes itself. Addresses are not included. To sign ' +
+    'the others out, call Supabase Auth: POST /auth/v1/logout?scope=others.',
+  security: BEARER,
+  responses: {
+    200: {
+      description: 'The devices.',
+      content: { 'application/json': { schema: DeviceSessionListSchema } },
+    },
+    ...SIGNED_IN_ERRORS,
+  },
+});
+
 export const TOO_MANY_ACCOUNT_CALLS_MESSAGE = 'Wait a minute, then try again.';
 export const EXPORT_FAILED = 'Your data couldn’t be gathered right now. Try again.';
 export const SIGN_IN_AGAIN_TO_DELETE =
@@ -281,6 +303,26 @@ async function checkAccountRate(env: Cloudflare.Env, userId: string, traceId: st
     log('info', 'account_rate_limited', { traceId });
     throw new AppError('rate_limited', TOO_MANY_ACCOUNT_CALLS_MESSAGE);
   }
+}
+
+export const SESSION_ENDED = 'Your session has ended. Sign in again.';
+
+const SessionRowSchema = z.object({
+  id: z.uuid(),
+  created_at: z.string(),
+  last_active_at: z.string(),
+  user_agent: z.string().nullable(),
+  current: z.boolean(),
+});
+
+function toDeviceSession(row: z.infer<typeof SessionRowSchema>): DeviceSession {
+  return {
+    id: row.id,
+    createdAt: new Date(row.created_at).toISOString(),
+    lastActiveAt: new Date(row.last_active_at).toISOString(),
+    userAgent: row.user_agent === '' ? null : row.user_agent,
+    current: row.current,
+  };
 }
 
 /** Whether the token's sign-in is recent enough to delete the account. */
@@ -441,6 +483,18 @@ export function meRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
       throw new AppError('recent_sign_in_required', SIGN_IN_AGAIN_TO_DELETE);
     }
     await checkAccountRate(c.env, user.id, traceId);
+    // The deletion runs with the API's own key, past the database's check that this session
+    // is still signed in and passed its second factor, so ask for that check first.
+    const {
+      data: allowed,
+      error,
+      status,
+    } = await userDb(c.env, user.accessToken).rpc('session_ok');
+    if (error) throw dbFailure(error, status);
+    if (!allowed) {
+      log('info', 'auth_rejected', { traceId, reason: 'session_ended' });
+      throw new AppError('unauthorized', SESSION_ENDED);
+    }
     const files = await systemRepo(c.env).deleteAccount(user.id);
     log('info', 'account_deleted', {
       traceId,
@@ -455,6 +509,14 @@ export function meRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
       log('warn', 'account_files_left', { traceId, error: serializeError(error) });
     }
     return c.body(null, 204);
+  });
+
+  app.openapi(sessionsRoute, async (c) => {
+    const { user } = c.var;
+    const { data, error, status } = await userDb(c.env, user.accessToken).rpc('my_sessions');
+    if (error) throw dbFailure(error, status);
+    const rows = z.array(SessionRowSchema).parse(data);
+    return c.json({ sessions: rows.map(toDeviceSession) }, 200);
   });
 
   app.openapi(usageRoute, async (c) => {

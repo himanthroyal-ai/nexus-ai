@@ -6,11 +6,21 @@ import { SettingsScreen } from '@/components/settings/settings-screen';
 import type * as ApiModule from '@/lib/api';
 import { ApiError } from '@/lib/api';
 import type * as ChatApiModule from '@/lib/chat/api';
+import type * as TwoFactorModule from '@/lib/two-factor';
 
-const api = vi.hoisted(() => ({ updatePreferences: vi.fn(), updateProfile: vi.fn() }));
+const api = vi.hoisted(() => ({
+  updatePreferences: vi.fn(),
+  updateProfile: vi.fn(),
+  // The Security section's (test/security-section.test.tsx covers it).
+  fetchDevices: vi.fn(() => Promise.resolve([])),
+}));
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
   ...api,
+}));
+vi.mock('@/lib/two-factor', async (importOriginal) => ({
+  ...(await importOriginal<typeof TwoFactorModule>()),
+  verifiedAuthenticator: () => Promise.resolve(null),
 }));
 const chatApi = vi.hoisted(() => ({ fetchModels: vi.fn() }));
 vi.mock('@/lib/chat/api', async (importOriginal) => ({
@@ -389,7 +399,7 @@ describe('SettingsScreen: page', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.getAttribute('href')),
-    ).toEqual(['#profile', '#personalization', '#models', '#privacy']);
+    ).toEqual(['#profile', '#personalization', '#models', '#privacy', '#security']);
     expect(screen.getByText('Loading your settings…')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Profile' })).toBeNull();
   });

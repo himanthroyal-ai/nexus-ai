@@ -68,7 +68,10 @@ export function createApp(options: AppOptions = {}): OpenAPIHono<AppEnv> {
     type: 'http',
     scheme: 'bearer',
     bearerFormat: 'JWT',
-    description: 'A Supabase access token (ES256), as issued at sign-in.',
+    description:
+      'A Supabase access token (ES256), as issued at sign-in. For an account with two-factor ' +
+      'sign-in, a token from before the code was entered is refused with 403 ' +
+      'second_factor_required.',
   });
   app.doc31(OPENAPI_PATH, (c) => ({
     openapi: '3.1.0',
