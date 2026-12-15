@@ -20,7 +20,8 @@
     "test:coverage": "vitest run --coverage",
     "eval:memory": "vitest run -c vitest.eval.config.ts eval/memory.eval.ts",
     "eval:documents": "vitest run -c vitest.eval.config.ts eval/documents.eval.ts",
-    "eval:agent": "vitest run -c vitest.eval.config.ts eval/agent.eval.ts"
+    "eval:agent": "vitest run -c vitest.eval.config.ts eval/agent.eval.ts",
+    "eval:research": "vitest run -c vitest.eval.config.ts eval/research.eval.ts"
   },
   "dependencies": {
     "@nexus/core": "workspace:*",

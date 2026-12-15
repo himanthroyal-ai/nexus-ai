@@ -456,6 +456,34 @@ describe('checkCitations: claims checked against their passages', () => {
     expect(verdicts('完成三十分钟激光培训的会员才能使用激光切割机【2】。')).toEqual({ 2: false });
   });
 
+  it('reads a 12-hour clock time as the 24-hour one its passage gives', () => {
+    const timetable: CitableSource = {
+      n: 4,
+      title: 'Ferry timetable',
+      headingPath: null,
+      pageStart: null,
+      pageEnd: null,
+      content: 'Ferries leave the harbour at 08:15 and 17:45 every day.',
+    };
+    const check = (answer: string) => checkCitations(answer, [timetable]).citations[0]?.verified;
+    expect(check('Ferries leave the harbour at 08:15 am and 05:45 pm daily [4].')).toBe(true);
+    expect(check('Ferries leave the harbour at 8:15 a.m. and 5:45 P.M. [4].')).toBe(true);
+    expect(check('The ferries leave the harbour at 8:15 and 5:45pm [4].')).toBe(true);
+    // The same times in the morning, or the evening ones moved by a minute, aren't there.
+    expect(check('Ferries leave the harbour at 8:15 am and 5:45 am [4].')).toBe(false);
+    expect(check('Ferries leave the harbour at 08:15 am and 05:46 pm [4].')).toBe(false);
+    // Midnight and noon: 12 am is 0, 12 pm is 12.
+    const late = { ...timetable, content: 'The last ferry leaves the harbour at 0:30 and 12:15.' };
+    expect(
+      checkCitations('The last ferry leaves the harbour at 12:30 am [4].', [late]).citations[0]
+        ?.verified,
+    ).toBe(true);
+    expect(
+      checkCitations('The last ferry leaves the harbour at 12:15 pm [4].', [late]).citations[0]
+        ?.verified,
+    ).toBe(true);
+  });
+
   it("can't verify a claim too short to check", () => {
     expect(verdicts('Yes [1].')).toEqual({ 1: false });
   });

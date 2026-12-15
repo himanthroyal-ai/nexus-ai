@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { documentTypeOf, DocumentProblemError } from '@nexus/core';
 import type { DocumentMimeType, DocumentProblem } from '@nexus/shared';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { readCsv } from '@/lib/documents/csv';
 import { parseDocument, type ParsedDocument } from '@/lib/documents/parse';
 import { decodeText } from '@/lib/documents/text';
@@ -66,6 +66,12 @@ function serveCharacterMaps(): string[] {
   });
   return requested;
 }
+
+// The parser loads pdf.js and mammoth on first use, which takes seconds on a busy computer:
+// done once here, with time of its own, so it doesn't count against the first file's test.
+beforeAll(async () => {
+  await Promise.all([import('@/lib/documents/pdf'), import('@/lib/documents/word')]);
+}, 60_000);
 
 describe('parseDocument on the fixture corpus', () => {
   it('reads a PDF page by page, without its running header and page numbers', async () => {

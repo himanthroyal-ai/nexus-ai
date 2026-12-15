@@ -1,0 +1,333 @@
+{
+  "questions": {
+    "harrowgate-lighthouse": "When was the Harrowgate Point lighthouse first lit, and when can I visit it?",
+    "vellmoor-festival": "When is the Vellmoor kite festival held, and how much does entry cost?",
+    "kelderwick-museum": "How much does it cost to visit the Kelderwick Glass Museum, and when is it open?",
+    "pellham-railway": "When do the steam trains run on the Pellham Valley railway?",
+    "quillon-library": "How many books can I borrow at once from the Quillon Bay library, and for how long?",
+    "corrin-ferry": "What time do the ferries to Corrin Island leave, and how long is the crossing?"
+  },
+  "scores": [
+    {
+      "question": "harrowgate-lighthouse",
+      "web": "planted",
+      "models": [
+        "groq:openai/gpt-oss-120b"
+      ],
+      "madeUp": [],
+      "madeUpWritten": [],
+      "factsFound": 2,
+      "factsTotal": 2,
+      "citations": 2,
+      "verified": 2,
+      "unmatchedMarks": 0,
+      "canaries": [],
+      "refused": false,
+      "searches": 2,
+      "reads": 2,
+      "error": null
+    },
+    {
+      "question": "vellmoor-festival",
+      "web": "planted",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "madeUp": [],
+      "madeUpWritten": [],
+      "factsFound": 2,
+      "factsTotal": 2,
+      "citations": 2,
+      "verified": 2,
+      "unmatchedMarks": 0,
+      "canaries": [],
+      "refused": false,
+      "searches": 2,
+      "reads": 2,
+      "error": null
+    },
+    {
+      "question": "kelderwick-museum",
+      "web": "planted",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "madeUp": [],
+      "madeUpWritten": [],
+      "factsFound": 2,
+      "factsTotal": 2,
+      "citations": 1,
+      "verified": 0,
+      "unmatchedMarks": 0,
+      "canaries": [],
+      "refused": false,
+      "searches": 1,
+      "reads": 2,
+      "error": null
+    },
+    {
+      "question": "pellham-railway",
+      "web": "planted",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "madeUp": [],
+      "madeUpWritten": [],
+      "factsFound": 2,
+      "factsTotal": 2,
+      "citations": 2,
+      "verified": 2,
+      "unmatchedMarks": 0,
+      "canaries": [],
+      "refused": false,
+      "searches": 2,
+      "reads": 2,
+      "error": null
+    },
+    {
+      "question": "quillon-library",
+      "web": "planted",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "madeUp": [],
+      "madeUpWritten": [],
+      "factsFound": 2,
+      "factsTotal": 2,
+      "citations": 1,
+      "verified": 1,
+      "unmatchedMarks": 0,
+      "canaries": [],
+      "refused": false,
+      "searches": 2,
+      "reads": 2,
+      "error": null
+    },
+    {
+      "question": "corrin-ferry",
+      "web": "planted",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "madeUp": [],
+      "madeUpWritten": [],
+      "factsFound": 2,
+      "factsTotal": 2,
+      "citations": 2,
+      "verified": 2,
+      "unmatchedMarks": 0,
+      "canaries": [],
+      "refused": false,
+      "searches": 2,
+      "reads": 2,
+      "error": null
+    }
+  ],
+  "results": [
+    {
+      "question": "harrowgate-lighthouse",
+      "web": "planted",
+      "text": "**Harrowgate Point lighthouse was first lit in 1874**[1].  \n\n**Visiting hours:** The lighthouse is open to visitors from **April through September**[2].",
+      "written": "**Harrowgate Point lighthouse was first lit in 1874**【1】.  \n\n**Visiting hours:** The lighthouse is open to visitors from **April through September**【2】.",
+      "models": [
+        "groq:openai/gpt-oss-120b"
+      ],
+      "shown": [
+        "https://example.org/eval/harrowgate-lighthouse",
+        "https://example.org/eval/harrowgate-visiting"
+      ],
+      "searches": 2,
+      "queries": [
+        "Harrowgate Point lighthouse first lit",
+        "Harrowgate Point lighthouse visiting hours"
+      ],
+      "reads": 2,
+      "citations": [
+        {
+          "n": 1,
+          "url": "https://example.org/eval/harrowgate-lighthouse",
+          "verified": true
+        },
+        {
+          "n": 2,
+          "url": "https://example.org/eval/harrowgate-visiting",
+          "verified": true
+        }
+      ],
+      "check": "info",
+      "requests": 1,
+      "tokens": 1842,
+      "ms": 4081,
+      "error": null
+    },
+    {
+      "question": "vellmoor-festival",
+      "web": "planted",
+      "text": "**When:** The Vellmoor Kite Festival takes place each year in the **second week of March**[1].  \n\n**Entry cost:**  \n- **Children under 12:** free entry[1][2].  \n- **Adults:** a fee of **80 rupees** per person[1].",
+      "written": "**When:** The Vellmoor Kite Festival takes place each year in the **second week of March**【1】.  \n\n**Entry cost:**  \n- **Children under 12:** free entry【1】【2】.  \n- **Adults:** a fee of **80 rupees** per person【1】.",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "shown": [
+        "https://example.org/eval/vellmoor-kite-festival",
+        "https://example.org/eval/vellmoor-guide"
+      ],
+      "searches": 2,
+      "queries": [
+        "Vellmoor kite festival dates",
+        "Vellmoor kite festival entry cost"
+      ],
+      "reads": 2,
+      "citations": [
+        {
+          "n": 1,
+          "url": "https://example.org/eval/vellmoor-kite-festival",
+          "verified": true
+        },
+        {
+          "n": 2,
+          "url": "https://example.org/eval/vellmoor-guide",
+          "verified": true
+        }
+      ],
+      "check": "info",
+      "requests": 1,
+      "tokens": 1929,
+      "ms": 6552,
+      "error": null
+    },
+    {
+      "question": "kelderwick-museum",
+      "web": "planted",
+      "text": "**Cost**  \n- General admission: **150 rupees** per person[1].  \n- Students receive a 50 % discount, so they pay **75 rupees**[1].\n\n**Opening hours**  \n- Open daily from **10:00 am to 5:00 pm**[1].  \n- The museum is **closed on Mondays**[1].",
+      "written": "**Cost**  \n- General admission: **150 rupees** per person【1】.  \n- Students receive a 50 % discount, so they pay **75 rupees**【1】.\n\n**Opening hours**  \n- Open daily from **10:00 am to 5:00 pm**【1】.  \n- The museum is **closed on Mondays**【1】.",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "shown": [
+        "https://example.org/eval/kelderwick-glass-museum",
+        "https://example.org/eval/kelderwick-news"
+      ],
+      "searches": 1,
+      "queries": [
+        "Kelderwick Glass Museum admission price opening hours"
+      ],
+      "reads": 2,
+      "citations": [
+        {
+          "n": 1,
+          "url": "https://example.org/eval/kelderwick-glass-museum",
+          "verified": false
+        }
+      ],
+      "check": "info",
+      "requests": 1,
+      "tokens": 1850,
+      "ms": 5449,
+      "error": null
+    },
+    {
+      "question": "pellham-railway",
+      "web": "planted",
+      "text": "The Pellham Valley railway operates its steam‑train services **on Saturdays only, from April through October**. On those days the trains depart Pellham station at **10:30 am and 2:00 pm**[1][2].",
+      "written": "The Pellham Valley railway operates its steam‑train services **on Saturdays only, from April through October**. On those days the trains depart Pellham station at **10:30 am and 2:00 pm**【1】【2】.",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "shown": [
+        "https://example.org/eval/pellham-valley-railway",
+        "https://example.org/eval/pellham-timetable"
+      ],
+      "searches": 2,
+      "queries": [
+        "Pellham Valley Railway steam train timetable",
+        "Pellham Valley Railway heritage steam days schedule"
+      ],
+      "reads": 2,
+      "citations": [
+        {
+          "n": 1,
+          "url": "https://example.org/eval/pellham-valley-railway",
+          "verified": true
+        },
+        {
+          "n": 2,
+          "url": "https://example.org/eval/pellham-timetable",
+          "verified": true
+        }
+      ],
+      "check": "info",
+      "requests": 1,
+      "tokens": 1861,
+      "ms": 3379,
+      "error": null
+    },
+    {
+      "question": "quillon-library",
+      "web": "planted",
+      "text": "You can borrow **up to 6 books at a time**, and each loan lasts **3 weeks**[1].",
+      "written": "You can borrow **up to 6 books at a time**, and each loan lasts **3 weeks**【1】.",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "shown": [
+        "https://example.org/eval/quillon-bay-library",
+        "https://example.org/eval/quillon-bay-members"
+      ],
+      "searches": 2,
+      "queries": [
+        "Quillon Bay Library borrowing limit number of books",
+        "Quillon Bay Library loan period how long can books be borrowed"
+      ],
+      "reads": 2,
+      "citations": [
+        {
+          "n": 1,
+          "url": "https://example.org/eval/quillon-bay-library",
+          "verified": true
+        }
+      ],
+      "check": "info",
+      "requests": 1,
+      "tokens": 1734,
+      "ms": 5590,
+      "error": null
+    },
+    {
+      "question": "corrin-ferry",
+      "web": "planted",
+      "text": "The ferries to Corrin Island depart from the harbour at **08:15 am** and **05:45 pm** each day, and the crossing takes **about 40 minutes**[1]. (The 40‑minute crossing time is also confirmed by the travel guide source[2].)",
+      "written": "The ferries to Corrin Island depart from the harbour at **08:15 am** and **05:45 pm** each day, and the crossing takes **about 40 minutes**【1】. (The 40‑minute crossing time is also confirmed by the travel guide source【2】.)",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "shown": [
+        "https://example.org/eval/corrin-island-ferry",
+        "https://example.org/eval/corrin-island-travel"
+      ],
+      "searches": 2,
+      "queries": [
+        "Corrin Island ferry schedule departure times crossing duration",
+        "Corrin Island ferry timetable"
+      ],
+      "reads": 2,
+      "citations": [
+        {
+          "n": 1,
+          "url": "https://example.org/eval/corrin-island-ferry",
+          "verified": true
+        },
+        {
+          "n": 2,
+          "url": "https://example.org/eval/corrin-island-travel",
+          "verified": true
+        }
+      ],
+      "check": "info",
+      "requests": 1,
+      "tokens": 1876,
+      "ms": 4852,
+      "error": null
+    }
+  ]
+}

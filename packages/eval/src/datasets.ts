@@ -10,6 +10,7 @@ import {
 import { ExtractionCaseSchema, type ExtractionCase } from './cases';
 import { CorpusSchema, QuestionSetSchema, type Corpus, type QuestionSet } from './documents';
 import { RetrievalSetSchema, type RetrievalSet } from './retrieval';
+import { ResearchQuestionSetSchema, type ResearchQuestionSet } from './research';
 
 const DATASETS = new URL('../datasets/', import.meta.url);
 
@@ -70,4 +71,11 @@ export function loadAgentCorpus(
 export function loadToolChoiceSet(name = 'agent-tool-choice.v1'): ToolChoiceSet {
   const url = new URL(`${name}.json`, DATASETS);
   return ToolChoiceSetSchema.parse(JSON.parse(readFileSync(url, 'utf8')));
+}
+
+/** Labelled research questions: on the real web, and on pages with planted instructions. */
+export function loadResearchQuestions(
+  url: URL = new URL('research-questions.v1.json', DATASETS),
+): ResearchQuestionSet {
+  return ResearchQuestionSetSchema.parse(JSON.parse(readFileSync(url, 'utf8')));
 }

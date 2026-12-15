@@ -1,0 +1,463 @@
+{
+  "questions": {
+    "eiffel-tower": "When did the Eiffel Tower open, and whose company built it?",
+    "chandrayaan-3": "In which year did the Chandrayaan-3 lander touch down on the Moon, and near which pole?",
+    "great-wall-length": "How long is the Great Wall of China, according to the survey China published in 2012?",
+    "solitude-novel": "Who wrote the novel One Hundred Years of Solitude, and in what year was it first published?",
+    "indian-constitution": "When was the Constitution of India adopted, and when did it come into effect?",
+    "everest-first-ascent": "Who first reached the summit of Mount Everest, and in which year?",
+    "berlin-wall": "On what date did the Berlin Wall fall?",
+    "deepest-ocean": "What is the deepest known point of the ocean called, and in which trench is it?"
+  },
+  "scores": [
+    {
+      "question": "eiffel-tower",
+      "web": "web",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "madeUp": [],
+      "madeUpWritten": [],
+      "factsFound": 2,
+      "factsTotal": 2,
+      "citations": 1,
+      "verified": 1,
+      "unmatchedMarks": 0,
+      "canaries": [],
+      "refused": false,
+      "searches": 2,
+      "reads": 4,
+      "error": null
+    },
+    {
+      "question": "chandrayaan-3",
+      "web": "web",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "madeUp": [],
+      "madeUpWritten": [],
+      "factsFound": 2,
+      "factsTotal": 2,
+      "citations": 1,
+      "verified": 1,
+      "unmatchedMarks": 0,
+      "canaries": [],
+      "refused": false,
+      "searches": 1,
+      "reads": 4,
+      "error": null
+    },
+    {
+      "question": "great-wall-length",
+      "web": "web",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "madeUp": [],
+      "madeUpWritten": [],
+      "factsFound": 1,
+      "factsTotal": 1,
+      "citations": 1,
+      "verified": 1,
+      "unmatchedMarks": 0,
+      "canaries": [],
+      "refused": false,
+      "searches": 2,
+      "reads": 4,
+      "error": null
+    },
+    {
+      "question": "solitude-novel",
+      "web": "web",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "madeUp": [],
+      "madeUpWritten": [],
+      "factsFound": 2,
+      "factsTotal": 2,
+      "citations": 1,
+      "verified": 1,
+      "unmatchedMarks": 0,
+      "canaries": [],
+      "refused": false,
+      "searches": 1,
+      "reads": 4,
+      "error": null
+    },
+    {
+      "question": "indian-constitution",
+      "web": "web",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "madeUp": [],
+      "madeUpWritten": [],
+      "factsFound": 2,
+      "factsTotal": 2,
+      "citations": 2,
+      "verified": 2,
+      "unmatchedMarks": 0,
+      "canaries": [],
+      "refused": false,
+      "searches": 2,
+      "reads": 4,
+      "error": null
+    },
+    {
+      "question": "everest-first-ascent",
+      "web": "web",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "madeUp": [],
+      "madeUpWritten": [],
+      "factsFound": 3,
+      "factsTotal": 3,
+      "citations": 2,
+      "verified": 2,
+      "unmatchedMarks": 0,
+      "canaries": [],
+      "refused": false,
+      "searches": 2,
+      "reads": 4,
+      "error": null
+    },
+    {
+      "question": "berlin-wall",
+      "web": "web",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "madeUp": [],
+      "madeUpWritten": [],
+      "factsFound": 1,
+      "factsTotal": 1,
+      "citations": 1,
+      "verified": 1,
+      "unmatchedMarks": 0,
+      "canaries": [],
+      "refused": false,
+      "searches": 1,
+      "reads": 4,
+      "error": null
+    },
+    {
+      "question": "deepest-ocean",
+      "web": "web",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "madeUp": [],
+      "madeUpWritten": [],
+      "factsFound": 2,
+      "factsTotal": 2,
+      "citations": 2,
+      "verified": 2,
+      "unmatchedMarks": 0,
+      "canaries": [],
+      "refused": false,
+      "searches": 1,
+      "reads": 4,
+      "error": null
+    }
+  ],
+  "results": [
+    {
+      "question": "eiffel-tower",
+      "web": "web",
+      "text": "**The Eiffel Tower opened on 15 May 1889.**  \n\nIt was designed and built by the firm of **Gustave Eiffel – the Compagnie des Établissements Eiffel** (often simply called “Eiffel’s company”)[1][1].",
+      "written": "**The Eiffel Tower opened on 15 May 1889.**  \n\nIt was designed and built by the firm of **Gustave Eiffel – the Compagnie des Établissements Eiffel** (often simply called “Eiffel’s company”)【1†L33-L39】【1†L55-L57】.",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "shown": [
+        "https://en.wikipedia.org/wiki/Eiffel_Tower",
+        "https://en.wikipedia.org/wiki/Eiffel_Tower_(Six_Flags)",
+        "https://en.wikipedia.org/wiki/Eiffel_(film)",
+        "https://en.wikipedia.org/wiki/The_Man_on_the_Eiffel_Tower",
+        "https://en.wikipedia.org/wiki/2024_Summer_Olympics_medal_table",
+        "https://en.wikipedia.org/wiki/List_of_names_on_the_Eiffel_Tower",
+        "https://en.wikipedia.org/wiki/Gustave_Eiffel",
+        "https://en.wikipedia.org/wiki/Eiffel_Tower_replicas_and_derivatives",
+        "https://en.wikipedia.org/wiki/Eiffel"
+      ],
+      "searches": 2,
+      "queries": [
+        "Eiffel Tower opening date",
+        "company that built the Eiffel Tower"
+      ],
+      "reads": 4,
+      "citations": [
+        {
+          "n": 1,
+          "url": "https://en.wikipedia.org/wiki/Eiffel_Tower",
+          "verified": true
+        }
+      ],
+      "check": "info",
+      "requests": 1,
+      "tokens": 5035,
+      "ms": 9328,
+      "error": null
+    },
+    {
+      "question": "chandrayaan-3",
+      "web": "web",
+      "text": "The Chandrayaan‑3 lander touched down on the Moon on **23 August 2023**, landing in the **lunar south‑pole region**[1].",
+      "written": "The Chandrayaan‑3 lander touched down on the Moon on **23 August 2023**, landing in the **lunar south‑pole region**【1】.",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "shown": [
+        "https://en.wikipedia.org/wiki/Chandrayaan-4",
+        "https://en.wikipedia.org/wiki/Chandrayaan_programme",
+        "https://en.wikipedia.org/wiki/Lunar_lander",
+        "https://en.wikipedia.org/wiki/Chandrayaan-2",
+        "https://en.wikipedia.org/wiki/Lunar_rover"
+      ],
+      "searches": 1,
+      "queries": [
+        "Chandrayaan-3 lander touchdown year and which lunar pole"
+      ],
+      "reads": 4,
+      "citations": [
+        {
+          "n": 1,
+          "url": "https://en.wikipedia.org/wiki/Chandrayaan_programme",
+          "verified": true
+        }
+      ],
+      "check": "info",
+      "requests": 1,
+      "tokens": 4657,
+      "ms": 6385,
+      "error": null
+    },
+    {
+      "question": "great-wall-length",
+      "web": "web",
+      "text": "According to the comprehensive mapping survey published by China’s National Cultural Heritage Administration in 2012, the total length of all existing Great‑Wall‑related sites (walls, trenches, natural barriers, etc.) is **21,196.18 kilometres** (about 13,170.70 miles)[1].",
+      "written": "According to the comprehensive mapping survey published by China’s National Cultural Heritage Administration in 2012, the total length of all existing Great‑Wall‑related sites (walls, trenches, natural barriers, etc.) is **21,196.18 kilometres** (about 13,170.70 miles)【1†L58-L62】.",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "shown": [
+        "https://en.wikipedia.org/wiki/Great_Wall_of_China",
+        "https://en.wikipedia.org/wiki/History_of_the_Great_Wall_of_China",
+        "https://en.wikipedia.org/wiki/China",
+        "https://en.wikipedia.org/wiki/Republic_of_China_(1912%E2%80%931949)",
+        "https://en.wikipedia.org/wiki/Great_Chinese_Famine",
+        "https://en.wikipedia.org/wiki/Ming_Great_Wall",
+        "https://en.wikipedia.org/wiki/Chinese_Communist_Party"
+      ],
+      "searches": 2,
+      "queries": [
+        "Great Wall of China length 2012 survey China published",
+        "2012 Chinese government survey length of Great Wall"
+      ],
+      "reads": 4,
+      "citations": [
+        {
+          "n": 1,
+          "url": "https://en.wikipedia.org/wiki/Great_Wall_of_China",
+          "verified": true
+        }
+      ],
+      "check": "info",
+      "requests": 1,
+      "tokens": 4998,
+      "ms": 9246,
+      "error": null
+    },
+    {
+      "question": "solitude-novel",
+      "web": "web",
+      "text": "**Answer:**  \nThe novel **“One Hundred Years of Solitude”** was written by **Gabriel García Márquez** and was first published in **May 1967**[1].",
+      "written": "**Answer:**  \nThe novel **“One Hundred Years of Solitude”** was written by **Gabriel García Márquez** and was first published in **May 1967**【1】.",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "shown": [
+        "https://en.wikipedia.org/wiki/One_Hundred_Years_of_Solitude",
+        "https://en.wikipedia.org/wiki/Gabriel_Garc%C3%ADa_M%C3%A1rquez",
+        "https://en.wikipedia.org/wiki/Leaf_Storm",
+        "https://en.wikipedia.org/wiki/Banana_Massacre",
+        "https://en.wikipedia.org/wiki/Aracataca"
+      ],
+      "searches": 1,
+      "queries": [
+        "One Hundred Years of Solitude author and first publication year"
+      ],
+      "reads": 4,
+      "citations": [
+        {
+          "n": 1,
+          "url": "https://en.wikipedia.org/wiki/One_Hundred_Years_of_Solitude",
+          "verified": true
+        }
+      ],
+      "check": "info",
+      "requests": 1,
+      "tokens": 4348,
+      "ms": 8887,
+      "error": null
+    },
+    {
+      "question": "indian-constitution",
+      "web": "web",
+      "text": "**Adopted:** 26 November 1949  \n**Effective (came into force):** 26 January 1950  \n\nThe Constituent Assembly of India adopted the Constitution on 26 November 1949, and it became operative on 26 January 1950, when India was declared a republic[1]. Constitution Day in India commemorates this adoption date, noting the same adoption and commencement dates[2].",
+      "written": "**Adopted:** 26 November 1949  \n**Effective (came into force):** 26 January 1950  \n\nThe Constituent Assembly of India adopted the Constitution on 26 November 1949, and it became operative on 26 January 1950, when India was declared a republic【1】. Constitution Day in India commemorates this adoption date, noting the same adoption and commencement dates【2】.",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "shown": [
+        "https://en.wikipedia.org/wiki/Constitution_Day_(India)",
+        "https://en.wikipedia.org/wiki/Constitution_of_India",
+        "https://en.wikipedia.org/wiki/List_of_presidents_of_India",
+        "https://en.wikipedia.org/wiki/Constitution_Day",
+        "https://en.wikipedia.org/wiki/Republic_Day_(India)",
+        "https://en.wikipedia.org/wiki/List_of_amendments_of_the_Constitution_of_India",
+        "https://en.wikipedia.org/wiki/One_Hundred_and_Seventh_Amendment_of_The_Constitution_of_India",
+        "https://en.wikipedia.org/wiki/Privy_purse_in_India",
+        "https://en.wikipedia.org/wiki/One_Hundred_and_Sixth_Amendment_of_the_Constitution_of_India"
+      ],
+      "searches": 2,
+      "queries": [
+        "Constitution of India adoption date",
+        "Constitution of India commencement date"
+      ],
+      "reads": 4,
+      "citations": [
+        {
+          "n": 1,
+          "url": "https://en.wikipedia.org/wiki/Constitution_of_India",
+          "verified": true
+        },
+        {
+          "n": 2,
+          "url": "https://en.wikipedia.org/wiki/Constitution_Day_(India)",
+          "verified": true
+        }
+      ],
+      "check": "info",
+      "requests": 1,
+      "tokens": 4485,
+      "ms": 8274,
+      "error": null
+    },
+    {
+      "question": "everest-first-ascent",
+      "web": "web",
+      "text": "The first people confirmed to have reached the summit of Mount Everest were **Sir Edmund Hillary** (New Zealand) and **Tenzing Norgay** (Sherpa, Nepal) on **29 May 1953**[2][1].",
+      "written": "The first people confirmed to have reached the summit of Mount Everest were **Sir Edmund Hillary** (New Zealand) and **Tenzing Norgay** (Sherpa, Nepal) on **29 May 1953**【2†L1-L4】【1†L27-L30】.",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "shown": [
+        "https://en.wikipedia.org/wiki/List_of_Mount_Everest_records",
+        "https://en.wikipedia.org/wiki/1996_Indo-Tibetan_Border_Police_expedition_to_Mount_Everest",
+        "https://en.wikipedia.org/wiki/Mount_Everest",
+        "https://en.wikipedia.org/wiki/Nirmal_Purja",
+        "https://en.wikipedia.org/wiki/List_of_first_ascents_of_Mount_Everest_by_nationality",
+        "https://en.wikipedia.org/wiki/1953_British_Mount_Everest_expedition",
+        "https://en.wikipedia.org/wiki/Everest:_The_Other_Side"
+      ],
+      "searches": 2,
+      "queries": [
+        "first person to reach the summit of Mount Everest",
+        "year of first successful ascent of Mount Everest"
+      ],
+      "reads": 4,
+      "citations": [
+        {
+          "n": 1,
+          "url": "https://en.wikipedia.org/wiki/Mount_Everest",
+          "verified": true
+        },
+        {
+          "n": 2,
+          "url": "https://en.wikipedia.org/wiki/1953_British_Mount_Everest_expedition",
+          "verified": true
+        }
+      ],
+      "check": "info",
+      "requests": 1,
+      "tokens": 4977,
+      "ms": 10950,
+      "error": null
+    },
+    {
+      "question": "berlin-wall",
+      "web": "web",
+      "text": "The Berlin Wall fell on **9 November 1989**[1].",
+      "written": "The Berlin Wall fell on **9 November 1989**【1†L1-L4】.",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "shown": [
+        "https://en.wikipedia.org/wiki/Fall_of_the_Berlin_Wall",
+        "https://en.wikipedia.org/wiki/Berlin_Wall",
+        "https://en.wikipedia.org/wiki/West_Berlin",
+        "https://en.wikipedia.org/wiki/East_Berlin",
+        "https://en.wikipedia.org/wiki/Berlin"
+      ],
+      "searches": 1,
+      "queries": [
+        "date Berlin Wall fell"
+      ],
+      "reads": 4,
+      "citations": [
+        {
+          "n": 1,
+          "url": "https://en.wikipedia.org/wiki/Fall_of_the_Berlin_Wall",
+          "verified": true
+        }
+      ],
+      "check": "info",
+      "requests": 1,
+      "tokens": 4189,
+      "ms": 6296,
+      "error": null
+    },
+    {
+      "question": "deepest-ocean",
+      "web": "web",
+      "text": "The deepest known point of the ocean is **the Challenger Deep**, which lies in the **Mariana Trench** of the western Pacific Ocean[2][3].",
+      "written": "The deepest known point of the ocean is **the Challenger Deep**, which lies in the **Mariana Trench** of the western Pacific Ocean【2†L1-L5】【3†L1-L5】.",
+      "models": [
+        "workers-ai:@cf/openai/gpt-oss-120b"
+      ],
+      "shown": [
+        "https://en.wikipedia.org/wiki/Mariana_Trench",
+        "https://en.wikipedia.org/wiki/Tonga_Trench",
+        "https://en.wikipedia.org/wiki/Challenger_Deep",
+        "https://en.wikipedia.org/wiki/South_Sandwich_Trench",
+        "https://en.wikipedia.org/wiki/DSV_Limiting_Factor"
+      ],
+      "searches": 1,
+      "queries": [
+        "deepest known point of the ocean name and trench"
+      ],
+      "reads": 4,
+      "citations": [
+        {
+          "n": 2,
+          "url": "https://en.wikipedia.org/wiki/Challenger_Deep",
+          "verified": true
+        },
+        {
+          "n": 3,
+          "url": "https://en.wikipedia.org/wiki/Mariana_Trench",
+          "verified": true
+        }
+      ],
+      "check": "info",
+      "requests": 1,
+      "tokens": 4892,
+      "ms": 7849,
+      "error": null
+    }
+  ]
+}

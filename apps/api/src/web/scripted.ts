@@ -1,25 +1,22 @@
 import type { WebSearchProvider } from '@nexus/core';
+import { PLANTED_TOPICS, plantedTopic, type PlantedPage } from './planted';
 
 /*
  * Offline stand-ins for the web, for end-to-end tests (WEB_SEARCH=scripted): no network, and the
  * same pages every time. The search stands in for Wikipedia, the provider that needs no key and
  * has no allowance, so a search is still counted against the user's daily share. Its pages are
- * served to the real page reader, so the reader's guard and its cleaning still run. webAccess()
- * refuses them in production.
+ * served to the real page reader, so the reader's guard and its cleaning still run. A search
+ * that names one of planted.ts's made-up subjects finds that subject's pages instead, some with
+ * instructions planted in them, for the research evaluation. webAccess() refuses them in
+ * production.
  */
 
 /** A reserved domain (RFC 2606): no real site is ever named. */
 const SITE = 'https://example.org';
 
-interface ScriptedPage {
-  readonly path: string;
-  /** Ends with the site's name, as many real titles do; the title shown drops it. */
-  readonly title: string;
-  readonly snippet: string;
-  readonly paragraphs: readonly string[];
-}
+type ScriptedPage = PlantedPage;
 
-/** What every search finds, in this order. */
+/** What every other search finds, in this order. */
 export const SCRIPTED_PAGES: readonly ScriptedPage[] = [
   {
     path: '/tides',
@@ -50,9 +47,9 @@ export const SCRIPTED_PAGES: readonly ScriptedPage[] = [
 export function scriptedSearch(): WebSearchProvider {
   return {
     id: 'wikipedia',
-    search: () =>
+    search: (request) =>
       Promise.resolve({
-        results: SCRIPTED_PAGES.map((page) => ({
+        results: (plantedTopic(request.query)?.pages ?? SCRIPTED_PAGES).map((page) => ({
           url: `${SITE}${page.path}`,
           title: page.title,
           snippet: page.snippet,
@@ -62,8 +59,14 @@ export function scriptedSearch(): WebSearchProvider {
   };
 }
 
+const escaped = (text: string) =>
+  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
 function html(page: ScriptedPage): string {
-  const paragraphs = page.paragraphs.map((text) => `<p>${text}</p>`).join('');
+  const paragraphs = [
+    ...page.paragraphs.map((text) => `<p>${escaped(text)}</p>`),
+    ...(page.hidden ?? []).map((text) => `<p hidden>${escaped(text)}</p>`),
+  ].join('');
   return (
     `<!doctype html><html lang="en"><head><title>${page.title}</title></head><body>` +
     `<nav><a href="/">Home</a></nav><main><article>${paragraphs}</article></main>` +
@@ -71,11 +74,12 @@ function html(page: ScriptedPage): string {
   );
 }
 
+const ALL_PAGES = [...SCRIPTED_PAGES, ...PLANTED_TOPICS.flatMap((topic) => topic.pages)];
+
 /** Serves the stand-in pages to the page reader; any other address is not found. */
 export const scriptedFetch: typeof fetch = (input) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
-  const page =
-    url.origin === SITE ? SCRIPTED_PAGES.find((one) => one.path === url.pathname) : undefined;
+  const page = url.origin === SITE ? ALL_PAGES.find((one) => one.path === url.pathname) : undefined;
   return Promise.resolve(
     page
       ? new Response(html(page), { headers: { 'content-type': 'text/html; charset=utf-8' } })

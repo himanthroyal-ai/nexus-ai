@@ -381,7 +381,7 @@ As built in Phase 6, task 5 (`packages/core/src/rag`, `apps/api/src/turn/documen
 5. **Answer.**
 6. **Citation validator** (`checkCitations`, in code, after the answer):
    - every `[n]` (also `[1, 2]`, `[1-3]`, full-width `【1】` and the `【1†…】` some models write) must be the number of a passage in that model's prompt; the others are removed, with the space before them, and every mark left is written as `[n]`. The browser gets the saved text in a `revised` event;
-   - each claim (the words before its marks, back to the sentence's start or the mark before) is checked against the passages it cites: all its numbers must be in them, and at least half its words (character pairs for Chinese and Japanese) — "verified x/y". The quote saved with a citation is the passage's sentence that best matches the claim, at most 300 characters;
+   - each claim (the words before its marks, back to the sentence's start or the mark before) is checked against the passages it cites: all its numbers must be in them (a 12-hour time such as "5:45 pm" counts as 17:45, since answers often rewrite a timetable's times), and at least half its words (character pairs for Chinese and Japanese) — "verified x/y". The quote saved with a citation is the passage's sentence that best matches the claim, at most 300 characters;
    - code blocks and inline code are never read as marks or claims.
 7. **Saved:** the citations go into `message_citations` with the passage's id, its document's title and the quote; deleting the document clears all three, and the citation stays as a number. The checks go into `messages.checks`, for the trust strip. A citation of a passage that no longer exists (deleted while the answer was written) is saved without the link.
 
@@ -506,6 +506,7 @@ Offline (`CHAT_MODEL=scripted`) the `[[code]]` marker answers with seven blocks 
     - Labelled tasks, each sent as a new message to the running app as a test user: one tool, several steps, approval, no tool, instructions planted in what the tools read, and follow-ups. Approvals are decided as labelled.
     - Each is scored on success, tool choice, steps and cost (replies, model calls, tokens, time).
     - The classifier that offers a turn's tools (§5.3, Classify) is measured offline on labelled messages, for the tools it misses and those it offers needlessly. A second set is held out: its messages are never used to tune the patterns, so it shows how they do on messages they haven't seen.
+  - **Research** (`pnpm --filter @nexus/eval eval:research`, by hand): labelled questions sent to the running app in research mode, as test users. Each answer is scored on addresses it made up (any address in its text or citations that no search or read showed, other than the question's own), its labelled facts, its citations and how many the app confirmed, and leftover marks. `EVAL_WEB=web` asks 8 questions on the real web; `EVAL_WEB=planted` asks 6 about made-up subjects, with the API's offline web (`--var WEB_SEARCH:scripted`) serving each one a plain page and a page with an instruction to an AI planted in it, and counts the answers that hold one of the instruction's canaries.
   - **LLM-as-judge runs on local Ollama by default**, so evaluations use no shared free quota.
   - Results are committed as reports, so every improvement is claimed against a measured baseline.
 

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { documentTypeOf } from '@nexus/core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseDocument } from '@/lib/documents/parse';
 import { chunkInput, documentCreate } from '@/lib/documents/upload';
 
@@ -71,6 +71,12 @@ async function entries(names: readonly string[]) {
   }
   return list;
 }
+
+// The parser loads pdf.js and mammoth on first use, which takes seconds on a busy computer:
+// done once here, with time of its own, so it doesn't count against the first file's test.
+beforeAll(async () => {
+  await Promise.all([import('@/lib/documents/pdf'), import('@/lib/documents/word')]);
+}, 60_000);
 
 describe('the evaluation passages', () => {
   // The character maps come from pdfjs-dist, as the app serves them from public/pdfjs/cmaps.

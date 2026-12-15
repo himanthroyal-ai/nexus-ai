@@ -303,6 +303,8 @@ export function chineseNumber(text: string): number | undefined {
 
 const CJK_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+/gu;
 const CHINESE_NUMBER = /[零〇一二两三四五六七八九十百千万]{1,8}/gu;
+/** A 12-hour clock time: 2 pm, 2:00 pm, 2 p.m. (the text is lowercased first). */
+const TWELVE_HOUR_TIME = /(?<![\d.:,])(1[0-2]|0?[1-9])(?::([0-5]\d))?\s?([ap])\.?m\b\.?/gu;
 
 interface Terms {
   readonly words: readonly string[];
@@ -349,6 +351,11 @@ function termsOf(raw: string): Terms {
       pairs.push(`${chars[index] ?? ''}${chars[index + 1] ?? ''}`);
     }
     return ' ';
+  });
+  // A 12-hour clock time as its 24-hour one: 2:00 pm is 14:00, as a timetable writes it.
+  text = text.replace(TWELVE_HOUR_TIME, (_time, hours: string, minutes?: string, half?: string) => {
+    const hour = (Number(hours) % 12) + (half === 'p' ? 12 : 0);
+    return minutes === undefined ? `${hour}` : `${hour}:${minutes}`;
   });
   // Numbers as written: 1,200 is 1200, 9:00 is 9 and 0, 3.5 stays 3.5.
   text = text.replace(/\d+(?:,\d{3})*(?:\.\d+)?/g, (written) => {
