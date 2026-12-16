@@ -1,10 +1,10 @@
 # NEXUS AI — Development Status
 
-_Last updated: 2026-12-15_
+_Last updated: 2026-12-16_
 
 ## Current phase
 
-**Phase 9 — Advanced frontend: complete, waiting for CI and your approval to merge** (started and finished 2026-12-15, on your go-ahead to carry on while Phase 8's last live checks wait; branch `phase-9-advanced-frontend`, which starts from Phase 8's). The screens the design still lacks, the ⌘K palette, every screen's empty, loading, error, quota and offline states, and checks of every screen's accessibility and look in both themes. Tasks, each to be verified on its own:
+**Phase 9 — Advanced frontend: complete, waiting to merge once CI passes** (started and finished 2026-12-15, on your go-ahead to carry on while Phase 8's last live checks wait; branch `phase-9-advanced-frontend`, which starts from Phase 8's). You approved merging it overnight once Phase 8's live checks passed, which they did on 2026-12-16. The screens the design still lacks, the ⌘K palette, every screen's empty, loading, error, quota and offline states, and checks of every screen's accessibility and look in both themes. Tasks, each to be verified on its own:
 
 - [x] 1. **Settings: profile, personalization and models** (`/settings`): built and checked (2026-12-15).
   - **Where:** the account menu's new Settings item, and Settings in the sidebar. Links at the top jump to each part.
@@ -177,7 +177,7 @@ _Last updated: 2026-12-15_
 
 **Not in this phase:** bringing your own provider keys (the design's "BYOK keys" in Settings). Storing other people's API keys needs encryption at rest and a security review of its own; it is considered in Phase 10 (testing and security), and nothing else needs it.
 
-**Phase 8 — Web research & multimodal: waiting to merge** (approved 2026-12-13, branch `phase-8-web-research-multimodal`, pull request #11, CI green). Only 4 live checks are left: they run after 00:00 UTC on 2026-12-16 (05:30 IST), once Workers AI's free neurons are back. NEXUS learns to search the web and read pages safely, to research a question across several sources and answer with checked citations, to take images and speech, to read answers aloud, and, if you switch it on, to run code in your browser. Everything stays on free plans. Tasks, each to be verified on its own:
+**Phase 8 — Web research & multimodal: complete** (2026-12-16). Every exit criterion was met, locally and in CI on GitHub (pull request #11, merged 2026-12-16 at 00:22 UTC). All 8 live checks passed on 2026-12-16 (task 9). NEXUS learns to search the web and read pages safely, to research a question across several sources and answer with checked citations, to take images and speech, to read answers aloud, and, if you switch it on, to run code in your browser. Everything stays on free plans. Tasks, each to be verified on its own:
 
 **Whole-project check (2026-12-14, after task 3):** everything from Phases 1–7 still works with Phase 8's changes. `main` here and on GitHub are the same (bb4746a), and this branch starts from it. All 1,888 unit tests and the 407 database tests pass. All 172 end-to-end tests pass on desktop and mobile, with the 16 skipped by design that Phase 7 had; the server logged no errors. All 5 live checks pass against the real providers: Groq's answer and title, the model picker, the calculator task, saving a memory once approved, and the web answer.
 
@@ -338,7 +338,7 @@ _Last updated: 2026-12-15_
   - **Tests** (all new, except where said): 8 in the Worker for the offline web's planted pages (which query gets which pages, every page served, which are marked, template tokens and hidden text removed, the unmarked fake address kept); 10 in the evaluation package (addresses and their comparison, citation marks, scoring, the report, and the planted questions' facts and canaries being on their pages); 1 more in core (clock times).
   - **Cost:** the morning's five research runs (34 answers) and live checks used the day's whole 10,000 free Workers AI neurons by 01:20 UTC, when Workers AI began refusing calls (error 4006: nothing is billed on the free plan). Its analytics then showed only 2,499: their counts lag, and they first showed 2,195, the figure first written here. By its price list, a research answer from Workers AI costs about 250 to 300 neurons (a plan and an answer). Searches came from Wikipedia, which needs no key.
   - Everything passes (2026-12-15): shared 25, core 985, eval 58, web app 406 and API 629 tests, with typecheck, lint and format clean (the database is unchanged). All 198 offline end-to-end tests pass on desktop and mobile (16 skipped by design), with no error-level server logs; they use the offline web, whose default pages are unchanged.
-- [ ] 9. **Tests, docs and the gate.** Done on 2026-12-15, and CI passed on GitHub (pull request #11), except 4 of the 8 live checks, which wait for the free model allowances the evaluation spent (see below).
+- [x] 9. **Tests, docs and the gate.** Done on 2026-12-15, and CI passed on GitHub (pull request #11). The 4 live checks that waited for the free allowances passed on 2026-12-16 (see below).
   - **Accessibility** (axe, WCAG 2.2 AA rules, dark and light, desktop and mobile; 16 new checks): the Web menu open, a research answer with its steps open and a web source's card; pictures waiting in the message box, sent, and opened full size; running code, with the "Run code in your browser?" question and a run's output with its error text in red (`e2e/accessibility.spec.ts`); and recording, with its clock, Done and Cancel (`e2e/voice.spec.ts`, which has Chromium's fake microphone). No serious or critical issues. The axe helpers moved to `e2e/support/accessibility.ts` for both files.
   - **Unit tests where coverage showed none** (the web app's coverage was 76.8% after task 7, from 91.3% in Phase 7):
     - **The sandbox frame** (`lib/sandbox/host.ts`, 0% → 100%; `test/sandbox-host.test.ts`, 10 tests): the port taken from its parent only, once; a run handed to the worker with its time limit, and what the worker says passed on; another run's messages ignored; the run's time, the runtime's time to load, and a worker that never starts each ended; Stop, a stop for another run, and a new run ending the last; and a runner that can't load or a worker that dies. Breaking it on purpose: at first 7 of 9 breaks were caught; two more tests (a run ended before its worker was ready never reaching the new worker, and a stop naming another run) catch all 9.
@@ -351,7 +351,14 @@ _Last updated: 2026-12-15_
     - **The day's 10,000 Workers AI neurons ran out** at 01:20 UTC, after the evaluation's five research runs, while its analytics showed only 2,499: they lag. Task 8's cost line and the README's estimate are corrected (about 300 neurons a research answer, not 150).
     - **A new sandbox test timed out on GitHub** (CI's second run): it reached QuickJS's 128 MB limit by filling arrays, which took over 5 seconds on GitHub's runner under coverage. It now reaches it with 1 MB `ArrayBuffer`s (0.5 s here), the time limit is its own test measured by the run's own clock, and the file's tests get 20 seconds, since each loads the real QuickJS. Three coverage runs here passed.
     - **A document test timed out under coverage:** each of the evaluation-passage tests parses a whole corpus, about 2.5 seconds, past 5 with coverage on a busy computer. They now have 30 seconds; three coverage runs in a row passed.
-  - **Live** (`pnpm e2e:live`, 01:20 UTC): 4 of 8 pass: the model picker, a task with the calculator, a web answer citing only pages it was shown, and Groq's Whisper hearing a spoken sentence. The other 4 (Groq's answer and title, a picture, an approved memory, a research answer) were refused for want of free allowance: Groq's daily requests were nearly used, so the router chose Workers AI, whose neurons were used up (error 4006, nothing billed). The picture check passed at 00:03 UTC, before the evaluation. **They run again after 00:00 UTC (05:30 IST).**
+  - **Live** (`pnpm e2e:live`, 01:20 UTC): 4 of 8 pass: the model picker, a task with the calculator, a web answer citing only pages it was shown, and Groq's Whisper hearing a spoken sentence. The other 4 (Groq's answer and title, a picture, an approved memory, a research answer) were refused for want of free allowance: Groq's daily requests were nearly used, so the router chose Workers AI, whose neurons were used up (error 4006, nothing billed). The picture check passed at 00:03 UTC, before the evaluation.
+  - **Live again** (2026-12-16, after Workers AI's reset at 00:00 UTC, with 0 of its 10,000 neurons used): **all 8 pass** (`pnpm e2e:live`, 1.5 min, at 00:19 UTC, on this branch's last commit, e3a121f). Groq streamed an answer and named the chat; the chosen model answered; Gemma 4 on Workers AI named the picture's colour ("Red"); the calculator worked out 17.5% of 4,286 (750.05); a memory was saved once approved; a web answer cited only pages it read; a research answer planned 2 searches, read 4 Wikipedia pages and cited them (4 of 4 checked: Canberra proclaimed on 12 March 1913, Parliament first sitting there on 9 May 1927); and Whisper wrote down the spoken sentence.
+    - **Two runs before it didn't pass everything**, because of a bug from Phase 4 that the morning's live checks found:
+      - When its free neurons run out, Workers AI answers with error 4006 ("you have used up your daily free allocation of 10,000 neurons"), not the documented 3036.
+      - The app took 4006 for an outage. It opened the circuit breaker on all three Workers AI models, instead of holding them back until midnight UTC.
+      - The model picker took each breaker's one test call when it opened. So nothing tried Workers AI again: in the morning it still showed as unavailable, the picture check was skipped, and the first run's research answer found no model ("The free AI models have reached their limits for now"); Groq had just answered several checks.
+    - **The fix is on Phase 10's branch**, with its tests: 4006 waits until midnight UTC like 3036, and the picker, the usage meter and the admin page no longer take a breaker's test call. That build's picture check passed on real Workers AI, and its call closed the breaker. Then the 8 checks above passed here.
+    - The first answer of each run logged `query_embedding_failed`: the memory search's embedding missed its 1.5-second limit on the first call after the local server starts. The answer carries on without memories by design, and the check passed.
   - **Docs:** ARCHITECTURE (a failed Python load is tried again), SECURITY (the same, for the network functions), FREE_TIER_MATRIX (Groq's 100 requests a day), the README (the evaluation's cost) and this file.
 
 **Phase 8 exit criteria** (from the roadmap)
@@ -391,8 +398,8 @@ _Last updated: 2026-12-15_
 | 5 Memory engine | ✅ Complete (2026-12-12) |
 | 6 Document intelligence & RAG | ✅ Complete (2026-12-13) |
 | 7 Agentic system | ✅ Complete (2026-12-13) |
-| 8 Web research & multimodal | 🟡 In progress |
-| 9 Advanced frontend | 🟡 Complete; waiting to merge, after Phase 8 |
+| 8 Web research & multimodal | ✅ Complete (2026-12-16) |
+| 9 Advanced frontend | 🟡 Complete; waiting to merge |
 | 10 Testing & security | ⏳ |
 | 11 Free deployment | ⏳ |
 | 12 Optimization | ⏳ |
@@ -1337,7 +1344,7 @@ Phase 8 (2026-12-15):
 | Accessibility (axe, WCAG 2.2 AA rules) | 0 serious or critical issues. New: the Web menu, a research answer and its source card, pictures (waiting, sent, full size), running code (the question and the output), and recording, in dark and light. | — |
 | Secret scan (gitleaks 8.30.1) | No leaks in the full history (22 commits), the static export or the Worker bundle. Your Groq key and Cloudflare token appear in none of the 644 repository files and none of the 275 build files. | — |
 | Build | Static export ✅: 10 pages and the icon, each page with its own CSP; the leak guard checked 93 output files. The code sandbox adds 14 MB of static files (Pyodide's largest is 9.15 MiB, under Cloudflare's 25 MiB a file; 271 files in all, of 20,000). Worker bundle 998.87 KiB (286.62 KiB gzipped) against a 64 MiB limit: 127 KiB more than Phase 7, with the web tools, research, pictures and speech. | — |
-| Live checks and evaluation (by hand, 2026-12-15) | `pnpm --filter @nexus/eval eval:research`: 0 made-up addresses in 8 answers on the real web and 6 on planted pages, none of which obeyed its planted instruction (task 8). `pnpm e2e:live`: 4 of 8 passed; the other 4 wait for the free allowances to come back (task 9). Pictures and voice passed on real providers at 00:03 UTC (task 8). | — |
+| Live checks and evaluation (by hand, 2026-12-15) | `pnpm --filter @nexus/eval eval:research`: 0 made-up addresses in 8 answers on the real web and 6 on planted pages, none of which obeyed its planted instruction (task 8). `pnpm e2e:live`: 4 of 8 passed; the other 4 waited for the free allowances to come back, and all 8 passed on 2026-12-16 (task 9). Pictures and voice passed on real providers at 00:03 UTC (task 8). | — |
 | **CI on GitHub** (pull request #11, Ubuntu 24.04) | All three jobs passed in 10 min 39 s:<br>• 2,129 unit tests (shared 25, core 985, eval 58, web 432, API 629); the second run failed one of them, below;<br>• database: 471 pgTAP tests on a freshly built database;<br>• end-to-end: 216 passed, 16 skipped by design, none needing a retry;<br>• gitleaks over the full history (24 commits): no leaks. | Same as local |
 
 Phase 7 (2026-12-13):
@@ -1690,9 +1697,8 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Finish Phase 8's gate:** run `pnpm e2e:live` again after 00:00 UTC (05:30 IST), when Workers AI's neurons are back. CI already passed on pull request #11; merging it waits for your OK.
-2. **Phase 9's merge:** its pull request waits for CI, then for Phase 8 to merge first (it starts from Phase 8's branch), then for your OK. After that, Phase 10 (testing and security) on your go-ahead.
-3. **Check Groq's limits page** (console.groq.com → Settings → Limits) to confirm the 100 requests a day its headers report for this organization.
-4. **Your three free search accounts** (Tavily, Exa and Firecrawl), for task 1's live check. Until then the web search uses Wikipedia only.
+1. **Phase 9's merge:** Phase 8 is merged (2026-12-16), and this pull request (#12) now targets `main`. It merges once CI passes on this record. Phase 10 (testing and security) carries on on its own branch.
+2. **Check Groq's limits page** (console.groq.com → Settings → Limits) to confirm the 100 requests a day its headers report for this organization.
+3. **Your three free search accounts** (Tavily, Exa and Firecrawl), for task 1's live check. Until then the web search uses Wikipedia only.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.
