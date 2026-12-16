@@ -125,7 +125,8 @@ function formatNumber(value: number): string {
 
 const count = (n: number) => n.toLocaleString('en-US');
 
-const COLLATOR = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+/** Made on first use, as in conversation/text.ts: not at the Worker's startup. */
+let collator: Intl.Collator | undefined;
 
 /** Orders two cells: numbers as numbers, ISO dates as dates, other text ignoring case. */
 function compareCells(a: string, b: string): number {
@@ -133,7 +134,8 @@ function compareCells(a: string, b: string): number {
   const y = csvNumber(b);
   if (x !== undefined && y !== undefined) return x - y;
   if (csvIsoDate(a) && csvIsoDate(b)) return a < b ? -1 : a > b ? 1 : 0;
-  return COLLATOR.compare(a, b);
+  collator ??= new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+  return collator.compare(a, b);
 }
 
 function passes(cell: string, op: FilterOp, value: string): boolean {

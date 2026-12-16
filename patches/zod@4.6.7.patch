@@ -1,0 +1,50 @@
+diff --git a/v4/classic/external.js b/v4/classic/external.js
+index 435be167fc6c2c2276f9c0236526b22b2eed3f05..77e195197a506be47f6533ece0c9aa7bcdbfdc0a 100644
+--- a/v4/classic/external.js
++++ b/v4/classic/external.js
+@@ -10,7 +10,7 @@ export { fromJSONSchema } from "./from-json-schema.js";
+ export { deepPartial } from "./deep-partial.js";
+ // Types and values both, from one module — re-exporting the types from core would collide.
+ export { input, output } from "./in-out.js";
+-export * as locales from "../locales/index.js";
++export * as locales from "../locales/en-only.js";
+ // iso must be exported from top-level https://github.com/colinhacks/zod/issues/4491
+ export { ZodISODateTime, ZodISODate, ZodISOTime, ZodISODuration } from "./iso.js";
+ export * as iso from "./iso.js";
+diff --git a/v4/core/index.js b/v4/core/index.js
+index f5bc49efd057a69b43ee57658cf1ad2a53d457ac..aaa80e198055322d8d9ac7f0ad8d7d99fc92ec0f 100644
+--- a/v4/core/index.js
++++ b/v4/core/index.js
+@@ -8,7 +8,7 @@ export * from "./versions.js";
+ export * as util from "./util.js";
+ export { toZod } from "./util.js";
+ export * as regexes from "./regexes.js";
+-export * as locales from "../locales/index.js";
++export * as locales from "../locales/en-only.js";
+ export * from "./registries.js";
+ export * from "./doc.js";
+ export * from "./compile.js";
+diff --git a/v4/locales/en-only.js b/v4/locales/en-only.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..cff876887eff08cb947004d83942936ce2428265
+--- /dev/null
++++ b/v4/locales/en-only.js
+@@ -0,0 +1,5 @@
++// NEXUS (Phase 12): what `locales` exports, in place of every translation. Zod's errors are
++// in English (classic and mini set it up from ./en.js); the other 63 translations, never used,
++// were a quarter of the API's Worker bundle, kept because @hono/zod-openapi hands the whole
++// `z` namespace to zod-to-openapi. The subpath `zod/locales` still offers them all.
++export { default as en } from "./en.js";
+diff --git a/v4/mini/external.js b/v4/mini/external.js
+index 9a3f8ea998f2aeb539a3aabbe0bc90352f939641..8af30414b01bf255d0e502a9c14ac3589405322e 100644
+--- a/v4/mini/external.js
++++ b/v4/mini/external.js
+@@ -6,7 +6,7 @@ export { deepPartial } from "./deep-partial.js";
+ export { input, output } from "./in-out.js";
+ export { globalRegistry, registry, config, memoizer, $output, $input, $brand, clone, regexes, treeifyError, prettifyError, formatError, flattenError, TimePrecision, util, NEVER, INVALID, toZod, compile, withParser, ZodCompileAsyncError, ZodCompileUnsupportedError, getDiscriminatedOption, } from "../core/index.js";
+ export { toJSONSchema } from "../core/json-schema-processors.js";
+-export * as locales from "../locales/index.js";
++export * as locales from "../locales/en-only.js";
+ /** A special constant with type `never` */
+ // export const NEVER = {} as never;
+ // iso

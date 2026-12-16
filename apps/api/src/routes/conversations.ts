@@ -53,9 +53,11 @@ type SearchRow = ConversationRow & { snippet: string | null };
 
 const NOT_FOUND_MESSAGE = 'Conversation not found.';
 const PROJECT_NOT_FOUND = 'The project does not exist.';
+// 5,000: grouped by hand, as toLocaleString here would load Unicode data at the Worker's startup
+// (about 15 ms of CPU, Phase 12) for a message few requests need.
+const LIMIT_TEXT = String(CONVERSATION_LIMIT).replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
 export const CONVERSATION_LIMIT_REACHED =
-  `You can keep up to ${CONVERSATION_LIMIT.toLocaleString('en-US')} conversations. ` +
-  'Delete some to start a new one.';
+  `You can keep up to ${LIMIT_TEXT} conversations. ` + 'Delete some to start a new one.';
 const LEAF_NOT_FOUND = 'That message is not in this conversation.';
 
 function toConversation(row: ConversationRow): Conversation {

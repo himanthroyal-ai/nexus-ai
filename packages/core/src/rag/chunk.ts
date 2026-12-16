@@ -51,7 +51,8 @@ const MAX_HEADING_CHARS = 300;
 const SEPARATOR = '\n\n';
 const SEPARATOR_TOKENS = estimateTokens(SEPARATOR);
 const LEADING_BLANK_LINES = /^(?:[\p{Zs}\t]*\n)+/u;
-const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' });
+/** Made on first use, as in conversation/text.ts: not at the Worker's startup. */
+let sentences: Intl.Segmenter | undefined;
 
 /** A table as Markdown, its first row the header. */
 export function renderTable(rows: readonly (readonly string[])[]): string {
@@ -364,7 +365,10 @@ function blockPieces(
   const units =
     block.kind === 'code'
       ? lineUnits(text)
-      : Array.from(sentences.segment(text), ({ segment, index }) => ({ text: segment, index }));
+      : Array.from(
+          (sentences ??= new Intl.Segmenter(undefined, { granularity: 'sentence' })).segment(text),
+          ({ segment, index }) => ({ text: segment, index }),
+        );
   return packUnits(units, range.start, limits, base, block.kind === 'code');
 }
 

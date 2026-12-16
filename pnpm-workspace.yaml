@@ -24,3 +24,8 @@ allowBuilds:
   # Next's image optimizer: unused (static export with unoptimized images).
   sharp: false
   unrs-resolver: false
+# Zod's `locales` export carries English only: its 63 other translations, never used, were a
+# quarter of the API's Worker bundle (Phase 12). Upgrading Zod means renewing the patch with
+# `pnpm patch`; until then pnpm stops, so it can't be lost unnoticed.
+patchedDependencies:
+  zod@4.6.7: patches/zod@4.6.7.patch

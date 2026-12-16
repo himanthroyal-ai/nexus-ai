@@ -1,7 +1,12 @@
-const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+/**
+ * Made on first use, not when the module loads: creating a segmenter loads Unicode data, which
+ * took about 20 ms of the Worker's startup CPU (Phase 12), on requests that never cut text.
+ */
+let segmenter: Intl.Segmenter | undefined;
 
 /** The characters of `text` as a reader sees them, so a cut never splits an emoji or a syllable. */
 export function graphemes(text: string): string[] {
+  segmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
   return Array.from(segmenter.segment(text), (part) => part.segment);
 }
 
