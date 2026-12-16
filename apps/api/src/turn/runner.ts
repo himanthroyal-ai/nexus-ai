@@ -18,6 +18,7 @@ import { heldProbes, modelHealth } from '../routing/health';
 import { switchedOffModels } from '../routing/switches';
 import { coordinatorSearchState, webAccess, webPort } from '../web';
 import { findPassages, judgePassages, SEARCH_COUNT, type Retrieval } from './documents';
+import { closeCrashedTurn } from './crash';
 import { eventStream, SSE_HEADERS } from './events';
 import {
   DOCUMENT_QUERY_EMBEDDING_TIMEOUT_MS,
@@ -79,6 +80,7 @@ export class TurnRunner extends DurableObject {
     // Claimed before the first await, so a request that arrives meanwhile is refused.
     const turn = runningTurn();
     this.current = turn;
+    const startedAt = Date.now();
     // The breakers' test calls the snapshot takes go back once the turn's calls are reported.
     let releaseProbes = (): Promise<void> => Promise.resolve();
     try {
@@ -209,7 +211,17 @@ export class TurnRunner extends DurableObject {
         reranker,
       };
       const settled = runTurn(deps, request, began, sink, turn.controller.signal);
-      this.ctx.waitUntil(this.settle(turn, settled, request.traceId, sink, releaseProbes));
+      const crashed = {
+        ownerId: request.userId,
+        assistantId: began.assistant_message_id,
+        traceId: request.traceId,
+        startedAt,
+      };
+      this.ctx.waitUntil(
+        this.settle(turn, settled, request.traceId, releaseProbes, () =>
+          closeCrashedTurn(system, crashed, sink),
+        ),
+      );
       return new Response(body, { headers: SSE_HEADERS });
     } catch (error) {
       this.finish(turn);
@@ -228,6 +240,7 @@ export class TurnRunner extends DurableObject {
     // Claimed before the first await, so a request that arrives meanwhile is refused.
     const turn = runningTurn();
     this.current = turn;
+    const startedAt = Date.now();
     // The breakers' test calls the snapshot takes go back once the turn's calls are reported.
     let releaseProbes = (): Promise<void> => Promise.resolve();
     try {
@@ -282,7 +295,17 @@ export class TurnRunner extends DurableObject {
         reranker,
       };
       const settled = resumeTurn(deps, request, resumed, sink, turn.controller.signal);
-      this.ctx.waitUntil(this.settle(turn, settled, request.traceId, sink, releaseProbes));
+      const crashed = {
+        ownerId: request.userId,
+        assistantId: resumed.context.assistant_message_id,
+        traceId: request.traceId,
+        startedAt,
+      };
+      this.ctx.waitUntil(
+        this.settle(turn, settled, request.traceId, releaseProbes, () =>
+          closeCrashedTurn(system, crashed, sink),
+        ),
+      );
       return new Response(body, { headers: SSE_HEADERS });
     } catch (error) {
       this.finish(turn);
@@ -330,8 +353,8 @@ export class TurnRunner extends DurableObject {
     turn: RunningTurn,
     settled: Promise<{ readonly followUp: Promise<void> }>,
     traceId: string,
-    sink: { close(): void },
     releaseProbes: () => Promise<void>,
+    closeCrashed: () => Promise<void>,
   ): Promise<void> {
     try {
       const result = await settled;
@@ -342,7 +365,8 @@ export class TurnRunner extends DurableObject {
     } catch (error) {
       this.finish(turn);
       log('error', 'turn_crashed', { traceId, error: serializeError(error) });
-      sink.close();
+      // The stream says so and ends, and the answer is closed as failed.
+      await closeCrashed();
       this.ctx.waitUntil(releaseProbes());
     }
   }

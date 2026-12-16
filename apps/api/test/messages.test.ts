@@ -487,6 +487,42 @@ describe('POST /api/v1/conversations/{id}/messages', () => {
     expect(rpc(requests, 'finalize_turn')).toHaveLength(1);
   });
 
+  it('says the turn crashed, ends the stream and closes the answer as failed (Phase 12)', async () => {
+    // A bug's stand-in: saving the answer fails, and so does logging that, so the turn throws
+    // before its last events.
+    vi.spyOn(console, 'error').mockImplementation((entry: { message?: string }) => {
+      if (entry.message === 'turn_not_saved') throw new Error('the log is broken');
+    });
+    const conversationId = crypto.randomUUID();
+    const answer = backend(conversationId);
+    let finalizing = 0;
+    const requests = interceptFetch((request) => {
+      if (request.url.pathname === '/rest/v1/rpc/finalize_turn' && (finalizing += 1) === 1) {
+        return json({ message: 'the database is away' }, { status: 503 });
+      }
+      return answer(request);
+    });
+
+    const list = await events(await send(conversationId)).rest();
+
+    expect(answerText(list)).toBe('Hello there.');
+    expect(list.slice(-2)).toEqual([
+      {
+        type: 'error',
+        error: expect.objectContaining({ code: 'internal', retryable: true }) as unknown,
+      },
+      { type: 'done', status: 'error' },
+    ]);
+    const closed = rpc(requests, 'finalize_turn');
+    expect(closed).toHaveLength(2);
+    expect(bodyOf(closed[1])).toMatchObject({
+      p_assistant_id: ASSISTANT_ID,
+      p_content: '',
+      p_status: 'error',
+      p_usage: expect.objectContaining({ outcome: 'error', error_code: 'internal' }) as unknown,
+    });
+  });
+
   it('refuses a message that is too long for the model before saving anything', async () => {
     const conversationId = crypto.randomUUID();
     const requests = interceptFetch(backend(conversationId));
