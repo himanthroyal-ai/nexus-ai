@@ -123,7 +123,7 @@ export function SidebarRail({
           <PanelLeftOpenIcon aria-hidden="true" />
         </Button>
       </RailTip>
-      <RailTip label="New chat (Ctrl ⇧ O)">
+      <RailTip label="New chat">
         <Button asChild size="icon" className="my-1">
           <Link href="/chat" aria-label="New chat">
             <SquarePenIcon aria-hidden="true" />
@@ -199,7 +199,6 @@ export function SidebarContent({ onCollapse, collapseButtonRef, onNavigate }: Si
           <Link href="/chat" onClick={onNavigate}>
             <SquarePenIcon aria-hidden="true" />
             New chat
-            <kbd className="ml-auto font-mono text-[10px]">Ctrl ⇧ O</kbd>
           </Link>
         </Button>
       </div>
