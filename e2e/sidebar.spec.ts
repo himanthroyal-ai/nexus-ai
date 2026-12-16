@@ -71,9 +71,7 @@ test.describe('sidebar chats', () => {
     await expect(link).toHaveAttribute('aria-current', 'page');
     await expect(chats(page).getByRole('heading', { name: 'Today' })).toBeVisible();
 
-    await sidebar(page)
-      .getByRole('link', { name: /^New chat\s*Ctrl/ })
-      .click();
+    await sidebar(page).getByRole('link', { name: 'New chat', exact: true }).click();
     await expect(page).toHaveURL(/\/chat$/);
     await expect(link).not.toHaveAttribute('aria-current', 'page');
 
