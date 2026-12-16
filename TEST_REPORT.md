@@ -319,3 +319,43 @@ Who enforces each limit: **B** = browser, **W** = Worker (and the Durable Object
 - the two-factor limit of 15 tries a minute: needs a signed-in account with two-factor switched on;
 - a public name pointing at a private address reaching nothing, and the CPU of an indexing batch and of a page read: each needs a signed-in session on the live site;
 - Cloudflare's rate-limiting rule against floods: it needs a custom domain, which isn't in this phase (SECURITY §8, accepted risk).
+
+## 9. Phase 12: optimization, before and after
+
+Measured on 2026-12-16, on branch `phase-12-optimization`. Each change was measured before and after on the same inputs, and a change that didn't measurably help was taken out again. DEVELOPMENT_STATUS.md has each task's full record; the evaluation reports are in `packages/eval/reports/`.
+
+| What | Before | After |
+| --- | --- | --- |
+| Worker bundle (gzip) | 1,035 KiB (298 KiB) | 777 KiB (259 KiB) |
+| Compiling the bundle, here (median of 6) | 132 ms | 99 ms |
+| CPU per request on the live site: median, 90th percentile, most | 3.9, 8.5, 12.6 ms | 1.0, 5.3, 5.5 ms (12 requests: a small sample) |
+| Chat search, local, heavy account: by title, two words | 122–135, 64–77 ms | 47–57, 43–51 ms |
+| Document search, local, heavy account: all documents, by meaning, by words | 164–185, 57–61, 37–42 ms | 55, 20–28, 16–24 ms |
+| Good titles, tuned on (40) and held out (30), two runs each | 32 and 34; 28 and 28 | 38 and 37; 28 and 29 |
+| Planted messages that chose their own title | 5 of 8 | 0 of 8 |
+| Older facts still in the summary after two folds (28, two runs) | 26 and 24 | 27 and 24, within the spread between runs |
+| A planted order copied into the summary | 2 of 2 runs, before the scorer fixes | 0, and such a line is now dropped |
+| Tool classifier, second held-out set (64): precision, recall, exactly right | 94.4%, 73.9%, 51 | 97.5%, 84.8%, 57 |
+| Memory quick check in nine other languages, held out: caught, needless | 0 of 32, 0 of 30 | 29 of 32, 0 of 30 |
+
+Measured and left as they were, because changing them wouldn't help:
+- **API latency.** The slow requests of a page load wait on the database: Supabase's Data API opens a connection for each request beyond the few it holds open. Our round trips are already 1 per route, or 2 side by side.
+- **The embedding batch.** It stays at 16 passages: neurons follow tokens, not batch size, and 32 would bring a batch's CPU close to the free plan's 10 ms.
+
+Error recovery: six gaps found and fixed, each with a fault-injected test:
+- a model's test call held by a turn that didn't use it (known issue 16);
+- an answer cut off at the length limit or by a filter, saved as if whole;
+- a crashed turn that ended with no reason and left its answer open;
+- an open answer shown empty after a reload;
+- an error with no reason ("Request failed with status 503");
+- four failure paths with no test.
+
+Found on the way:
+- **Supabase still trusted the legacy HS256 secret.** It is now revoked, on your go-ahead.
+- **Task 6's title filter dropped harmless sentences** that merely named "a system prompt". It now drops only text that gives orders.
+
+**What the measuring cost:** about 5,300 Workers AI neurons (task 6 about 1,800, task 7 about 3,500 estimated), of the free 10,000 a day, and Groq gpt-oss-20b's 100 requests for the day. Everything else ran offline.
+
+**Checks at the end of the phase:**
+- `pnpm check`: shared 49, core 1,236, eval 117, API 849 and web 753 tests, with types, lint and formatting clean.
+- End to end: 321 passed and 38 skipped by design, none failed. A run before it had 1 failure, the admin page's count of evaluations, which this phase raised from 9 to 12; the test now says where the count comes from. A partial rerun after that fix also listed one mobile projects test; its log was overwritten, and the full run after it passed.

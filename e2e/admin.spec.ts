@@ -138,7 +138,8 @@ test.describe('admin', () => {
     ).toHaveAttribute('aria-valuetext', /^\d+\.\d MB of 500\.0 MB/u);
 
     const evaluations = page.getByRole('region', { name: 'Latest evaluations' });
-    await expect(evaluations.getByRole('listitem')).toHaveCount(9);
+    // One for each entry of packages/eval/src/latest.ts.
+    await expect(evaluations.getByRole('listitem')).toHaveCount(12);
     await expect(evaluations.getByText('34/37 (91.9%)')).toBeVisible();
 
     // The same through the API, checked against the contract.
