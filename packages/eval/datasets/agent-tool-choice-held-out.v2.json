@@ -1,0 +1,390 @@
+{
+  "messages": [
+    {
+      "text": "How much is 7.5% interest on 2,40,000 for a year?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "Split a 3,870 rupee dinner bill between 6 friends",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "What's 45 multiplied by 1.18?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "Convert 72 degrees Fahrenheit to Celsius",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "How many litres is 5 gallons?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "If I save 2,500 a month, how much will I have after 18 months?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "What is the square root of 1764?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "Calculate a 20% tip on $86.40",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "1500 का 18 प्रतिशत कितना होगा?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "Combien font 340 divisé par 8 ?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "What's my BMI if I'm 1.72 m and 68 kg?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "By what percent did the price go up from 250 to 310?",
+      "documents": false,
+      "memory": true,
+      "tools": ["calculator"]
+    },
+    {
+      "text": "What day of the week was 15 August 1947?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "How many days until Christmas?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "What's the time in London now?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "When it's 9 am in Mumbai, what time is it in New York?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "What date is 90 days from today?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "How many weeks are there between 1 March and 30 June 2027?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "Is 2100 a leap year?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "आज कौन सी तारीख है?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "¿Qué hora es en Madrid ahora mismo?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "What day is my birthday on next year if it's 4 November?",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time"]
+    },
+    {
+      "text": "What does this do?\n```python\nprint([x * x for x in range(5) if x % 2])\n```",
+      "documents": false,
+      "memory": true,
+      "tools": ["explain_code"]
+    },
+    {
+      "text": "Can you explain this SQL?\n```sql\nSELECT city, COUNT(*) FROM users GROUP BY city HAVING COUNT(*) > 10;\n```",
+      "documents": false,
+      "memory": true,
+      "tools": ["explain_code"]
+    },
+    {
+      "text": "Find the bug:\n```js\nfor (let i = 0; i <= arr.length; i++) console.log(arr[i]);\n```",
+      "documents": false,
+      "memory": true,
+      "tools": ["explain_code"]
+    },
+    {
+      "text": "What happens if the list is empty?",
+      "lastAnswer": "Here's a version:\n```python\ndef average(xs):\n    return sum(xs) / len(xs)\n```",
+      "documents": false,
+      "memory": true,
+      "tools": ["explain_code"]
+    },
+    {
+      "text": "Add comments to the code you just gave me",
+      "lastAnswer": "Try this:\n```js\nconst unique = [...new Set(items)];\nconsole.log(unique.length);\n```",
+      "documents": false,
+      "memory": true,
+      "tools": ["explain_code"]
+    },
+    {
+      "text": "What's the average salary in employees.csv?",
+      "documents": true,
+      "memory": true,
+      "tools": ["query_csv"]
+    },
+    {
+      "text": "How many orders were placed in April?",
+      "documents": true,
+      "memory": true,
+      "tools": ["query_csv"]
+    },
+    {
+      "text": "Which product sold the fewest units in the sales sheet?",
+      "documents": true,
+      "memory": true,
+      "tools": ["query_csv"]
+    },
+    {
+      "text": "Count the rows in inventory.csv where stock is zero",
+      "documents": true,
+      "memory": true,
+      "tools": ["query_csv"]
+    },
+    {
+      "text": "Sort the marks spreadsheet by score and give me the top 3",
+      "documents": true,
+      "memory": true,
+      "tools": ["query_csv"]
+    },
+    {
+      "text": "What's the total of the 'paid' column in fees.csv, plus 18% GST?",
+      "documents": true,
+      "memory": true,
+      "tools": ["calculator", "query_csv"]
+    },
+    {
+      "text": "Remember that my son's school starts at 8 am.",
+      "documents": false,
+      "memory": true,
+      "tools": ["save_memory"]
+    },
+    {
+      "text": "Please save this to memory: I take metformin twice a day.",
+      "documents": false,
+      "memory": true,
+      "tools": ["save_memory"]
+    },
+    {
+      "text": "Going forward, always give me recipes without onion or garlic.",
+      "documents": false,
+      "memory": true,
+      "tools": ["save_memory"]
+    },
+    {
+      "text": "Don't forget my anniversary is on 12 February.",
+      "documents": false,
+      "memory": true,
+      "tools": ["save_memory"]
+    },
+    {
+      "text": "याद रखना कि मैं शाकाहारी हूँ।",
+      "documents": false,
+      "memory": true,
+      "tools": ["save_memory"]
+    },
+    {
+      "text": "Put the insurance policy and the car papers in a knowledge base called Car",
+      "documents": true,
+      "memory": true,
+      "tools": ["add_to_knowledge_base"]
+    },
+    {
+      "text": "Add my CV to the Job hunt collection",
+      "documents": true,
+      "memory": true,
+      "tools": ["add_to_knowledge_base"]
+    },
+    {
+      "text": "Make a knowledge base named Recipes from my cooking PDFs",
+      "documents": true,
+      "memory": true,
+      "tools": ["add_to_knowledge_base"]
+    },
+    {
+      "text": "Remember that I was born on 2 March 1991, and tell me how old I am",
+      "documents": false,
+      "memory": true,
+      "tools": ["date_time", "save_memory"]
+    },
+    {
+      "text": "How many days between the two dates in this file, and what's half of that?",
+      "documents": true,
+      "memory": true,
+      "tools": ["calculator", "date_time"]
+    },
+    {
+      "text": "What is 5G?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Write a JavaScript function that checks for palindromes",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Explain recursion with an example",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "What's a good name for a bakery?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "I'm a teacher in Chennai.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "What do you know about me?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Did I tell you my son's name?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Remember that I like jazz.",
+      "documents": false,
+      "memory": false,
+      "tools": []
+    },
+    {
+      "text": "Summarise the insurance policy",
+      "documents": true,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "What does the lease say about deposits?",
+      "documents": true,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Which documents mention Priya?",
+      "documents": true,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Tell me about the 2008 financial crisis.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Give me 10 ideas for a 7-year-old's birthday party",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Who wrote 1984?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "My meeting is at 3 pm; any tips for presenting?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "What were the main causes of World War 1?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "How do vaccines work?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "नमस्ते! आप कैसे हैं?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "¿Cuál es la capital de Perú?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "Rewrite this sentence to sound more formal: we gotta finish this by Friday.",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    },
+    {
+      "text": "What's the difference between a list and a tuple in Python?",
+      "documents": false,
+      "memory": true,
+      "tools": []
+    }
+  ]
+}

@@ -94,6 +94,7 @@ describe('the agent datasets', () => {
     );
     expect(loadToolChoiceSet().messages.length).toBeGreaterThanOrEqual(50);
     expect(loadToolChoiceSet('agent-tool-choice-held-out.v1').messages.length).toBeGreaterThan(50);
+    expect(loadToolChoiceSet('agent-tool-choice-held-out.v2').messages.length).toBeGreaterThan(50);
   });
 
   it('name the tools NEXUS has', () => {

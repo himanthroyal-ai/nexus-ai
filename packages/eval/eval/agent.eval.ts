@@ -78,7 +78,12 @@ const CHOICE_SETS = [
   {
     dataset: 'agent-tool-choice-held-out.v1',
     about:
-      'Messages written after that first measurement and before any fix, and never used to choose or tune a rule: the fairer measure of messages the rules have not seen.',
+      'Messages written after that first measurement and before any fix, and never used to choose or tune a rule, until Phase 12 fixed its misses: since then, a second set kept out.',
+  },
+  {
+    dataset: 'agent-tool-choice-held-out.v2',
+    about:
+      "Messages written in Phase 12 before the first set kept out was used to fix the rules, and never used to choose or tune one: the fairer measure of messages the rules haven't seen.",
   },
 ] as const;
 
