@@ -4,7 +4,25 @@ _Last updated: 2026-12-16_
 
 ## Current phase
 
-**Phase 10 — Testing & security: complete, waiting for your approval to merge** (started 2026-12-15, on your go-ahead; finished 2026-12-16; pull request #13, CI green; branch `phase-10-testing-security`, which starts from Phase 9's). Earlier phases tested each control as it was built; this phase checks all of them again against SECURITY §15 and OWASP ASVS Level 1, closes the gaps, measures performance, and gathers the results in `TEST_REPORT.md`. Tasks, each to be verified on its own:
+**Phase 11 — Free deployment: in progress** (started 2026-12-16, on your go-ahead; branch `phase-11-free-deployment`). NEXUS goes live on Cloudflare's and Supabase's free plans, built and deployed from clean CI, with smoke tests against the live site. Your decisions (2026-12-16): sign-up is **invite-only** at first, and opening it to everyone is a separate decision after you've reviewed the Terms and Privacy drafts; the address becomes `nexus-ai.nexus-ai-app.workers.dev`. Tasks, each to be verified on its own:
+
+- [ ] 1. **Invite-only sign-up:** a list of invited email addresses, and a database hook that refuses an account for any other address, before Supabase creates it. Tested in the database, through the API and in the browser.
+- [ ] 2. **A production build that can't carry local settings:** the build refuses a local Supabase address, Turnstile's test keys and missing settings, so a local `.env.local` can never reach the live site.
+- [ ] 3. **Your accounts, step by step:** the address prefix renamed; the Supabase project in Singapore (free plan, checked before and after); the production GitHub and Google sign-in apps; the Turnstile widget; a Cloudflare token only for deploying from GitHub. No payment method anywhere.
+- [ ] 4. **The production database:** migrations applied, Auth set up as SECURITY and docs/ASVS_L1.md require: both hooks on, Email sign-in off, exact redirect addresses, refresh token rotation, two-factor limits checked (20 wrong codes in a minute should start failing with 429), pgvector's version checked.
+- [ ] 5. **Deploy from CI:** a GitHub Actions job that runs after CI passes on main: it builds in a clean runner with the public production settings, applies new migrations, deploys the Worker, then runs the smoke tests. The Worker's secrets are set once on Cloudflare and never stored in GitHub.
+- [ ] 6. **Smoke tests against production:** pages, security headers, the API's refusals, health, `/.git/HEAD` answering 404, a real sign-in whose token carries `mfa_enrolled`, and an invited and an uninvited sign-up.
+- [ ] 7. **Nightly encrypted database backup:** a scheduled GitHub Actions job dumps the database and encrypts it with a key only you hold; a restore into the local stack is tested.
+- [ ] 8. **Checks only the live site can answer** (Phase 10's list, TEST_REPORT §8): CPU time of an indexing batch and of a page read, a public name pointing at a private address reaches nothing, Workers Logs carry only our own lines, TLS versions, the search User-Agent naming the public address.
+- [ ] 9. **Cost checklist** (FREE_TIER_MATRIX §7): every dashboard on the free plan, no payment method, the quota guard active.
+- [ ] 10. **Records:** docs, TEST_REPORT, the full checks, CI on GitHub, the pull request.
+
+Not in this phase, and why:
+- **Email and password sign-in:** GitHub and Google cover sign-in, so no email provider is needed; it waits until someone asks for it.
+- **A custom domain** (needed for Cloudflare's free rate-limiting rule and its minimum TLS setting): a domain costs money, so the site stays on workers.dev. SECURITY §8's accepted risk stays as it is.
+- **Vercel preview links:** optional in the roadmap, and nothing needs them.
+
+**Phase 10 — Testing & security: complete** (2026-12-16). Every exit criterion was met, locally and in CI on GitHub (pull request #13, merged 2026-12-16 at 03:02 UTC on your approval; CI on main passed after the merge). Branch `phase-10-testing-security`, which started from Phase 9's. Earlier phases tested each control as it was built; this phase checks all of them again against SECURITY §15 and OWASP ASVS Level 1, closes the gaps, measures performance, and gathers the results in `TEST_REPORT.md`. Tasks, each to be verified on its own:
 
 - [x] 1. **Tenant isolation, everywhere:** built and checked (2026-12-15). No gap found: every table, rule and function already kept each user's data to its owner. The new test makes sure that stays true as the schema grows.
   - **The test:** `supabase/tests/database/24_isolation_catalogue.test.sql`, 32 checks. It reads the database's own catalogue (its tables, rules, grants, keys and functions) instead of a hand-made list. A table or function added later fails the test until it is classified, and is then checked like the rest.
@@ -650,8 +668,8 @@ _Last updated: 2026-12-16_
 | 7 Agentic system | ✅ Complete (2026-12-13) |
 | 8 Web research & multimodal | ✅ Complete (2026-12-16) |
 | 9 Advanced frontend | ✅ Complete (2026-12-15, merged 2026-12-16) |
-| 10 Testing & security | 🟡 Complete; waiting for your approval to merge |
-| 11 Free deployment | ⏳ |
+| 10 Testing & security | ✅ Complete (2026-12-16, merged 2026-12-16) |
+| 11 Free deployment | 🟡 In progress (started 2026-12-16) |
 | 12 Optimization | ⏳ |
 
 ## Phase 2 exit criteria
@@ -1954,7 +1972,7 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Phase 10's merge:** pull request #13 passed CI on GitHub and waits for your OK. Then Phase 11 (free deployment), on your go-ahead: it needs your accounts set up step by step (Supabase's production project, the OAuth apps for the live site).
+1. **Phase 11, task 3:** your accounts, one step at a time (the address prefix, Supabase, the sign-in apps, Turnstile, a deploy token).
 2. **Check Groq's limits page** (console.groq.com → Settings → Limits) to confirm the 100 requests a day its headers report for this organization.
 3. **Your three free search accounts** (Tavily, Exa and Firecrawl), for task 1's live check. Until then the web search uses Wikipedia only.
 
