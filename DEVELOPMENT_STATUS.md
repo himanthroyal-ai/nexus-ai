@@ -4,7 +4,23 @@ _Last updated: 2026-12-16_
 
 ## Current phase
 
-**Phase 11 — Free deployment: in progress** (started 2026-12-16, on your go-ahead; branch `phase-11-free-deployment`). NEXUS goes live on Cloudflare's and Supabase's free plans, built and deployed from clean CI, with smoke tests against the live site. Your decisions (2026-12-16): sign-up is **invite-only** at first, and opening it to everyone is a separate decision after you've reviewed the Terms and Privacy drafts; the address is `https://nexus-ai.nexus-ai-assistant.workers.dev` (`nexus-ai-app` was taken); you're the site's admin; Google sign-in is left out for now (you hit a problem setting up Google Cloud's free account), so the site offers GitHub only. Tasks, each to be verified on its own:
+**Phase 12 — Optimization: in progress** (started 2026-12-16, on your go-ahead; branch `phase-12-optimization`). Each change is measured before and after on the same inputs, and one that doesn't measurably help is taken out again. The live site's numbers come from Cloudflare's analytics and our own `request` lines; the rest from the local stack. Tasks, each to be verified on its own:
+
+- [ ] 1. **Baselines:** API latency (p50 and p95) per route, locally (TEST_REPORT §6's method) and on the live site; the Worker's startup CPU and bundle size; model calls and tokens per turn; embedding work per document. Phase 11's checks that need a signed-in session (the two-factor limit, the CPU of an indexing batch and of a page read, a public name pointing at a private address) join here if you can spare five minutes.
+- [ ] 2. **API latency:** fewer database round trips in a row on the slowest routes. On the live site, `/me/usage` took 852 ms and `/me` 702 ms at the median, against 90 ms for the chat list.
+- [ ] 3. **Worker startup:** the first request after an idle spell used up to 32 ms of CPU against the free plan's 10 ms. Drop Zod's 64 unused translation files (known issue 2) and anything else loaded at startup that a request doesn't need.
+- [ ] 4. **Database query plans:** `EXPLAIN ANALYZE` of the busiest queries on a realistic amount of data, and the advisor's unindexed foreign keys and unused indexes checked again with that data (DATABASE_DESIGN).
+- [ ] 5. **Embedding batching:** batch size against Workers AI neurons, Worker CPU and time when indexing a document.
+- [ ] 6. **Fewer model calls:** what a turn calls besides the answer (title, memory extraction, the tool classifier, checks); cache or skip where measured safe; side tasks on the smallest free model that does them well; titles that don't read clipped (Phase 4 note); the router's scoring weights checked against measured success and latency (ARCHITECTURE §6).
+- [ ] 7. **Context compression quality:** how much of what matters a long conversation keeps once summarized, measured with an evaluation set before and after any change.
+- [ ] 8. **Error recovery:** a provider failing, a timeout, a rate limit, a stream cut off, a quota used up: each ends in a clear message or a working fallback, with fault-injected tests; known issue 16 (a held test call).
+- [ ] 9. **The tool classifier and the memory quick check** (notes for later phases): the held-out set's misses, with a new held-out set written before the fixes are measured; quick-check patterns for the languages people write in (known issue 11), labelled messages first.
+- [ ] 10. **The operations runbook:** docs/RUNBOOK.md grows into the full one: watching the free quotas and the logs, what to do when a provider or a quota runs out, rotating each key and token with its expiry date, restoring, and the routine checks.
+- [ ] 11. **Records:** docs, TEST_REPORT with the before and after numbers, the full checks, CI on GitHub, the pull request.
+
+Not in this phase, and why: making the repository public (your go-ahead and a scan of its whole history first), opening sign-up to everyone (after the Terms and Privacy review), Google sign-in (left out, your decision), a custom domain (not needed while workers.dev serves).
+
+**Phase 11 — Free deployment: complete** (2026-12-16). Merged on your approval through pull request #14 (main = 3079eaf), with two follow-ups also on your approval: #15 (the deploy and backup jobs' signing key) and #16 (the New chat button's hint). The first automatic deploy and the first backup on GitHub passed. Branch `phase-11-free-deployment`. NEXUS goes live on Cloudflare's and Supabase's free plans, built and deployed from clean CI, with smoke tests against the live site. Your decisions (2026-12-16): sign-up is **invite-only** at first, and opening it to everyone is a separate decision after you've reviewed the Terms and Privacy drafts; the address is `https://nexus-ai.nexus-ai-assistant.workers.dev` (`nexus-ai-app` was taken); you're the site's admin; Google sign-in is left out for now (you hit a problem setting up Google Cloud's free account), so the site offers GitHub only. Tasks, each to be verified on its own:
 
 - [x] 1. **Invite-only sign-up:** built and checked (2026-12-16).
   - **How it works:** Supabase Auth asks a database hook (`before_user_created_hook`) before it creates an account through GitHub, Google or email. It allows only an address on the invite list (`private.signup_invites`), lower-cased and trimmed, that the provider hasn't marked unverified. Otherwise Auth answers 403 with "NEXUS AI is invite-only for now. Ask its owner for an invite.", and the sign-in page says so in its own words.
@@ -25,11 +41,11 @@ _Last updated: 2026-12-16_
   - [x] **A Cloudflare token only for deploying from GitHub,** saved by you as the GitHub secret `CLOUDFLARE_API_TOKEN` (expires after a year). It is first used by the deploy job after the merge (task 5).
   - [ ] **Google sign-in: left out, your decision** (2026-12-16). The sign-in page shows only the providers Supabase has switched on, so it offers GitHub alone; checked on the live site. Adding it later is docs/RUNBOOK.md's Google steps plus one switch in Supabase.
   - [x] **The backup key:** an age key pair (classic X25519: GitHub's Ubuntu `age` can't read the new post-quantum keys). The private key is in your `NEXUS_BACKUP_AGE_KEY` user variable, never shown or uploaded; the public key is the repository variable `BACKUP_AGE_RECIPIENT`.
-- [ ] 4. **The production database:** in progress (2026-12-16).
+- [x] 4. **The production database:** done (2026-12-16); its two-factor check moved to Phase 12, task 1.
   - [x] **Migrations:** all 35 applied (`supabase db push`, no seed). Extensions match the local stack exactly, including pgvector 0.8.2. Supabase's database lint: no errors; its security advisor: 0 findings.
   - [x] **Auth, through the Management API** (docs/RUNBOOK.md §6): the site address and exactly one redirect address (`/auth/callback`), Email sign-in off, both hooks on (`custom_access_token_hook`, `before_user_created_hook`), refresh token rotation on, TOTP on and phone off, 15-character passwords should email ever be switched on. Tokens are signed with ES256 (the JWKS publishes only that key), as the Worker requires.
   - [x] **Legacy API keys switched off:** the `anon` and `service_role` JWTs now get "Legacy API keys are disabled"; only `sb_publishable_…` and `sb_secret_…` work.
-  - [ ] Two-factor limits (20 wrong codes in a minute should start failing with 429), once someone can sign in.
+  - [ ] Two-factor limits (20 wrong codes in a minute should start failing with 429): it needs a signed-in account with two-factor on, so it moved to Phase 12, task 1. Supabase documents the limit for hosted projects.
 - [x] 5. **Deploy from CI:** done (2026-12-16). The first automatic deploy (run 49750363502, commit 3b5dd13, Worker version `deaf878b`) applied migrations ("Remote database is up to date"), built with the release guard passing, deployed, and passed the smoke tests 20 of 20; the live health check reports 3b5dd13. That also proves your GitHub deploy token.
   - **The job** (`deploy` in `.github/workflows/ci.yml`): after the check, end-to-end and secrets jobs pass on a push to main, it builds in a clean runner with the public production settings (the release guard checks them), applies new migrations, deploys the Worker with the commit as its version, then runs the smoke tests against the live site. One deploy at a time, and a newer push never cancels one under way. The Worker's secrets are set once on Cloudflare and never stored in GitHub; GitHub holds only the deploy token and the database address.
   - **Until the merge,** the site is deployed by hand the same way, from a clean checkout of the branch: the first release (b61d16c), the voice fix (430d7b4, version `c3b34a6a`), and the scrolling fix with the User-Agent (853b93f, version `496dc9ab`). Each time: the release guard passed, the built pages hold no local address or key, and the smoke tests passed 20 of 20 with the version matching the commit.
@@ -47,14 +63,14 @@ _Last updated: 2026-12-16_
   - **Result, from empty:** all 29 tables with the same row counts as the live database (43 rows), 25 of 25 tables with row-level security, 84 of 84 policies, 76 of 76 functions, both hooks, pgvector 0.8.2. In the restored copy, a new account got its profile, a stranger's sign-up was refused (403), and another member saw none of the others' messages or files.
   - **Not in the dump:** the files in Storage themselves (uploaded documents and pictures), as the runbook says.
   - **Fixed after the merge (pull request #15):** the first runs on main, of this job and of the deploy, stopped at once: the Supabase CLI reads `supabase/config.jsonc`, which names a git-ignored local signing key, and won't run without it. Both jobs now make a throwaway one first (`pnpm db:keys`), as the end-to-end job does; it signs nothing on the live project.
-- [ ] 8. **Checks only the live site can answer** (Phase 10's list, TEST_REPORT §8): in progress (2026-12-16).
+- [x] 8. **Checks only the live site can answer** (Phase 10's list, TEST_REPORT §8): done (2026-12-16), except the three that need a signed-in session, moved to Phase 12, task 1.
   - [x] **TLS:** 1.0 and 1.1 refused, 1.2 and 1.3 served (smoke test).
   - [x] **Workers Logs carry only our own lines:** no Cloudflare invocation lines, and ours hold no query strings, tokens or addresses.
   - [x] **The web-search User-Agent names the public address:** `NEXUS-AI/1.0 (+https://nexus-ai.nexus-ai-assistant.workers.dev; web search for a chat app)`, as Wikimedia asks (test in `apps/api/test/web-search.test.ts`).
   - [x] **CPU and latency, from Cloudflare's analytics and our `request` lines:** about 4 ms of CPU a request at the median, up to 32 ms on the first request after the Worker has been idle, and no request refused; latencies in TEST_REPORT §8.
   - [ ] **Needing a signed-in session on the live site:** the CPU of an indexing batch and of a page read, and that a public name pointing at a private address reaches nothing.
 - [x] 9. **Cost checklist** (FREE_TIER_MATRIX §7): done (2026-12-16). Supabase on Free with no add-ons; R2 never switched on; the Worker holds only the Groq, Supabase and Turnstile secrets; free models only. GitHub's billing page (your screenshot): GitHub Free and Copilot Free at $0.00, this month's $3.07 of Actions fully covered by the included minutes (about 512 of 2,000), nothing due. You confirmed that no card or UPI mandate has been added to any account for this project.
-- [ ] 10. **Records:** docs, TEST_REPORT, the full checks, CI on GitHub, the pull request.
+- [x] 10. **Records:** done (2026-12-16): RUNBOOK, SECURITY §9, ASVS (both deployment rows met), FREE_TIER_MATRIX §7, TEST_REPORT §8; the full checks; CI passed on pull requests #14, #15 and #16 and on main after each.
 
 Not in this phase, and why:
 - **Email and password sign-in:** GitHub and Google cover sign-in, so no email provider is needed; it waits until someone asks for it.
@@ -708,8 +724,8 @@ Not in this phase, and why:
 | 8 Web research & multimodal | ✅ Complete (2026-12-16) |
 | 9 Advanced frontend | ✅ Complete (2026-12-15, merged 2026-12-16) |
 | 10 Testing & security | ✅ Complete (2026-12-16, merged 2026-12-16) |
-| 11 Free deployment | 🟡 In progress (started 2026-12-16) |
-| 12 Optimization | ⏳ |
+| 11 Free deployment | ✅ Complete (2026-12-16, merged 2026-12-16) |
+| 12 Optimization | 🟡 In progress (started 2026-12-16) |
 
 ## Phase 2 exit criteria
 
@@ -1872,12 +1888,12 @@ Phase 7:
 5. **Cloudflare enforces the Worker's 10 ms CPU limit only some of the time,** and a stream cut off by it still returns HTTP 200.
    - The design keeps heavy work out of the Worker (ADR-015).
    - The chat client will show a stream that ends without `done` as interrupted, with Retry (Phase 3).
-6. **Your workers.dev subdomain is `nexus-spike-runtime`.**
+6. **Your workers.dev subdomain was `nexus-spike-runtime`.** _Renamed in Phase 11:_ it is `nexus-ai-assistant`.
    - Wrangler registered it automatically during the spike.
    - Every Worker URL on the account uses it, including the future app address.
    - Renaming it is free and optional, any time before Phase 11.
-7. **Google sign-in hasn't been tried with a real account.** It runs through the same code as GitHub. Its OAuth client is created in Phase 11, together with the production one for GitHub.
-8. **The Terms of Use and Privacy Notice are drafts.** They need your review, ideally by someone qualified, before the public launch in Phase 11.
+7. **Google sign-in hasn't been tried with a real account.** _Left out in Phase 11, your decision:_ the live site offers GitHub only, and docs/RUNBOOK.md §7 has the steps for adding it. It runs through the same code as GitHub. Its OAuth client is created in Phase 11, together with the production one for GitHub.
+8. **The Terms of Use and Privacy Notice are drafts.** They need your review, ideally by someone qualified, before sign-up opens to everyone. Until then the live site is invite-only.
 9. **Supabase CLI 3.6.0 is out.** We stay on 3.5.0 until an update passes the 7-day rule; Dependabot proposes it.
 10. **`pnpm db:start` prints the local stack's keys.** They work only on this machine, against the local stack, so this is harmless. CI hides that output anyway.
 11. **The memory quick check knows only English.**
@@ -1996,9 +2012,10 @@ Still open:
 
 ## Deployment status
 
-Not deployed:
-- The spike's two Workers ran on your Cloudflare account on 2026-12-11 and were deleted the same day.
-- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Phase 2 arrived through pull request #4, Phase 3 through #5, Phase 4 through #6, Phase 5 through #7 (the last three merged 2026-12-12), Phase 6 through #8 and Phase 7 through #9 (both merged 2026-12-13). The repo stays private until the project is complete. Making it public later needs your go-ahead and a full secret scan of its history first.
+**Live** at https://nexus-ai.nexus-ai-assistant.workers.dev since 2026-12-16 (Phase 11), on Cloudflare's and Supabase's free plans; sign-up is invite-only.
+- Every push to main that passes CI is deployed by the `deploy` job, which then runs the smoke tests against the live site. The live health check names the deployed commit.
+- The database is backed up each night at 03:23 UTC, encrypted to your key, and kept 14 days (docs/RUNBOOK.md §5).
+- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Each phase arrived through its own pull request; Phase 11 through #14, with #15 and #16 after it.
 
 ## Account security (2026-12-11)
 
@@ -2011,8 +2028,8 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Phase 11, task 3:** your accounts, one step at a time (the address prefix, Supabase, the sign-in apps, Turnstile, a deploy token).
-2. **Check Groq's limits page** (console.groq.com → Settings → Limits) to confirm the 100 requests a day its headers report for this organization.
-3. **Your three free search accounts** (Tavily, Exa and Firecrawl), for task 1's live check. Until then the web search uses Wikipedia only.
+1. **Phase 12, task 1:** the baselines, before anything changes.
+2. **Save your backup key** (the `NEXUS_BACKUP_AGE_KEY` user variable) in a password manager: without it no backup can be opened.
+3. **Your Supabase access token expires on 2026-12-23** (7 days from 2026-12-16). It is needed only for setting up through the Management API; when it lapses, make a new one the same way if a task needs it.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.
