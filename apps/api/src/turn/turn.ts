@@ -4,8 +4,8 @@ import {
   ChatModelError,
   chatSystemPrompt,
   checkCitations,
+  cleanSummary,
   cleanTitle,
-  clip,
   contextDemand,
   documentChecks,
   estimateMessageTokens,
@@ -261,6 +261,7 @@ export async function runTurn(
     contextInput(
       began,
       now,
+      fenceNonce(deps),
       memoryInput(deps, began, now),
       documentInput(deps),
       webMode,
@@ -400,6 +401,7 @@ export async function resumeTurn(
         contextInput(
           began,
           now,
+          fenceNonce(deps),
           heldMemories(deps, began),
           documents && {
             outcome: documents.outcome,
@@ -1400,6 +1402,8 @@ function researchSetup(
 function contextInput(
   began: TurnContext,
   now: Date,
+  /** A fresh random string for the summary's fence. */
+  nonce: string,
   memories: ContextInput['memories'],
   documents: ContextInput['documents'],
   /** How the answer uses the web: the prompt says what it can do. */
@@ -1424,7 +1428,7 @@ function contextInput(
       research: web === 'research',
     }),
     instructions: began.preferences?.custom_instructions,
-    summary,
+    summary: summary === undefined ? undefined : { text: summary, nonce },
     history: messages.map((message) => withImages(message, images)),
     message: asked.content,
     ...(asked.role === 'user' && asked.images && { images: asked.images }),
@@ -1725,12 +1729,13 @@ async function updateSummary(
             fold: plan.fold,
             summaryTokens,
             maxPromptTokens: promptBudget(side.info),
+            nonce: fenceNonce(deps),
           }),
         maxOutputTokens: (side) => side.info.outputTokens,
       },
       AbortSignal.timeout(SUMMARY_TIMEOUT_MS),
     );
-    const text = clip(raw.trim(), summaryTokens, 'end');
+    const text = cleanSummary(raw, summaryTokens);
     if (text === '') return;
     const tokens = estimateTokens(text);
     await deps.system.saveSummary(request.userId, request.conversationId, {

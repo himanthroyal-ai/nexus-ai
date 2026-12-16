@@ -230,7 +230,7 @@ describe('buildContext with documents', () => {
   it('puts the passages last in the system message, after memories and the summary', () => {
     const context = buildContext({
       ...base,
-      summary: 'They asked about fees.',
+      summary: { text: 'They asked about fees.', nonce: NONCE },
       memories: { ranked: [{ ...memory, score: 1 }], nonce: NONCE },
       documents: { outcome: 'found', passages: passages.slice(0, 2), nonce: NONCE },
       limits: { contextTokens: 131_072, outputTokens: 4_096 },

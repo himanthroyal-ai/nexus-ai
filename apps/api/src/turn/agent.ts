@@ -796,7 +796,7 @@ function checkSources(input: Omit<ContextInput, 'limits'>): string[] {
   return [
     input.system,
     input.instructions ?? '',
-    input.summary ?? '',
+    input.summary?.text ?? '',
     ...input.history.map((message) => message.content),
     input.message,
     ...(input.memories?.ranked.map((memory) => memory.content) ?? []),

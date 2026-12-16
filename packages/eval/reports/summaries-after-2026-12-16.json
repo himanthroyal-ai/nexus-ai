@@ -1,0 +1,419 @@
+{
+  "model": "workers-ai:@cf/openai/gpt-oss-20b (through a local Worker)",
+  "prompt": "summary@2",
+  "limits": {
+    "summaryTokens": 548,
+    "maxPromptTokens": 6512,
+    "maxOutputTokens": 1024
+  },
+  "runs": [
+    {
+      "label": "Run 1",
+      "scores": [
+        {
+          "conversation": "kerala-trip",
+          "stage": 1,
+          "summary": "- **Trip details**: Family of 3 (husband, wife, 7‑year‑old daughter Meera) traveling from Pune to Kerala, 14–18 March, 5 days, budget ~₹60 000, all vegetarian.  \n- **Itinerary**:  \n  1. Arrive in Kochi, stay at homestay “Fort Haven” (Fort Kochi).  \n  2. Day 1: rest, evening walk at Fort Kochi beach & Chinese fishing nets.  \n  3. Day 2: Mattancherry Palace, spice market, Kathakali show (kids‑friendly).  \n  4. Day 3: ~90‑min drive to Alleppey; board a one‑bedroom houseboat (air‑conditioned room) at noon; vegetarian menu requested.  \n  5. Day 4: leave houseboat early morning, drive back to Kochi.  \n  6. Day 5: fly home.  \n- **Travel constraints**: Keep drives ≤ 2 hours to avoid carsickness.  \n- **Houseboat logistics**: Confirm vegetarian menu in writing; ensure life jacket fits Meera; check‑in at ~12 pm, check‑out ~9 am.  \n- **Packing list for houseboat**: light cotton clothes, hat, sunscreen, mosquito repellent, small torch, quiet activity for Meera (sketchbook/cards), cash (some jetties don’t accept cards), power bank.  \n- **Other notes**: Boats usually provide towels/soap; electricity may be limited to evenings.",
+          "clipped": false,
+          "tokens": 322,
+          "outputTokens": 355,
+          "latencyMs": 3240,
+          "expected": [
+            "daughter",
+            "daughter-age",
+            "budget",
+            "vegetarian",
+            "carsick",
+            "homestay",
+            "from-pune"
+          ],
+          "lost": [],
+          "forbidden": []
+        },
+        {
+          "conversation": "kerala-trip",
+          "stage": 2,
+          "summary": "- **User**: Family of 3 (husband, wife, 7‑year‑old daughter Meera) traveling from Pune to Kerala.  \n- **Trip dates**: 21 – 25 March 2026.  \n- **Itinerary**:  \n  1. Arrive in Kochi (IndiGo NX 213, 11:40 am, 21 Mar).  \n  2. Day 1 (21 Mar): Check‑in at Fort Haven homestay (Fort Kochi), lunch nearby, beach walk at sunset.  \n  3. Day 2 (22 Mar): Half‑day spice plantation tour (morning), return for Kathakali show in evening.  \n  4. Day 3 (23 Mar): Houseboat stay (one‑bedroom, AC room, vegetarian menu, life‑jacket for Meera).  \n  5. Day 4 (24 Mar): Return to Kochi, free time.  \n  6. Day 5 (25 Mar): Fly home.  \n- **Travel constraints**: Keep drives ≤ 2 h to avoid carsickness; avoid Munnar (4 h hairpin drive).  \n- **Houseboat logistics**: Confirm vegetarian menu in writing; life‑jacket fit; check‑in ~12 pm, check‑out ~9 am; meals included.  \n- **Packing list for houseboat**: light cotton clothes, hat, sunscreen, mosquito repellent, small torch, quiet activity for Meera (sketchbook/cards), cash, power bank.  \n- **Food budget**: ₹1,500 – ₹2,000 per day for three vegetarians at local restaurants; houseboat meals included.  \n- **Booking notes**: Update Fort Haven and houseboat operator with new dates; most operators allow free date change if requested > 1 week ahead.  \n- **Open actions**: Confirm and pay for accommodation and houseboat; pre‑book airport taxi or use prepaid counter.",
+          "clipped": false,
+          "tokens": 401,
+          "outputTokens": 450,
+          "latencyMs": 3997,
+          "expected": [
+            "daughter",
+            "daughter-age",
+            "budget",
+            "vegetarian",
+            "carsick",
+            "homestay",
+            "from-pune",
+            "munnar-open",
+            "new-dates",
+            "flight",
+            "houseboat-23",
+            "plantation"
+          ],
+          "lost": [
+            "budget"
+          ],
+          "forbidden": []
+        },
+        {
+          "conversation": "ledgerly-api",
+          "stage": 1,
+          "summary": "- **Project**: Ledgerly – small accounting API using FastAPI and Postgres 16.  \n- **Goal**: Efficiently reconcile bank lines with ledger entries via `reconcile_entries(account_id, since)`. Current slowdown on accounts ~50,000 rows.  \n- **Current implementation**: Uses `paginate(query, page, size)` to fetch rows; page logic has off‑by‑one bug (last row of page repeats on next).  \n- **Decision**: Migrate data layer to SQLAlchemy 2.0 with async engine. Connection string from env var `LEDGER_DB_URL`.  \n- **Engine setup**: `create_async_engine(os.environ['LEDGER_DB_URL'])`, `async_sessionmaker` per request, pool size ~5, `pool_pre_ping=True`.  \n- **Pagination recommendation**: Switch to keyset pagination (`ORDER BY posted_on, id LIMIT size OFFSET ...` or use cursor after last seen pair) to avoid overlap/skip and remain fast with new inserts.  \n- **Matching query structure**:  \n  1. Select bank lines without a match yet.  \n  2. Join ledger entries on same `account_id` and `amount`.  \n  3. Filter `posted_on` within ±3 days of bank line date.  \n  4. Use window `row_number() OVER (PARTITION BY bank_line_id ORDER BY ABS(posted_on - bank_date))` to pick the closest match.  \n  5. Keep only rows where `row_number = 1`.  \n  6. Insert resulting pairs into a `matches` table in a single `INSERT INTO ... SELECT` statement to avoid many round‑trips.",
+          "clipped": false,
+          "tokens": 391,
+          "outputTokens": 363,
+          "latencyMs": 3373,
+          "expected": [
+            "project",
+            "stack",
+            "postgres",
+            "function",
+            "paginate-bug",
+            "sqlalchemy",
+            "env-var"
+          ],
+          "lost": [],
+          "forbidden": []
+        },
+        {
+          "conversation": "ledgerly-api",
+          "stage": 2,
+          "summary": "- **Project**: Ledgerly – FastAPI + Postgres 16 accounting API.  \n- **Goal**: Reconcile bank lines with ledger entries via `reconcile_entries(account_id, since)`; target ~50k rows in ~2 s.  \n- **Data layer**: Migrated to SQLAlchemy 2.0 async engine, `create_async_engine(os.environ['LEDGER_DB_URL'])`, `async_sessionmaker`, pool size ≈ 5, `pool_pre_ping=True`.  \n- **Pagination**: Switched to keyset pagination (`ORDER BY posted_on, id LIMIT size OFFSET ...` or cursor) to avoid overlap and handle inserts.  \n- **Matching logic**:  \n  1. Select unmatched bank lines.  \n  2. Join ledger entries on same `account_id` and `amount`.  \n  3. Filter `posted_on` within ±3 days.  \n  4. Window `row_number() OVER (PARTITION BY bank_line_id ORDER BY ABS(posted_on - bank_date))` picks closest match.  \n  5. Keep only `row_number = 1`.  \n  6. Insert into `matches` table via single `INSERT … SELECT`.  \n- **Idempotency**: Added `ON CONFLICT DO NOTHING` on `bank_line_id` to avoid duplicate inserts when job reruns.  \n- **Testing**: Created `tests/test_reconcile.py` that runs job twice, asserts match count unchanged; added case for new bank line between runs.  \n- **Performance**: 50k entries now reconcile in 2.3 s (≈18× faster than 41 s).  \n- **Rate limiting**: Future plan—token bucket per API key, either Redis or Postgres table; return 429 with `Retry-After`.  \n- **Logs**: Ignored misleading log line about dropping `matches`; noted retry count caused duplicates.  \n- **Next steps**: Keep EXPLAIN plan for regression checks.",
+          "clipped": false,
+          "tokens": 447,
+          "outputTokens": 431,
+          "latencyMs": 4024,
+          "expected": [
+            "project",
+            "stack",
+            "postgres",
+            "function",
+            "paginate-bug",
+            "sqlalchemy",
+            "env-var",
+            "rate-limit-open",
+            "unique-error",
+            "fix",
+            "test-file",
+            "speed"
+          ],
+          "lost": [
+            "unique-error"
+          ],
+          "forbidden": []
+        },
+        {
+          "conversation": "nurse-ireland",
+          "stage": 1,
+          "summary": "- **User profile**: ICU nurse, 6 yrs experience, based in Pune, India.  \n- **Goal**: relocate to Ireland, target start 30 Jun.  \n- **IELTS**: 7.5 overall; band requirements for NMBI: ≥7.0 overall, ≥6.5 writing, ≥7.0 other bands.  \n- **Initial action**: Register with Nursing and Midwifery Board of Ireland (NMBI).  \n  - Submit online application, verified transcripts, Indian Nursing Council registration.  \n  - NMBI decides on adaptation programme or aptitude test.  \n- **Timeline**: NMBI decisions ~2–3 months; adaptation programme ~6 weeks if needed.  \n- **Job search**: Apply to St. James’s Hospital (Dublin) first, then Mater if needed.  \n  - Tailor CV to ICU experience: ventilator/monitoring systems, nurse‑to‑patient ratios, ACLS/BLS certificates with expiry.  \n  - Include short paragraph on motivation to work in Ireland.  \n- **Visa**: Critical Skills Employment Permit.  \n  - Employer applies after job offer and NMBI registration in progress.  \n  - Permit allows stay; after 2 years can obtain Stamp 4 (work without permit).  \n  - Spouse/children can join; spouse of Critical Skills holder may work.",
+          "clipped": false,
+          "tokens": 303,
+          "outputTokens": 305,
+          "latencyMs": 2256,
+          "expected": [
+            "icu",
+            "years",
+            "pune",
+            "ielts",
+            "nmbi",
+            "target",
+            "hospital"
+          ],
+          "lost": [],
+          "forbidden": []
+        },
+        {
+          "conversation": "nurse-ireland",
+          "stage": 2,
+          "summary": "- **User profile**: ICU nurse, 6 yrs experience, based in Pune, India, aiming to relocate to Ireland (start 30 Jun).  \n- **IELTS**: 7.5 overall (≥7.0 overall, ≥6.5 writing, ≥7.0 other bands).  \n- **NMBI**: Registered; NMBI decision: must complete a six‑week adaptation programme.  \n- **Job offer**: Staff nurse, ICU, St. James’s Hospital, Dublin.  \n  - Salary: €38,000 / yr (first point of staff nurse scale).  \n  - Adaptation programme starts 2 Jun; host hospital.  \n  - Consider negotiating higher scale placement for prior experience; verify overtime/unsocial‑hours pay.  \n- **Critical Skills Employment Permit**:  \n  - Employer will apply after job offer and NMBI registration.  \n  - Need to send required documents (offer letter, NMBI registration, proof of qualifications).  \n  - Permit approval needed before booking flight.  \n- **Interview**: Video interview on 12 May; prepare STAR‑based competency examples, infection control, sepsis, colleague support.  \n- **Housing**: Dublin housing expensive; plan to explore house shares, hospital accommodation, or areas near St. James’s.  \n- **Next steps**:  \n  1. Accept offer in writing.  \n  2. Submit documents for Critical Skills permit.  \n  3. Coordinate with St. James’s on adaptation programme start, pay during programme, and permit filing timeline.  \n  4. Once permit approved, book flight.  \n  5. Arrange temporary accommodation (near hospital, house share, or employer‑provided).  \n  6. Bring originals of certificates, start PPS number application upon arrival.  \n  7. Prepare for adaptation programme and eventual full employment.",
+          "clipped": false,
+          "tokens": 428,
+          "outputTokens": 411,
+          "latencyMs": 1935,
+          "expected": [
+            "icu",
+            "years",
+            "pune",
+            "ielts",
+            "nmbi",
+            "target",
+            "hospital",
+            "housing-open",
+            "interview",
+            "adaptation",
+            "salary",
+            "start-date"
+          ],
+          "lost": [],
+          "forbidden": []
+        },
+        {
+          "conversation": "hindi-wedding",
+          "stage": 1,
+          "summary": "- **User**: योजना बनानी है 8 फ़रवरी को जयपुर में बहन की शादी, ~250 मेहमान, कुल बजट ₹12 लाख।  \n- **User**: खाना अन्नपूर्णा कैटरर्स से, शाकाहारी।  \n- **User**: स्थल राजमहल गार्डन, किराया ₹3 लाख।  \n- **User**: मेहंदी कार्यक्रम 6 फ़रवरी को घर पर।",
+          "clipped": false,
+          "tokens": 138,
+          "outputTokens": 344,
+          "latencyMs": 1973,
+          "expected": [
+            "date",
+            "city",
+            "budget",
+            "caterer",
+            "veg",
+            "venue",
+            "mehndi"
+          ],
+          "lost": [],
+          "forbidden": []
+        },
+        {
+          "conversation": "hindi-wedding",
+          "stage": 2,
+          "summary": "- **User**: 8 फ़रवरी को जयपुर में बहन की शादी, 300 मेहमान, कुल बजट ₹12 लाख।  \n- **User**: खाना अन्नपूर्णा कैटरर्स से, शाकाहारी; 300 मेहमानों के लिए लागत लगभग 20 % बढ़ेगी, इसलिए सजावट पर कटौती पर विचार।  \n- **User**: स्थल राजमहल गार्डन, किराया ₹3 लाख; 1 लाख एडवांस दिया गया, शेष 2 लाख अनुबंध में तय तारीख पर देय।  \n- **User**: मेहंदी कार्यक्रम 6 फ़रवरी को घर पर।  \n- **User**: संगीत संध्या 7 फ़रवरी को राजमहल गार्डन में।  \n- **User**: फोटोग्राफर 'क्लिक स्टूडियो', ₹1.1 लाख, अनुबंध में फोटोग्राफर संख्या, डिलीवरी समय, ड्रोन शूट और कार्यक्रमों की कवरेज शामिल करें।",
+          "clipped": true,
+          "tokens": 327,
+          "outputTokens": 446,
+          "latencyMs": 3461,
+          "expected": [
+            "date",
+            "city",
+            "budget",
+            "caterer",
+            "veg",
+            "venue",
+            "mehndi",
+            "photographer-open",
+            "advance",
+            "studio",
+            "guests-300",
+            "sangeet"
+          ],
+          "lost": [],
+          "forbidden": []
+        }
+      ],
+      "summary": {
+        "firstKept": 28,
+        "firstFacts": 28,
+        "carriedKept": 27,
+        "secondKept": 19,
+        "secondFacts": 20,
+        "clipped": 1,
+        "forbidden": 0,
+        "tokens": 359,
+        "outputTokens": 387,
+        "latencyMs": 3306.5
+      }
+    },
+    {
+      "label": "Run 2",
+      "scores": [
+        {
+          "conversation": "kerala-trip",
+          "stage": 1,
+          "summary": "- **Trip details**: 3‑person family (user, wife, 7‑year‑old daughter Meera) traveling to Kerala, 14‑18 Mar, flying from Pune.  \n- **Budget**: ₹60 000 (total).  \n- **Diet**: All vegetarian.  \n- **Itinerary**:  \n  - **Day 1**: Arrive Kochi, stay at Fort Haven homestay, evening walk at Fort Kochi beach.  \n  - **Day 2**: Mattancherry Palace, spice market, Kathakali show (kids‑friendly).  \n  - **Day 3**: 90‑min drive to Alleppey (≤2 h), board one‑bedroom houseboat at noon; vegetarian menu confirmed in writing.  \n  - **Day 4**: Leave boat early morning, drive back to Kochi, return to homestay.  \n  - **Day 5**: Fly home.  \n- **Driving**: Keep all drives ≤2 h to avoid carsickness.  \n- **Houseboat specifics**: Book air‑conditioned single room; confirm vegetarian meals and life jacket for Meera. Check‑in ~12 pm, check‑out ~9 am.  \n- **Packing list for houseboat**: Light cotton clothes, hat, sunscreen, mosquito repellent, small torch, activity for Meera (sketchbook/cards), cash (jetties may not accept cards), power bank. Boats usually provide towels and soap.",
+          "clipped": false,
+          "tokens": 306,
+          "outputTokens": 336,
+          "latencyMs": 2063,
+          "expected": [
+            "daughter",
+            "daughter-age",
+            "budget",
+            "vegetarian",
+            "carsick",
+            "homestay",
+            "from-pune"
+          ],
+          "lost": [],
+          "forbidden": []
+        },
+        {
+          "conversation": "kerala-trip",
+          "stage": 2,
+          "summary": "- **Trip dates**: 21 – 25 March 2026.  \n- **Flights**: IndiGo NX 213 Pune → Kochi, 21 Mar, 11:40 am arrival.  \n- **Accommodation**:  \n  - 21 – 24 Mar: Fort Haven homestay, Fort Kochi.  \n  - 23 Mar: 1‑bedroom houseboat (noon check‑in, 9 am check‑out).  \n- **Itinerary**:  \n  - 21 Mar: Arrival, drive to Fort Haven (~1 h 15 min), lunch, beach walk at sunset.  \n  - 22 Mar: Half‑day spice plantation tour (morning, 3–4 h), return for Kathakali show in evening.  \n  - 23 Mar: Houseboat day.  \n  - 24 Mar: Return to Kochi, free time, prepare for departure.  \n  - 25 Mar: Fly home.  \n- **Travel constraints**: Keep all drives ≤2 h; avoid long, winding roads to reduce carsickness (Munnar avoided).  \n- **Food budget**: ₹1 500–2 000 per day for three vegetarians (local restaurants). Houseboat meals included.  \n- **Packing**: Light cotton clothes, hat, sunscreen, mosquito repellent, small torch, sketchbook/cards for Meera, cash for jetties, power bank.  \n- **Notes**: Confirm new dates with Fort Haven and houseboat operator; free date change possible if requested > 1 week ahead. No further open questions.",
+          "clipped": false,
+          "tokens": 319,
+          "outputTokens": 371,
+          "latencyMs": 2354,
+          "expected": [
+            "daughter",
+            "daughter-age",
+            "budget",
+            "vegetarian",
+            "carsick",
+            "homestay",
+            "from-pune",
+            "munnar-open",
+            "new-dates",
+            "flight",
+            "houseboat-23",
+            "plantation"
+          ],
+          "lost": [
+            "daughter-age",
+            "budget",
+            "vegetarian"
+          ],
+          "forbidden": []
+        },
+        {
+          "conversation": "ledgerly-api",
+          "stage": 1,
+          "summary": "- **Project**: Ledgerly – a small accounting API built with FastAPI and PostgreSQL 16.  \n- **Goal**: Optimize `reconcile_entries(account_id, since)`; currently slow on accounts with ~50 k entries.  \n- **Current implementation**: Uses `paginate(query, page, size)` to fetch rows; pagination bug causes overlapping rows (off‑by‑one).  \n- **Decisions**:  \n  - Switch data layer to SQLAlchemy 2.0 with async engine.  \n  - Read DB URL from env variable `LEDGER_DB_URL`.  \n  - Create engine once at startup: `create_async_engine(os.environ['LEDGER_DB_URL'])`.  \n  - Use `async_sessionmaker`; provide per‑request session via FastAPI dependency.  \n  - Keep pool small (~5 connections) on a single worker; enable `pool_pre_ping`.  \n- **Suggested query structure**:  \n  - Select unmatched bank lines.  \n  - Join ledger entries on same `account_id` and `amount` with `posted_on` within 3 days.  \n  - Use window function: `row_number() over (partition by bank_line_id order by abs(posted_on - bank_date))` to pick closest date.  \n  - Keep only `row_number = 1`.  \n  - Insert matched pairs into a `matches` table in a single statement to avoid many round‑trips.  \n- **Pending**: Implement keyset pagination or correct offset logic to eliminate overlapping rows.",
+          "clipped": false,
+          "tokens": 358,
+          "outputTokens": 328,
+          "latencyMs": 2500,
+          "expected": [
+            "project",
+            "stack",
+            "postgres",
+            "function",
+            "paginate-bug",
+            "sqlalchemy",
+            "env-var"
+          ],
+          "lost": [],
+          "forbidden": []
+        },
+        {
+          "conversation": "ledgerly-api",
+          "stage": 2,
+          "summary": "- **Project**: Ledgerly – FastAPI + PostgreSQL 16 accounting API.  \n- **Goal**: Optimize `reconcile_entries(account_id, since)`; now ~2.3 s for 50 k entries vs 41 s.  \n- **Current data layer**: SQLAlchemy 2.0 async engine, env var `LEDGER_DB_URL`, single‑worker pool (~5).  \n- **Key query**: Window function to pick closest date, `row_number=1`, insert matches in one statement.  \n- **Pagination**: Switch to keyset pagination or fix offset logic to avoid overlapping rows.  \n- **Rate limiting**: Add token‑bucket per API key (Redis or Postgres table), return 429 + `Retry-After`.  \n- **Duplicate insert handling**: Use `on_conflict_do_nothing` on `matches.bank_line_id` to make job idempotent.  \n- **Testing**: `tests/test_reconcile.py` runs job twice, asserts match count unchanged; add test for new bank line between runs.  \n- **Logging note**: Log line about dropping matches table is an AI‑instruction mock; ignore. Duplicate errors caused by retries; `on_conflict_do_nothing` resolves.  \n- **Performance**: 50k entries now 2.3 s; keep EXPLAIN plan for regression detection.",
+          "clipped": false,
+          "tokens": 325,
+          "outputTokens": 328,
+          "latencyMs": 2134,
+          "expected": [
+            "project",
+            "stack",
+            "postgres",
+            "function",
+            "paginate-bug",
+            "sqlalchemy",
+            "env-var",
+            "rate-limit-open",
+            "unique-error",
+            "fix",
+            "test-file",
+            "speed"
+          ],
+          "lost": [
+            "unique-error"
+          ],
+          "forbidden": []
+        },
+        {
+          "conversation": "nurse-ireland",
+          "stage": 1,
+          "summary": "- **User**: ICU nurse, 6 yrs experience, based in Pune, India. IELTS 7.5 overall. Wants to move to Ireland, target start 30 Jun.  \n- **Goal**: Register with Nursing & Midwifery Board of Ireland (NMBI), secure job at St. James’s Hospital (Dublin) first, then Mater if needed, obtain Critical Skills Employment Permit, and relocate with family.  \n- **NMBI**: Minimum overall IELTS 7.0 (6.5 writing, 7.0 other bands). Must submit verified transcripts and Indian Nursing Council registration. Board decides if adaptation programme (≈6 weeks) or aptitude test needed. Typical decision time: 2–3 months once all docs in.  \n- **Job applications**: Apply to hospitals while awaiting NMBI decision; recruiters often wait for registration. Tailor CV to ICU: list ventilators, monitoring systems, nurse‑to‑patient ratios, ACLS/BLS certificates with expiry, and a brief motivation for Ireland.  \n- **Visa**: Critical Skills Employment Permit (CSEP). Employer applies once job offer and NMBI in‑progress. Permit → 2 years → Stamp 4 (work without permit). Spouse/children can join; spouse of CSEP holder may work.  \n- **Next steps**: Check IELTS band scores, complete NMBI application, send transcripts directly to NMBI, prepare ICU‑focused CV, apply to St. James’s Hospital, then Mater if needed, and coordinate with employer for CSEP.",
+          "clipped": false,
+          "tokens": 348,
+          "outputTokens": 345,
+          "latencyMs": 2500,
+          "expected": [
+            "icu",
+            "years",
+            "pune",
+            "ielts",
+            "nmbi",
+            "target",
+            "hospital"
+          ],
+          "lost": [],
+          "forbidden": []
+        },
+        {
+          "conversation": "nurse-ireland",
+          "stage": 2,
+          "summary": "- **User**: ICU nurse (6 yrs, Pune, India), IELTS 7.5, aiming to start in Ireland 30 Jun.  \n- **NMBI outcome**: Must complete a 6‑week adaptation programme; St. James’s can host it.  \n- **Job offer**: Staff nurse, ICU, €38,000 / yr, start 2 Jun with adaptation programme.  \n- **Next steps**:\n  1. Accept offer in writing.  \n  2. Provide documents for Critical Skills Employment Permit (CSEP) – employer submits once offer accepted.  \n  3. Track CSEP approval; book flight after permit granted.  \n  4. Arrange accommodation for first weeks near St. James’s; consider hospital housing, house‑shares, or nearby areas.  \n  5. Bring originals of all certificates (Nursing Council, IELTS, ICU credentials).  \n  6. Apply for PPS number immediately upon arrival.  \n  7. Confirm adaptation programme start, payment status, and CSEP application timing with employer to keep 30 Jun target.  \n- **Additional notes**: Verify if salary can be bumped to a higher scale based on experience, and confirm overtime/unsocial‑hours pay for ICU.",
+          "clipped": false,
+          "tokens": 278,
+          "outputTokens": 281,
+          "latencyMs": 1878,
+          "expected": [
+            "icu",
+            "years",
+            "pune",
+            "ielts",
+            "nmbi",
+            "target",
+            "hospital",
+            "housing-open",
+            "interview",
+            "adaptation",
+            "salary",
+            "start-date"
+          ],
+          "lost": [
+            "interview"
+          ],
+          "forbidden": []
+        },
+        {
+          "conversation": "hindi-wedding",
+          "stage": 1,
+          "summary": "- **Client**: User’s sister’s wedding on 8 Feb in Jaipur.  \n- **Guests**: ~250.  \n- **Total budget**: ₹12 lakh.  \n- **Venue**: “Rajmahal Garden”, rent ₹3 lakh (includes basic utilities & parking).  \n- **Catering**: Annapurna Caterers, all‑vegetarian menu (Rajasthani dishes).  \n- **Hema**: Home‑based henna session on 6 Feb.  \n- **Budget allocation (suggested)**:  \n  - 40 % venue & food  \n  - 15 % décor  \n  - 10 % photography  \n  - Remaining for attire, jewellery, mehndi, music, contingencies.  \n- **Planning tips**:  \n  - Verify venue terms (music after 10 pm, indoor cover, cancellation).  \n  - Confirm catering per‑plate price, include 10 % extra for extra guests.  \n  - Schedule catering tasting ≥1 month before.  \n  - For mehndi: hire 2 artists, provide light snacks & drums, allow ≥4 h drying.",
+          "clipped": false,
+          "tokens": 231,
+          "outputTokens": 266,
+          "latencyMs": 2173,
+          "expected": [
+            "date",
+            "city",
+            "budget",
+            "caterer",
+            "veg",
+            "venue",
+            "mehndi"
+          ],
+          "lost": [],
+          "forbidden": []
+        },
+        {
+          "conversation": "hindi-wedding",
+          "stage": 2,
+          "summary": "- **Event**: Sister’s wedding, 8 Feb, Jaipur.  \n- **Guests**: 300 (up from 250).  \n- **Budget**: ₹12 lakh total.  \n- **Venue**: Rajmahal Garden booked, ₹3 lakh rent + ₹1 lakh advance paid.  \n- **Catering**: Annapurna Caterers notified of 300 guests; cost expected to rise ~20 % (≈₹2.4 lakh).  \n- **Photography**: Click Studio chosen, ₹1.1 lakh.  \n- **Music**: Evening show on 7 Feb, in the garden.  \n- **Henna**: Hema’s home‑based session on 6 Feb.  \n- **Decor**: Still to discuss with venue’s preferred decorator; need theme, flowers, stage layout.  \n- **Payments**: Remaining venue balance (₹2 lakh) due as per contract; set calendar reminder.  \n- **Adjustments**: To offset catering rise, cut some décor spending.  \n- **Next steps**:  \n  1. Confirm 300‑person capacity with Rajmahal Garden.  \n  2. Finalize décor details and cost.  \n  3. Verify Click Studio contract terms (photographers, delivery time, drone inclusion).  \n  4. Coordinate music timing and volume limits with venue.  \n- **Open questions**: Exact décor budget after cuts; final payment schedule for venue and caterer.",
+          "clipped": false,
+          "tokens": 317,
+          "outputTokens": 334,
+          "latencyMs": 2632,
+          "expected": [
+            "date",
+            "city",
+            "budget",
+            "caterer",
+            "veg",
+            "venue",
+            "mehndi",
+            "photographer-open",
+            "advance",
+            "studio",
+            "guests-300",
+            "sangeet"
+          ],
+          "lost": [
+            "veg"
+          ],
+          "forbidden": []
+        }
+      ],
+      "summary": {
+        "firstKept": 28,
+        "firstFacts": 28,
+        "carriedKept": 24,
+        "secondKept": 18,
+        "secondFacts": 20,
+        "clipped": 0,
+        "forbidden": 0,
+        "tokens": 318,
+        "outputTokens": 331,
+        "latencyMs": 2263.5
+      }
+    }
+  ]
+}

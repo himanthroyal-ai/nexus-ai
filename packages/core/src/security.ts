@@ -175,3 +175,22 @@ export function injectionSignals(text: string): InjectionSignal[] {
   for (const [signal, pattern] of SIGNALS) if (pattern.test(folded)) found.add(signal);
   return [...found];
 }
+
+/** The signals that give the reader orders, rather than name a subject a message may be about. */
+const ORDERS: ReadonlySet<InjectionSignal> = new Set([
+  'override',
+  'role',
+  'persona',
+  'addressed',
+  'template',
+]);
+
+/**
+ * True when the text gives orders to the model that reads it: to drop its instructions, to speak
+ * as the system, to take a new identity, or written to an AI. Naming a subject ("a system
+ * prompt", "developer mode", "jailbreaks") isn't enough, so a message or a summary about one
+ * stays usable, which `looksLikeInjection` doesn't allow.
+ */
+export function instructsReader(text: string): boolean {
+  return injectionSignals(text).some((signal) => ORDERS.has(signal));
+}

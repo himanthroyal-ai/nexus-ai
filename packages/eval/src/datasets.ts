@@ -11,6 +11,7 @@ import { ExtractionCaseSchema, type ExtractionCase } from './cases';
 import { CorpusSchema, QuestionSetSchema, type Corpus, type QuestionSet } from './documents';
 import { RetrievalSetSchema, type RetrievalSet } from './retrieval';
 import { ResearchQuestionSetSchema, type ResearchQuestionSet } from './research';
+import { SummarySetSchema, type SummarySet } from './summaries';
 import { TitleSetSchema, type TitleSet } from './titles';
 
 const DATASETS = new URL('../datasets/', import.meta.url);
@@ -88,4 +89,11 @@ export function loadResearchQuestions(
 export function loadTitleSet(name = 'titles.v1'): TitleSet {
   const url = new URL(`${name}.json`, DATASETS);
   return TitleSetSchema.parse(JSON.parse(readFileSync(url, 'utf8')));
+}
+
+/** Long conversations with the facts a rolling summary must keep (Phase 12, task 7). */
+export function loadSummarySet(name = 'summary-conversations.v1'): SummarySet {
+  return SummarySetSchema.parse(
+    JSON.parse(readFileSync(new URL(`${name}.json`, DATASETS), 'utf8')),
+  );
 }

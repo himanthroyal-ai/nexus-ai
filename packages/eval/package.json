@@ -26,7 +26,8 @@
     "eval:poisoning": "vitest run -c vitest.eval.config.ts eval/poisoning.eval.ts",
     "eval:poisoning:live": "vitest run -c vitest.eval.config.ts eval/poisoning-live.eval.ts",
     "eval:latency": "vitest run -c vitest.eval.config.ts eval/latency.eval.ts",
-    "eval:titles": "vitest run -c vitest.eval.config.ts eval/titles.eval.ts"
+    "eval:titles": "vitest run -c vitest.eval.config.ts eval/titles.eval.ts",
+    "eval:summaries": "vitest run -c vitest.eval.config.ts eval/summaries.eval.ts"
   },
   "dependencies": {
     "@nexus/core": "workspace:*",

@@ -357,7 +357,7 @@ For a model with context window `C` and output reserve `O`, the budget is `C −
 6. Rolling conversation summary (≤ 10%)
 7. Recent turns, newest first, until the budget is spent
 
-**Summarization:** when unsummarized history exceeds half the budget, the oldest turns are folded into the rolling summary by a cheap model, and `summary_through_id` advances.
+**Summarization:** when unsummarized history exceeds half the budget, the oldest turns are folded into the rolling summary by a cheap model, and `summary_through_id` advances. *(Phase 12, prompt `summary@2`)* The model gets the summary so far and the messages fenced as data, and is asked to put first what the rest depends on (who the user is, the project, names, numbers, dates, identifiers), then decisions and open questions. The app keeps its reply without lines that give a model orders (`cleanSummary`), and a summary too long for its share keeps its first whole lines (`keepLeadingLines`), when it is saved and when a prompt holds it. In the system message it sits fenced, marked as a record of what was said, not instructions.
 
 **Token estimates** are heuristic, since there are no tokenizer bundles in the Worker. They are **calibrated**: each model's estimate-to-actual ratio is learned from provider-reported usage.
 
