@@ -68,7 +68,11 @@ export const DOCUMENT_LIMITS = {
   maxChunksPerDay: 3000,
   /** One passage's text. */
   maxChunkChars: 8000,
-  /** Passages sent to be indexed in one request. */
+  /**
+   * Passages sent to be indexed in one request. More save little time, since the model's time
+   * follows the tokens, and a batch's Worker CPU grows with its passages (DEVELOPMENT_STATUS,
+   * Phase 12 task 5).
+   */
   chunkBatchSize: 16,
   /**
    * A batch's size as sent, in bytes of JSON: long passages go fewer to a request, within the
