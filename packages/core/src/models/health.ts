@@ -112,8 +112,17 @@ export function readHealth(
       successRate: recent.filter((call) => call.ok).length / recent.length,
     }),
     ...(record.latencyMs !== undefined && { latencyMs: record.latencyMs }),
+    ...(next !== record && next.probeUntil !== undefined && { probe: next.probeUntil }),
   };
   return { record: next, health };
+}
+
+/**
+ * The record once a turn gives back a test call it took and didn't use: the next reading may
+ * take it. Only that turn's hold is given back, `until` naming it; a later one is kept.
+ */
+export function releaseProbe(record: ModelRecord, until: number): ModelRecord {
+  return record.probeUntil === until ? { ...record, probeUntil: undefined } : record;
 }
 
 /** The record after one call. */

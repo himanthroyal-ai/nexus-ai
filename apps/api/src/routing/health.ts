@@ -1,9 +1,14 @@
 import type { ModelHealth, ModelQuota, ProviderId, Reservation } from '@nexus/core';
 import { log, serializeError } from '../log';
-import { COORDINATOR_NAME, type CallReport, type CoordinatorSnapshot } from './coordinator';
+import {
+  COORDINATOR_NAME,
+  type CallReport,
+  type CoordinatorSnapshot,
+  type HeldProbe,
+} from './coordinator';
 import { countedStub } from '../waits';
 
-export type { CallReport } from './coordinator';
+export type { CallReport, HeldProbe } from './coordinator';
 
 /** What the router knows of every model's health and limits when a turn begins. */
 export interface HealthSnapshot {
@@ -34,6 +39,20 @@ export interface ModelHealthStore {
   reserve(reservation: Reservation, traceId: string): Promise<boolean>;
   /** A lost report only delays a breaker, or leaves a call's reserve counted. */
   report(report: CallReport, traceId: string): Promise<void>;
+  /**
+   * Gives back the test calls a turn's snapshot took, once its calls are reported. A lost
+   * release holds the model back until the hold ends, as before (known issue 16).
+   */
+  release(probes: readonly HeldProbe[], traceId: string): Promise<void>;
+}
+
+/** The breakers' test calls a snapshot took: the turn gives back the ones it didn't use. */
+export function heldProbes(snapshot: HealthSnapshot): HeldProbe[] {
+  const probes: HeldProbe[] = [];
+  for (const [model, health] of snapshot.health) {
+    if (health.probe !== undefined) probes.push({ model, until: health.probe });
+  }
+  return probes;
 }
 
 /** For the offline test models: their outages are staged, and must not outlast the test. */
@@ -41,6 +60,7 @@ export const UNTRACKED_HEALTH: ModelHealthStore = {
   snapshot: () => Promise.resolve(NO_HEALTH),
   reserve: () => Promise.resolve(true),
   report: () => Promise.resolve(),
+  release: () => Promise.resolve(),
 };
 
 /**
@@ -115,6 +135,14 @@ export function coordinatorHealth(env: Cloudflare.Env): ModelHealthStore {
         await within(coordinator().report(report), WRITE_TIMEOUT_MS);
       } catch (error) {
         log('warn', 'model_health_unreported', { traceId, error: serializeError(error) });
+      }
+    },
+    async release(probes, traceId) {
+      if (probes.length === 0) return;
+      try {
+        await within(coordinator().release([...probes]), WRITE_TIMEOUT_MS);
+      } catch (error) {
+        log('warn', 'model_probe_unreleased', { traceId, error: serializeError(error) });
       }
     },
   };

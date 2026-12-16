@@ -14,7 +14,7 @@ import { log, serializeError } from '../log';
 import { largestLimits, modelCatalog } from '../providers';
 import { embedderFor } from '../providers/embeddings';
 import { rerankerFor } from '../providers/reranker';
-import { modelHealth } from '../routing/health';
+import { heldProbes, modelHealth } from '../routing/health';
 import { switchedOffModels } from '../routing/switches';
 import { coordinatorSearchState, webAccess, webPort } from '../web';
 import { findPassages, judgePassages, SEARCH_COUNT, type Retrieval } from './documents';
@@ -79,6 +79,8 @@ export class TurnRunner extends DurableObject {
     // Claimed before the first await, so a request that arrives meanwhile is refused.
     const turn = runningTurn();
     this.current = turn;
+    // The breakers' test calls the snapshot takes go back once the turn's calls are reported.
+    let releaseProbes = (): Promise<void> => Promise.resolve();
     try {
       const models = modelCatalog(this.env);
       const health = modelHealth(this.env);
@@ -118,6 +120,7 @@ export class TurnRunner extends DurableObject {
           : undefined,
         switchedOffModels(userDb(this.env, request.accessToken), request.traceId),
       ]);
+      releaseProbes = () => health.release(heldProbes(snapshot), request.traceId);
       // The search needs only the message and its embedding: it runs beside saving them.
       const searching =
         action.kind === 'send' && scope
@@ -206,10 +209,11 @@ export class TurnRunner extends DurableObject {
         reranker,
       };
       const settled = runTurn(deps, request, began, sink, turn.controller.signal);
-      this.ctx.waitUntil(this.settle(turn, settled, request.traceId, sink));
+      this.ctx.waitUntil(this.settle(turn, settled, request.traceId, sink, releaseProbes));
       return new Response(body, { headers: SSE_HEADERS });
     } catch (error) {
       this.finish(turn);
+      this.ctx.waitUntil(releaseProbes());
       return refusal(error, request.traceId);
     }
   }
@@ -224,6 +228,8 @@ export class TurnRunner extends DurableObject {
     // Claimed before the first await, so a request that arrives meanwhile is refused.
     const turn = runningTurn();
     this.current = turn;
+    // The breakers' test calls the snapshot takes go back once the turn's calls are reported.
+    let releaseProbes = (): Promise<void> => Promise.resolve();
     try {
       const models = modelCatalog(this.env);
       const health = modelHealth(this.env);
@@ -239,6 +245,7 @@ export class TurnRunner extends DurableObject {
         ),
         switchedOffModels(userDb(this.env, request.accessToken), request.traceId),
       ]);
+      releaseProbes = () => health.release(heldProbes(snapshot), request.traceId);
       const db = userDb(this.env, request.accessToken);
       const turns = turnRepo(db);
       const embedder = embedderFor(this.env);
@@ -275,10 +282,11 @@ export class TurnRunner extends DurableObject {
         reranker,
       };
       const settled = resumeTurn(deps, request, resumed, sink, turn.controller.signal);
-      this.ctx.waitUntil(this.settle(turn, settled, request.traceId, sink));
+      this.ctx.waitUntil(this.settle(turn, settled, request.traceId, sink, releaseProbes));
       return new Response(body, { headers: SSE_HEADERS });
     } catch (error) {
       this.finish(turn);
+      this.ctx.waitUntil(releaseProbes());
       return refusal(error, request.traceId);
     }
   }
@@ -323,16 +331,19 @@ export class TurnRunner extends DurableObject {
     settled: Promise<{ readonly followUp: Promise<void> }>,
     traceId: string,
     sink: { close(): void },
+    releaseProbes: () => Promise<void>,
   ): Promise<void> {
     try {
       const result = await settled;
       this.finish(turn);
-      // The health report and the rolling summary come after the answer, off its path.
-      this.ctx.waitUntil(result.followUp);
+      // The health report and the rolling summary come after the answer, off its path; the
+      // test calls the turn took and didn't use go back once its calls are reported.
+      this.ctx.waitUntil(result.followUp.finally(releaseProbes));
     } catch (error) {
       this.finish(turn);
       log('error', 'turn_crashed', { traceId, error: serializeError(error) });
       sink.close();
+      this.ctx.waitUntil(releaseProbes());
     }
   }
 

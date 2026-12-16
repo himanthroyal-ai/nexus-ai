@@ -1,4 +1,4 @@
-import { MESSAGE_TOO_LONG } from '@nexus/core';
+import { BREAKER, MESSAGE_TOO_LONG } from '@nexus/core';
 import {
   createSseParser,
   ErrorEnvelopeSchema,
@@ -15,7 +15,7 @@ import { IMAGES_NOT_FOUND } from '../src/db/turn-repo';
 import { TOO_FAST_MESSAGE } from '../src/routes/messages';
 import { BUSY_MESSAGE } from '../src/turn/runner';
 import { NO_VISION_MODEL } from '../src/turn/turn';
-import { resetModelHealth } from './helpers/health';
+import { coordinator, resetModelHealth } from './helpers/health';
 import { USER_AGENT } from '../src/web/http';
 import {
   createTestKeys,
@@ -515,6 +515,56 @@ describe('POST /api/v1/conversations/{id}/messages', () => {
       code: 'quota_exhausted',
       message: 'You have used today’s free messages. They reset at midnight UTC.',
       retryable: false,
+    });
+  });
+
+  describe("a breaker's test call the turn took and didn't use (known issue 16)", () => {
+    // The side model, whose breaker is ready for its test call: the turn's snapshot takes it,
+    // and the answer is written by another model.
+    const SIDE = 'groq:openai/gpt-oss-20b';
+
+    async function readyForProbe(): Promise<void> {
+      const long = Date.now() - BREAKER.cooldownMs - 1_000;
+      const failed = { model: SIDE, outcome: 'failed', at: long };
+      await coordinator().report({ calls: [failed, failed, failed], settlements: [] });
+    }
+
+    /** Whether another turn may take the test call, once the turn's later work is done. */
+    async function givenBack(): Promise<boolean> {
+      for (let tries = 0; tries < 100; tries += 1) {
+        const { models } = await coordinator().snapshot(['groq'], false);
+        if (models.find((reading) => reading.id === SIDE)?.health.breaker === 'half_open') {
+          return true;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return false;
+    }
+
+    it('gives it back once the answer is saved', async () => {
+      await readyForProbe();
+      const conversationId = crypto.randomUUID();
+      const requests = interceptFetch(backend(conversationId));
+
+      const list = await events(await send(conversationId)).rest();
+
+      expect(list[0]).toMatchObject({ type: 'meta', model: { id: 'groq:openai/gpt-oss-120b' } });
+      expect(list.at(-1)).toEqual({ type: 'done', status: 'complete' });
+      expect(requests.filter((request) => request.url.href === GROQ_URL)).toHaveLength(1);
+      expect(await givenBack()).toBe(true);
+    });
+
+    it('gives it back when the turn cannot start', async () => {
+      await readyForProbe();
+      const conversationId = crypto.randomUUID();
+      interceptFetch(
+        backend(conversationId, {
+          begin: () => json({ code: 'P0001', message: 'daily_limit_reached' }, { status: 400 }),
+        }),
+      );
+
+      expect((await send(conversationId)).status).toBe(429);
+      expect(await givenBack()).toBe(true);
     });
   });
 

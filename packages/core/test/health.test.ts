@@ -5,6 +5,7 @@ import {
   EMPTY_RECORD,
   readHealth,
   recordCall,
+  releaseProbe,
   type CallResult,
   type ModelRecord,
 } from '../src/models';
@@ -91,6 +92,50 @@ describe('the circuit breaker', () => {
     const taken = readHealth(open, NOW + BREAKER.cooldownMs).record;
     const expired = NOW + BREAKER.cooldownMs + BREAKER.probeLeaseMs;
     expect(readHealth(taken, expired).health.breaker).toBe('half_open');
+  });
+
+  it('names the probe only to the reading that took it', () => {
+    const open = replay([failed(NOW), failed(NOW), failed(NOW)]);
+    const ready = NOW + BREAKER.cooldownMs;
+    const first = readHealth(open, ready);
+    expect(first.health.probe).toBe(ready + BREAKER.probeLeaseMs);
+    expect(readHealth(first.record, ready + 1_000).health.probe).toBeUndefined();
+    expect(readHealth(open, NOW + 1).health.probe).toBeUndefined();
+    expect(readHealth(replay([ok(NOW)]), NOW).health.probe).toBeUndefined();
+  });
+
+  it('gives an unused probe back, so the next reading takes it at once (Phase 12)', () => {
+    const open = replay([failed(NOW), failed(NOW), failed(NOW)]);
+    const ready = NOW + BREAKER.cooldownMs;
+    const first = readHealth(open, ready);
+    const given = releaseProbe(first.record, first.health.probe ?? 0);
+    expect(given.probeUntil).toBeUndefined();
+    expect(given.open).toEqual(open.open);
+    const next = readHealth(given, ready + 1_000);
+    expect(next.health.breaker).toBe('half_open');
+    expect(next.health.probe).toBe(ready + 1_000 + BREAKER.probeLeaseMs);
+  });
+
+  it("keeps a later turn's probe when an earlier one gives back its own", () => {
+    const open = replay([failed(NOW), failed(NOW), failed(NOW)]);
+    const ready = NOW + BREAKER.cooldownMs;
+    const first = readHealth(open, ready);
+    // The first hold ran out, and a second turn took the probe.
+    const second = readHealth(first.record, ready + BREAKER.probeLeaseMs);
+    expect(second.health.breaker).toBe('half_open');
+    const kept = releaseProbe(second.record, first.health.probe ?? 0);
+    expect(kept).toBe(second.record);
+    expect(readHealth(kept, ready + BREAKER.probeLeaseMs + 1).health.breaker).toBe('open');
+  });
+
+  it('changes nothing when the probe already reported', () => {
+    const open = replay([failed(NOW), failed(NOW), failed(NOW)]);
+    const ready = NOW + BREAKER.cooldownMs;
+    const first = readHealth(open, ready);
+    const closed = recordCall(first.record, ok(ready + 500, 300));
+    expect(releaseProbe(closed, first.health.probe ?? 0)).toBe(closed);
+    const reopened = recordCall(first.record, failed(ready + 500));
+    expect(releaseProbe(reopened, first.health.probe ?? 0)).toBe(reopened);
   });
 
   it('waits twice as long after each failed probe, up to five minutes', () => {

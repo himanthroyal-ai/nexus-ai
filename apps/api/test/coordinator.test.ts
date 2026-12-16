@@ -11,7 +11,12 @@ import {
 } from '@nexus/core';
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { coordinatorHealth, NO_HEALTH, SNAPSHOT_TIMEOUT_MS } from '../src/routing/health';
+import {
+  coordinatorHealth,
+  heldProbes,
+  NO_HEALTH,
+  SNAPSHOT_TIMEOUT_MS,
+} from '../src/routing/health';
 import { coordinator, resetModelHealth } from './helpers/health';
 
 const GROQ = 'groq:openai/gpt-oss-120b';
@@ -90,6 +95,57 @@ describe('ModelCoordinator: health', () => {
     // A peek while the probe is out sees it out.
     const [peek] = (await coordinator().snapshot(BOTH, false)).models;
     expect(peek?.health.breaker).toBe('open');
+  });
+
+  it('names the probe to the turn that took it, and to no peek (Phase 12)', async () => {
+    const long = Date.now() - BREAKER.cooldownMs - 1_000;
+    await report([failed(long), failed(long), failed(long)]);
+    const [peek] = (await coordinator().snapshot(BOTH, false)).models;
+    expect(peek?.health).toEqual({ breaker: 'half_open', successRate: 0 });
+    const [turn] = (await coordinator().snapshot(BOTH)).models;
+    expect(turn?.health.probe).toBeGreaterThan(Date.now());
+    const [other] = (await coordinator().snapshot(BOTH)).models;
+    expect(other?.health).toEqual({ breaker: 'open', successRate: 0 });
+  });
+
+  it('gives an unused probe back, so the next turn takes it at once (known issue 16)', async () => {
+    const long = Date.now() - BREAKER.cooldownMs - 1_000;
+    await report([failed(long), failed(long), failed(long)]);
+    const [turn] = (await coordinator().snapshot(BOTH)).models;
+    const until = turn?.health.probe ?? 0;
+    expect((await coordinator().snapshot(BOTH)).models[0]?.health.breaker).toBe('open');
+
+    await coordinator().release([{ model: GROQ, until }]);
+    const [next] = (await coordinator().snapshot(BOTH)).models;
+    expect(next?.health.breaker).toBe('half_open');
+    // Only once: the next turn holds it now.
+    expect((await coordinator().snapshot(BOTH)).models[0]?.health.breaker).toBe('open');
+  });
+
+  it("keeps another turn's probe when a turn gives back one that has run out", async () => {
+    const long = Date.now() - BREAKER.cooldownMs - 1_000;
+    await report([failed(long), failed(long), failed(long)]);
+    await coordinator().snapshot(BOTH);
+    const stale = Date.now() - 1;
+    await coordinator().release([{ model: GROQ, until: stale }]);
+    expect((await coordinator().snapshot(BOTH)).models[0]?.health.breaker).toBe('open');
+  });
+
+  it('changes nothing when the probe reported first, or the release is unreadable', async () => {
+    const long = Date.now() - BREAKER.cooldownMs - 1_000;
+    await report([failed(long), failed(long), failed(long)]);
+    const [turn] = (await coordinator().snapshot(BOTH)).models;
+    const until = turn?.health.probe ?? 0;
+    // The probe failed: the breaker waits twice as long, and giving it back changes nothing.
+    await report([failed(Date.now())]);
+    await coordinator().release([{ model: GROQ, until }]);
+    expect((await coordinator().snapshot(BOTH)).models[0]?.health.breaker).toBe('open');
+    await coordinator().release('nonsense');
+    await coordinator().release([
+      { model: '', until: -1 },
+      { model: 'unknown:model', until },
+    ]);
+    expect((await coordinator().snapshot(BOTH)).models.map((entry) => entry.id)).toEqual([GROQ]);
   });
 
   it('holds a rate-limited model back until the provider’s reset', async () => {
@@ -244,6 +300,20 @@ describe('coordinatorHealth', () => {
     expect((await store.snapshot('trace', available)).health.get(GROQ)?.breaker).toBe('open');
   });
 
+  it("gives back the probes a turn's snapshot took (Phase 12)", async () => {
+    const store = coordinatorHealth(env);
+    const long = Date.now() - BREAKER.cooldownMs - 1_000;
+    await store.report({ calls: [failed(long), failed(long), failed(long)], settlements: [] }, 't');
+    expect(heldProbes(NO_HEALTH)).toEqual([]);
+    const turn = await store.snapshot('trace', available);
+    const probes = heldProbes(turn);
+    expect(probes).toEqual([{ model: GROQ, until: turn.health.get(GROQ)?.probe }]);
+    expect(heldProbes(await store.snapshot('trace', available))).toEqual([]);
+
+    await store.release(probes, 'trace');
+    expect((await store.snapshot('trace', available)).health.get(GROQ)?.breaker).toBe('half_open');
+  });
+
   it('reserves a call, and says when the reservation was recorded', async () => {
     const store = coordinatorHealth(env);
     expect(await store.reserve(reservation('t:0', 1_000, 1_000), 'trace')).toBe(true);
@@ -268,11 +338,15 @@ describe('coordinatorHealth', () => {
     await expect(
       store.report({ calls: [failed(Date.now())], settlements: [] }, 'trace'),
     ).resolves.toBeUndefined();
+    await expect(
+      store.release([{ model: GROQ, until: Date.now() }], 'trace'),
+    ).resolves.toBeUndefined();
     const events = warn.mock.calls.map((call) => JSON.stringify(call[0]));
     for (const event of [
       'model_health_unread',
       'model_quota_unreserved',
       'model_health_unreported',
+      'model_probe_unreleased',
     ]) {
       expect(events.some((line) => line.includes(event))).toBe(true);
     }

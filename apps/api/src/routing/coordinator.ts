@@ -9,6 +9,7 @@ import {
   readHealth,
   readQuota,
   readSearchProvider,
+  releaseProbe,
   SEARCH_PROVIDER_IDS,
   type CallResult,
   type ModelHealth,
@@ -38,6 +39,12 @@ export interface CoordinatorSnapshot {
   readonly models: readonly ModelReading[];
   /** The share of today's free allowance unused, 0 to 1: fair-share caps shrink with it. */
   readonly capacityLeft: number;
+}
+
+/** A breaker's test call a turn took with its snapshot: when its hold ends names it. */
+export interface HeldProbe {
+  readonly model: string;
+  readonly until: number;
 }
 
 /** What a turn reports once its calls have ended. */
@@ -80,6 +87,11 @@ const ReservationSchema = z.object({
 const SettlementSchema = ReservationSchema.extend({
   reserved: z.object({ inputTokens: Tokens, outputTokens: Tokens }).optional(),
 });
+const HeldProbeSchema = z.object({
+  model: z.string().min(1).max(128),
+  until: z.number().int().nonnegative(),
+});
+
 const ReportSchema = z.object({
   calls: z.array(z.unknown()).optional(),
   settlements: z.array(z.unknown()).optional(),
@@ -144,7 +156,9 @@ export class ModelCoordinator extends DurableObject {
         if (read.record !== record && probe !== false) {
           kv.put(`${HEALTH_PREFIX}${id}`, read.record);
         }
-        reading = read.health;
+        // A reading that leaves the probe holds none, and has none to give back.
+        const { probe: held, ...peek } = read.health;
+        reading = probe === false || held === undefined ? peek : read.health;
       }
       const quota = this.quota(id, record, usage, pools, now);
       models.push({ id, health: reading, ...(quota && { quota }) });
@@ -174,6 +188,24 @@ export class ModelCoordinator extends DurableObject {
       }
     }
     this.applyUsage([], valid(SettlementSchema, parsed.data.settlements));
+  }
+
+  /**
+   * Gives back the test calls a turn took with its snapshot, once its calls have been reported:
+   * a probe the turn used has reported already, and this changes nothing for it. One the turn
+   * didn't use (it answered with another model, or never started) goes to the next reading,
+   * instead of holding the model back from every turn until its hold ends (known issue 16).
+   */
+  release(probes: unknown): void {
+    if (!Array.isArray(probes)) return;
+    const kv = this.ctx.storage.kv;
+    for (const { model, until } of valid(HeldProbeSchema, probes)) {
+      const key = `${HEALTH_PREFIX}${model}`;
+      const record = kv.get<ModelRecord>(key);
+      if (!record) continue;
+      const released = releaseProbe(record, until);
+      if (released !== record) kv.put(key, released);
+    }
   }
 
   /**

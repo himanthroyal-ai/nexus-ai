@@ -131,6 +131,11 @@ export interface ModelHealth {
   readonly successRate?: number;
   /** Recent typical time to the first token. */
   readonly latencyMs?: number;
+  /**
+   * Set when this reading took the breaker's one test call: when its hold ends, which also names
+   * it, so a turn that answers with another model can give it back (Phase 12).
+   */
+  readonly probe?: number;
 }
 
 /** What the router knows of a model's free quota (quota.ts). */
