@@ -244,6 +244,7 @@ _Last updated: 2026-12-16_
     - **Checked live:** this build's picture check passed on real Workers AI (Gemma 4 named the colour), and its call closed the stuck breaker. Then all 8 of Phase 8's live checks passed on Phase 8's own commit, which was merged (pull request #11).
     - **Left as it is (known issue 16):** a turn still takes a breaker's test call when it reads it, even if it then answers with another model.
     - **Full checks after the fix:** `pnpm check` passes (API 806 tests; the rest as above).
+  - **Before the pull request** (2026-12-16, after known issue 15's fix): `pnpm check` passes (shared 49, core 1,116, eval 80, API 806, web 721 tests, and the licence check). Database: 662 tests pass (28 files). The full end-to-end run: 313 passed, 38 skipped by design, 0 failed, with no error-level server logs. gitleaks over the whole history (58 commits): no leaks.
 
 **Phase 9 — Advanced frontend: complete, waiting to merge once CI passes** (started and finished 2026-12-15, on your go-ahead to carry on while Phase 8's last live checks wait; branch `phase-9-advanced-frontend`, which starts from Phase 8's). You approved merging it overnight once Phase 8's live checks passed, which they did on 2026-12-16. The screens the design still lacks, the ⌘K palette, every screen's empty, loading, error, quota and offline states, and checks of every screen's accessibility and look in both themes. Tasks, each to be verified on its own:
 
