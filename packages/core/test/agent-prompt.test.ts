@@ -17,6 +17,10 @@ describe('agentRules', () => {
     expect(agentRules(nonce, ['save_memory', 'search_documents'])).toContain(
       'When the user asks you to remember something, save it with save_memory',
     );
+    // Phase 10, known issue 15: "Remember the X" means save it, and the save asks the user.
+    expect(agentRules(nonce, ['save_memory'])).toContain(
+      "call save_memory in this same turn. Don't ask whether to save it first",
+    );
     expect(agentRules(nonce, ['calculator'])).not.toContain('save_memory');
     expect(agentRules(nonce)).not.toContain('save_memory');
   });

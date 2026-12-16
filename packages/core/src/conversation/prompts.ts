@@ -8,7 +8,7 @@ export const PROMPT_IDS = {
   chat: 'chat.system@4',
   title: 'title@1',
   summary: 'summary@1',
-  agent: 'agent.rules@3',
+  agent: 'agent.rules@4',
   research: 'research.rules@1',
 } as const;
 

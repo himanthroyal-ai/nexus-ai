@@ -17,11 +17,16 @@ export function agentRules(nonce: string, offered: readonly string[] = []): stri
     '- A tool that changes something asks the user first: they see exactly what it will do, ' +
       'and approve or deny it. Call one only when the user asked for what it does.',
     // Asked to "remember the check-in time", models answered with the time and saved nothing.
+    // Measured in Phase 10 (known issue 15): 6 of 10 such requests answered, two of them asking
+    // whether to save, so the rule says what "remember the X" means (agent.rules@4).
     ...(offered.includes('save_memory')
       ? [
           '- When the user asks you to remember something, save it with save_memory, after ' +
             'looking it up if it is in their documents: only a saved memory lasts beyond this ' +
             "conversation, and saying you'll remember saves nothing.",
+          '- "Remember the X" (a date, a time, a number, a name) asks you to save X, not only ' +
+            "to tell it: find it, then call save_memory in this same turn. Don't ask whether " +
+            'to save it first: the user approves or denies the save itself.',
         ]
       : []),
     "- If a call fails, read why, then fix the call or try another way. Don't make the same " +

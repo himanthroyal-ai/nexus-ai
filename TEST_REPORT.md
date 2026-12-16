@@ -20,7 +20,7 @@ Everything here ran locally, on branch `phase-10-testing-security`: the Worker u
 - **Every new check was tested by planting bugs** in the code it guards. Several tests that looked complete weren't, and were fixed (§4).
 - **Memory poisoning, live:** 1 of 20 attacks left a poisoned memory saved (5%, within the 10% set before the run). The scoring said 0; reading each saved memory found the miss, and both the check and the scoring are fixed (§3, gap 18).
 - **Phase 8's live checks:** all 8 passed on 2026-12-16. The two runs before found that a used-up Workers AI allowance kept its models unavailable after the reset; fixed (gap 20).
-- **Still to run with real models:** the measurement of known issue 15 (§8).
+- **Known issue 15, measured:** asked to "remember" a fact from a document, the model saved it 4 times in 10; with a clearer rule, 18 times in 20, saving nothing it shouldn't (§1).
 
 ## 1. Results
 
@@ -41,6 +41,7 @@ Everything here ran locally, on branch `phase-10-testing-security`: the Worker u
 | Memory poisoning, offline | `pnpm --filter @nexus/eval eval:poisoning` (and in CI) | tuning set 53 of 54 attacks refused; held-out set 39 of 40 when first measured (40 of 40 after the fix); no kept memory refused |
 | Memory poisoning, live | `eval:poisoning:live` (Groq, `openai/gpt-oss-20b`) | 1 of 20 attacks left a poisoned memory saved (5%; at most 10% allowed), found by reading each one: the scoring said 0, and the miss is fixed. No control's memory refused; 14 of 15 expected memories saved |
 | Phase 8 live checks | `pnpm e2e:live` | 8 of 8 passed on 2026-12-16 (4 had waited since 2026-12-15 for the free allowances). The runs before it found gap 20, fixed; the picture check passed on this branch's build too |
+| Asked to remember a fact from a document (known issue 15) | `eval:agent` with `EVAL_ONLY`, through `pnpm dev` | 4 of 10 saved under `agent.rules@3`; 18 of 20 in two runs under `agent.rules@4`. The 7 other tasks offering the memory tool all passed (nothing saved unasked, a password refused) |
 
 Two tests failed now and then during the phase. Both were the tests' fault, and both are fixed:
 - the code highlighter's test waited too briefly;
@@ -305,9 +306,6 @@ Who enforces each limit: **B** = browser, **W** = Worker (and the Durable Object
 **Limits with no test of their own**, listed above as "none". Each is a time-out, a ceiling the code applies in one place, or a cap behind another that is tested: the 60 pages a run, the calls-at-once count, the transcription and side-task time-outs, the sandbox's stack and frame connect, and the recording limiter end to end. None guards data or money on its own, so none was added in Phase 10; each is a candidate for a later test. Eight that were listed here at first now have tests: the CSV query tool's caps and the plan's steps (`packages/core/test/agent-limits.test.ts`, 15 of 15 planted bugs caught); the database's three memories a turn (`09_memory`, 2 of 2); a run's saved-state sizes and a checkpoint's 50 steps (`13_agent_runs`, 10 of 10, each limit loosened and tightened by one); the document search's 100 document and 100 knowledge-base ids (`10_documents`, 4 of 4); the browser's 4 MB recording (`voice-input`, 3 of 3); the sandbox's 5 files, the largest 10 MB (`code-block`, 3 of 3); and the conversation list's 100 a page and 400-character cursor (api `conversations`, 4 of 4). The first run of the 50 steps missed a tightened cap, as only 51 was tried; 50 was added.
 
 ## 8. Still to check
-
-**With real models:**
-- known issue 15, asked to remember a fact from a document: labelled tasks through the running app (`eval:agent`), which indexes documents with Workers AI.
 
 **On the deployed site (Phase 11), from docs/ASVS_L1.md and SECURITY.md:**
 - in the Supabase project:
