@@ -74,6 +74,24 @@ describe('ModelCoordinator: health', () => {
     expect(after?.health).toMatchObject({ breaker: 'closed', latencyMs: 400 });
   });
 
+  it('leaves the probe for a turn when a reading calls no model (Phase 10)', async () => {
+    const long = Date.now() - BREAKER.cooldownMs - 1_000;
+    await report([failed(long), failed(long), failed(long)]);
+    // The picker and the usage meter: the model is ready for its probe, and stays so.
+    for (let reading = 0; reading < 3; reading += 1) {
+      const [peek] = (await coordinator().snapshot(BOTH, false)).models;
+      expect(peek?.health.breaker).toBe('half_open');
+    }
+    // The next turn takes it, and only that one.
+    const [turn] = (await coordinator().snapshot(BOTH)).models;
+    const [other] = (await coordinator().snapshot(BOTH)).models;
+    expect(turn?.health.breaker).toBe('half_open');
+    expect(other?.health.breaker).toBe('open');
+    // A peek while the probe is out sees it out.
+    const [peek] = (await coordinator().snapshot(BOTH, false)).models;
+    expect(peek?.health.breaker).toBe('open');
+  });
+
   it('holds a rate-limited model back until the provider’s reset', async () => {
     const now = Date.now();
     await report([{ model: GROQ, outcome: 'rate_limited', at: now, retryAfterMs: 60_000 }]);
@@ -213,6 +231,17 @@ describe('coordinatorHealth', () => {
     expect(snapshot.quota.get('groq:openai/gpt-oss-20b')?.exhaustedUntil).toBe(now + 9_000);
     expect(snapshot.quota.has(GROQ)).toBe(false);
     expect(snapshot.capacityLeft).toBe(1);
+  });
+
+  it('takes the probe for a turn, and leaves it when asked to (Phase 10)', async () => {
+    const store = coordinatorHealth(env);
+    const long = Date.now() - BREAKER.cooldownMs - 1_000;
+    await store.report({ calls: [failed(long), failed(long), failed(long)], settlements: [] }, 't');
+    const peek = await store.snapshot('trace', available, { probe: false });
+    expect(peek.health.get(GROQ)?.breaker).toBe('half_open');
+    const turn = await store.snapshot('trace', available);
+    expect(turn.health.get(GROQ)?.breaker).toBe('half_open');
+    expect((await store.snapshot('trace', available)).health.get(GROQ)?.breaker).toBe('open');
   });
 
   it('reserves a call, and says when the reservation was recorded', async () => {

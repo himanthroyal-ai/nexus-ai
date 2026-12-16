@@ -119,9 +119,11 @@ function valid<T>(schema: z.ZodType<T>, items: readonly unknown[] | undefined): 
 export class ModelCoordinator extends DurableObject {
   /**
    * Every model with a record, as one route sees it now, and the share of today's allowance
-   * left across `available` providers. A breaker ready for its probe hands it to this reading.
+   * left across `available` providers. A breaker ready for its probe hands it to this reading,
+   * unless `probe` is false: a reading that never calls a model (the picker, the usage meter)
+   * sees the breaker as half open but leaves the probe for a turn (Phase 10).
    */
-  snapshot(available: readonly unknown[] = []): CoordinatorSnapshot {
+  snapshot(available: readonly unknown[] = [], probe: unknown = true): CoordinatorSnapshot {
     const now = Date.now();
     const kv = this.ctx.storage.kv;
     const health = this.records<ModelRecord>(HEALTH_PREFIX);
@@ -139,7 +141,9 @@ export class ModelCoordinator extends DurableObject {
       let reading: ModelHealth = { breaker: 'closed' };
       if (record) {
         const read = readHealth(record, now);
-        if (read.record !== record) kv.put(`${HEALTH_PREFIX}${id}`, read.record);
+        if (read.record !== record && probe !== false) {
+          kv.put(`${HEALTH_PREFIX}${id}`, read.record);
+        }
         reading = read.health;
       }
       const quota = this.quota(id, record, usage, pools, now);

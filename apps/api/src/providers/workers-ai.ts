@@ -96,7 +96,10 @@ export function workersAiError(error: unknown, now: number): ChatModelError {
   const options = { providerCode, cause: error };
   switch (providerCode) {
     case '3036':
-      // The account's free neurons are used up until midnight UTC; nothing is billed.
+    case '4006':
+      // The account's free neurons are used up until midnight UTC; nothing is billed. The
+      // documentation lists 3036; the binding answers 4006 ("you have used up your daily free
+      // allocation of 10,000 neurons", seen on 2026-12-15).
       return new ChatModelError('rate_limited', 'Workers AI’s free daily allowance is used up', {
         ...options,
         retryAfterMs: untilMidnightUtc(now),

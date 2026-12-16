@@ -114,7 +114,8 @@ export function adminRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
     const choices = modelChoices(c.env);
     const db = userDb(c.env, user.accessToken);
     const [snapshot, switches, stats, size] = await Promise.all([
-      modelHealth(c.env).snapshot(traceId, choices.available),
+      // The overview calls no model, so it leaves a breaker's probe for the next turn.
+      modelHealth(c.env).snapshot(traceId, choices.available, { probe: false }),
       db.from('model_switches').select('model_id, enabled, changed_at'),
       db.rpc('admin_model_stats', { p_days: days }),
       db.rpc('admin_database_size'),

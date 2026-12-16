@@ -1,4 +1,11 @@
-import { MODELS, QUOTA, type ModelHealth, type ModelQuota, type ProviderId } from '@nexus/core';
+import {
+  BREAKER,
+  MODELS,
+  QUOTA,
+  type ModelHealth,
+  type ModelQuota,
+  type ProviderId,
+} from '@nexus/core';
 import {
   DailyUsageSchema,
   ErrorEnvelopeSchema,
@@ -21,7 +28,7 @@ import {
   USER_ID,
   type TestKeys,
 } from './helpers/auth';
-import { resetModelHealth } from './helpers/health';
+import { coordinator, resetModelHealth } from './helpers/health';
 
 let keys: TestKeys;
 let token: string;
@@ -50,6 +57,22 @@ function call(path: string, init: { method?: string; body?: unknown } = {}) {
     },
     env,
   );
+}
+
+/** Opens a model's breaker with failures long enough ago that it is ready for its probe. */
+function failedLongAgo(model: string) {
+  const at = Date.now() - BREAKER.cooldownMs - 1_000;
+  const failed = { model, outcome: 'failed' as const, at };
+  return coordinatorHealth(env).report(
+    { calls: [failed, failed, failed], settlements: [] },
+    TRACE_ID,
+  );
+}
+
+/** The breaker as the next turn would see it: a turn's reading takes the probe. */
+async function nextTurnSees(model: string) {
+  const { models } = await coordinator().snapshot(['groq']);
+  return models.find((reading) => reading.id === model)?.health.breaker;
 }
 
 /** Uses up a model's free tokens for the day, as calls an hour ago would have. */
@@ -179,6 +202,24 @@ describe('GET /api/v1/models', () => {
     expect(preferences?.headers.get('authorization')).toBe(`Bearer ${token}`);
   });
 
+  it('shows a model ready for its test call, and leaves the call to a turn (Phase 10)', async () => {
+    interceptFetch((request) =>
+      request.url.pathname === '/rest/v1/user_preferences'
+        ? json({ allow_training_providers: false })
+        : request.url.pathname === '/rest/v1/model_switches'
+          ? json([])
+          : unexpected(request),
+    );
+    await failedLongAgo(GROQ);
+
+    // Opened twice, the picker shows it ready both times: it never took the probe.
+    for (let opened = 0; opened < 2; opened += 1) {
+      const { models } = ModelListSchema.parse(await (await call('/models')).json());
+      expect(models.find((model) => model.id === GROQ)?.status).toBe('ready');
+    }
+    expect(await nextTurnSees(GROQ)).toBe('half_open');
+  });
+
   it('reads the switches as the user, and blocks a model switched off', async () => {
     const requests = interceptFetch((request) =>
       request.url.pathname === '/rest/v1/user_preferences'
@@ -242,6 +283,13 @@ describe('GET /api/v1/me/usage', () => {
     expect(requests[0]?.headers.get('authorization')).toBe(`Bearer ${token}`);
   });
 
+  it('leaves a breaker’s test call to a turn (Phase 10)', async () => {
+    fakeCount({ messages: 12, cap: 40, full_cap: 40 });
+    await failedLongAgo(GROQ);
+    expect((await call('/me/usage')).status).toBe(200);
+    expect(await nextTurnSees(GROQ)).toBe('half_open');
+  });
+
   it('asks for the cap with the share of today’s free capacity left', async () => {
     const requests = fakeCount({ messages: 12, cap: 10, full_cap: 40 });
     await useUpDay(GROQ);
@@ -274,6 +322,15 @@ describe('GET /api/v1/me/usage/history', () => {
       pictures: 40,
     },
   };
+
+  it('leaves a breaker’s test call to a turn (Phase 10)', async () => {
+    interceptFetch((request) =>
+      request.url.pathname === '/rest/v1/rpc/my_usage' ? json(ROW) : unexpected(request),
+    );
+    await failedLongAgo(GROQ);
+    expect((await call('/me/usage/history')).status).toBe(200);
+    expect(await nextTurnSees(GROQ)).toBe('half_open');
+  });
 
   it('returns the days and the limits, read as the user, for 30 days', async () => {
     const requests = interceptFetch((request) =>

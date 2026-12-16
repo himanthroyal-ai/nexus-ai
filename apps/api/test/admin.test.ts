@@ -1,4 +1,4 @@
-import { MODELS, QUOTA } from '@nexus/core';
+import { BREAKER, MODELS, QUOTA } from '@nexus/core';
 import { LATEST_EVALUATIONS } from '@nexus/eval/latest';
 import {
   AdminOverviewSchema,
@@ -24,7 +24,7 @@ import {
   type RecordedRequest,
   type TestKeys,
 } from './helpers/auth';
-import { resetModelHealth } from './helpers/health';
+import { coordinator, resetModelHealth } from './helpers/health';
 
 let keys: TestKeys;
 let admin: string;
@@ -238,6 +238,20 @@ describe('GET /api/v1/admin', () => {
       const response = await call('');
       expect(response.status, failing).toBe(403);
     }
+  });
+
+  it('shows a breaker ready for its test call, and leaves the call to a turn (Phase 10)', async () => {
+    database({});
+    const at = Date.now() - BREAKER.cooldownMs - 1_000;
+    const failed = { model: GROQ, outcome: 'failed' as const, at };
+    await coordinatorHealth(env).report({ calls: [failed, failed, failed], settlements: [] }, 't');
+
+    for (let opened = 0; opened < 2; opened += 1) {
+      const overview = AdminOverviewSchema.parse(await (await call('')).json());
+      expect(overview.models.find((model) => model.id === GROQ)?.breaker).toBe('half_open');
+    }
+    const { models } = await coordinator().snapshot(['groq']);
+    expect(models.find((reading) => reading.id === GROQ)?.health.breaker).toBe('half_open');
   });
 
   it('refuses a reply that breaks the contract', async () => {

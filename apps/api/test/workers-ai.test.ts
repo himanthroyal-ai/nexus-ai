@@ -266,6 +266,10 @@ describe('workersAiModel: errors', () => {
 
   it.each([
     ['3036: you have used up your daily free allocation of 10,000 neurons', 'rate_limited'],
+    [
+      'AiError: 4006: you have used up your daily free allocation of 10,000 neurons',
+      'rate_limited',
+    ],
     ['InferenceUpstreamError: 3040: Capacity temporarily exceeded', 'unavailable'],
     ['3007: Request timeout', 'timeout'],
     ['3006: Request is too large', 'invalid_request'],
@@ -293,6 +297,18 @@ describe('workersAiModel: errors', () => {
     );
     expect(error).toMatchObject({ code: 'rate_limited', providerCode: '3036' });
     expect(error.retryAfterMs).toBe(3.5 * 60 * 60 * 1000);
+  });
+
+  it('waits for midnight UTC on the code the binding really sends, 4006 (Phase 10)', () => {
+    const error = workersAiError(
+      new Error(
+        '4006: you have used up your daily free allocation of 10,000 neurons, please upgrade to ' +
+          "Cloudflare's Workers Paid plan if you would like to continue usage.",
+      ),
+      Date.UTC(2026, 11, 15, 1, 20),
+    );
+    expect(error).toMatchObject({ code: 'rate_limited', providerCode: '4006' });
+    expect(error.retryAfterMs).toBe((22 * 60 + 40) * 60 * 1000);
   });
 
   it('keeps the error code for the logs, and nothing when there is none', () => {

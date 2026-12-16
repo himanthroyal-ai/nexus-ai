@@ -20,8 +20,15 @@ export const NO_HEALTH: HealthSnapshot = { health: new Map(), quota: new Map(), 
  * and report what their calls did (ARCHITECTURE §7). None of it ever fails a turn.
  */
 export interface ModelHealthStore {
-  /** Without a reading in time, every model counts as healthy, with its whole allowance. */
-  snapshot(traceId: string, available: ReadonlySet<ProviderId>): Promise<HealthSnapshot>;
+  /**
+   * Without a reading in time, every model counts as healthy, with its whole allowance. Only a
+   * turn takes a breaker's probe: a reading that calls no model passes `{ probe: false }`.
+   */
+  snapshot(
+    traceId: string,
+    available: ReadonlySet<ProviderId>,
+    options?: { readonly probe?: boolean },
+  ): Promise<HealthSnapshot>;
   /** True once the reservation is recorded; false when it may not have been. */
   reserve(reservation: Reservation, traceId: string): Promise<boolean>;
   /** A lost report only delays a breaker, or leaves a call's reserve counted. */
@@ -79,10 +86,13 @@ export function coordinatorHealth(env: Cloudflare.Env): ModelHealthStore {
   const coordinator = () =>
     env.MODEL_COORDINATOR.get(env.MODEL_COORDINATOR.idFromName(COORDINATOR_NAME));
   return {
-    async snapshot(traceId, available) {
+    async snapshot(traceId, available, options) {
       try {
         return toSnapshot(
-          await within(coordinator().snapshot([...available]), SNAPSHOT_TIMEOUT_MS),
+          await within(
+            coordinator().snapshot([...available], options?.probe ?? true),
+            SNAPSHOT_TIMEOUT_MS,
+          ),
         );
       } catch (error) {
         log('warn', 'model_health_unread', { traceId, error: serializeError(error) });

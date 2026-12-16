@@ -495,6 +495,7 @@ describe('POST /api/v1/documents/{id}/chunks', () => {
 
   it.each([
     ['3036: daily free allocation exceeded', 429, 'quota_exhausted', INDEXING_PAUSED],
+    ['4006: you have used up your daily free allocation', 429, 'quota_exhausted', INDEXING_PAUSED],
     ['3040: out of capacity', 503, 'provider_unavailable', INDEXING_UNAVAILABLE],
   ])('ends the claim when embedding fails (%s)', async (failure, status, code, message) => {
     const ai: WorkersAiBinding = { run: () => Promise.reject(new Error(failure)) };

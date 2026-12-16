@@ -41,7 +41,8 @@ export function modelRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
     const choices = modelChoices(c.env);
     const db = userDb(c.env, user.accessToken);
     const [snapshot, preferences, switchedOff] = await Promise.all([
-      modelHealth(c.env).snapshot(traceId, choices.available),
+      // The picker calls no model, so it leaves a breaker's probe for the next turn.
+      modelHealth(c.env).snapshot(traceId, choices.available, { probe: false }),
       db
         .from('user_preferences')
         .select('allow_training_providers')

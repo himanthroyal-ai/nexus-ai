@@ -589,7 +589,9 @@ export function meRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
   app.openapi(usageHistoryRoute, async (c) => {
     const { user, traceId } = c.var;
     const { available } = modelChoices(c.env);
-    const { capacityLeft } = await modelHealth(c.env).snapshot(traceId, available);
+    const { capacityLeft } = await modelHealth(c.env).snapshot(traceId, available, {
+      probe: false,
+    });
     const { data, error, status } = await userDb(c.env, user.accessToken).rpc('my_usage', {
       p_days: USAGE_HISTORY_DAYS,
       p_capacity_left: capacity({ capacityLeft }),
@@ -602,7 +604,9 @@ export function meRoutes(auth: AuthOptions = {}): OpenAPIHono<AuthedEnv> {
   app.openapi(usageRoute, async (c) => {
     const { user, traceId } = c.var;
     const { available } = modelChoices(c.env);
-    const { capacityLeft } = await modelHealth(c.env).snapshot(traceId, available);
+    const { capacityLeft } = await modelHealth(c.env).snapshot(traceId, available, {
+      probe: false,
+    });
     const now = new Date();
     const count = await turnRepo(userDb(c.env, user.accessToken)).dailyUsage({ capacityLeft });
     return c.json({ ...count, resetsAt: nextUtcMidnight(now) }, 200);
