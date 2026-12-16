@@ -1,4 +1,5 @@
 import { supabaseSettings } from '../config';
+import { dbFetch } from '../waits';
 import { postgrest, type Db } from './client';
 
 /** A stalled Storage call fails after this long instead of holding the request open. */
@@ -39,7 +40,7 @@ export function systemStorage(env: Cloudflare.Env): SystemStorage {
     fetch(path, init = {}) {
       const headers = new Headers(init.headers);
       headers.set('apikey', key);
-      return fetch(`${base}${path}`, {
+      return dbFetch(`${base}${path}`, {
         ...init,
         headers,
         signal: init.signal ?? AbortSignal.timeout(STORAGE_TIMEOUT_MS),
@@ -62,7 +63,7 @@ export function systemAuth(env: Cloudflare.Env): SystemAuth {
   const key = secretKey(env);
   return {
     deleteUser(userId) {
-      return fetch(`${url}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+      return dbFetch(`${url}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
         method: 'DELETE',
         headers: { apikey: key },
         signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS),

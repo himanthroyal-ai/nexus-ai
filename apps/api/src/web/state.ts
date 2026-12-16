@@ -2,6 +2,7 @@ import type { SearchAttempt, SearchProviderId, SearchProviderReading } from '@ne
 import { log, serializeError } from '../log';
 import { COORDINATOR_NAME } from '../routing/coordinator';
 import { SNAPSHOT_TIMEOUT_MS, within, WRITE_TIMEOUT_MS } from '../routing/health';
+import { countedStub } from '../waits';
 
 /** The search providers' state as a search begins: one without a reading is healthy, unused. */
 export type SearchReadings = ReadonlyMap<SearchProviderId, SearchProviderReading>;
@@ -28,7 +29,7 @@ export const UNTRACKED_SEARCH: SearchStateStore = {
 /** The providers' state as the ModelCoordinator keeps it, shared by every search. */
 export function coordinatorSearchState(env: Cloudflare.Env): SearchStateStore {
   const coordinator = () =>
-    env.MODEL_COORDINATOR.get(env.MODEL_COORDINATOR.idFromName(COORDINATOR_NAME));
+    countedStub(env.MODEL_COORDINATOR.get(env.MODEL_COORDINATOR.idFromName(COORDINATOR_NAME)));
   return {
     async read(traceId) {
       try {

@@ -1,6 +1,7 @@
 import type { ModelHealth, ModelQuota, ProviderId, Reservation } from '@nexus/core';
 import { log, serializeError } from '../log';
 import { COORDINATOR_NAME, type CallReport, type CoordinatorSnapshot } from './coordinator';
+import { countedStub } from '../waits';
 
 export type { CallReport } from './coordinator';
 
@@ -84,7 +85,7 @@ export function modelHealth(env: Cloudflare.Env): ModelHealthStore {
 /** Health and quota kept by the ModelCoordinator Durable Object, shared by every turn. */
 export function coordinatorHealth(env: Cloudflare.Env): ModelHealthStore {
   const coordinator = () =>
-    env.MODEL_COORDINATOR.get(env.MODEL_COORDINATOR.idFromName(COORDINATOR_NAME));
+    countedStub(env.MODEL_COORDINATOR.get(env.MODEL_COORDINATOR.idFromName(COORDINATOR_NAME)));
   return {
     async snapshot(traceId, available, options) {
       try {

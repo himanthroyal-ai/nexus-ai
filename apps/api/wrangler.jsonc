@@ -4,6 +4,8 @@
   "name": "nexus-ai",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  // AsyncLocalStorage only, for counting a request's waits in its log line (src/waits.ts).
+  "compatibility_flags": ["nodejs_als"],
   // Don't send Wrangler usage metrics for this project.
   "send_metrics": false,
   "workers_dev": true,

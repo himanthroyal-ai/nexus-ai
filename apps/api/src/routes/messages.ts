@@ -30,6 +30,7 @@ import type { TurnAction } from '../turn/turn';
 import type { AuthedEnv } from '../types';
 import { requestCountry } from './request';
 import { BEARER, NOT_FOUND, RUN_REFUSALS, SIGNED_IN_ERRORS, TURN_REFUSALS } from './responses';
+import { countedStub } from '../waits';
 
 // One literal string, so postgrest-js can infer the row type from it. The rating is the
 // caller's own: Row Level Security shows nobody else's.
@@ -261,7 +262,9 @@ async function saveRating(db: Db, messageId: string, request: FeedbackRequest): 
 
 /** The TurnRunner of the caller's conversation: one per user and conversation. */
 function turnRunner(env: Cloudflare.Env, userId: string, conversationId: string) {
-  return env.TURN_RUNNER.get(env.TURN_RUNNER.idFromName(`${userId}:${conversationId}`));
+  return countedStub(
+    env.TURN_RUNNER.get(env.TURN_RUNNER.idFromName(`${userId}:${conversationId}`)),
+  );
 }
 
 export const TOO_FAST_MESSAGE =

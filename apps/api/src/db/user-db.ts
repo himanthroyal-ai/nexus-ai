@@ -1,4 +1,5 @@
 import { supabaseSettings } from '../config';
+import { dbFetch } from '../waits';
 import { postgrest, type Db } from './client';
 
 /**
@@ -20,7 +21,7 @@ const EXPORT_TIMEOUT_MS = 30_000;
  */
 export function exportMyData(env: Cloudflare.Env, accessToken: string): Promise<Response> {
   const { url, publishableKey } = supabaseSettings(env);
-  return fetch(`${url}/rest/v1/rpc/export_my_data`, {
+  return dbFetch(`${url}/rest/v1/rpc/export_my_data`, {
     method: 'POST',
     headers: {
       apikey: publishableKey,

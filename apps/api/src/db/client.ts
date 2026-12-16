@@ -1,4 +1,5 @@
 import { PostgrestClient } from '@supabase/postgrest-js';
+import { dbFetch } from '../waits';
 import type { Database } from './database.types';
 
 export type Db = PostgrestClient<Database>;
@@ -15,5 +16,7 @@ export function postgrest(projectUrl: string, headers: Record<string, string>): 
     headers,
     timeout: DB_TIMEOUT_MS,
     retry: false,
+    // Counted in the request's log line (waits.ts).
+    fetch: dbFetch,
   });
 }
