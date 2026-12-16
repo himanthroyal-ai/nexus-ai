@@ -4,7 +4,7 @@ _Last updated: 2026-12-16_
 
 ## Current phase
 
-**Phase 12 — Optimization: in progress** (started 2026-12-16, on your go-ahead; branch `phase-12-optimization`). Each change is measured before and after on the same inputs, and one that doesn't measurably help is taken out again. The live site's numbers come from Cloudflare's analytics and our own `request` lines; the rest from the local stack. Tasks, each to be verified on its own:
+**Phase 12 — Optimization: complete** (2026-12-16). Merged on your approval through pull request #17. Started 2026-12-16, on your go-ahead; branch `phase-12-optimization`. Each change is measured before and after on the same inputs, and one that doesn't measurably help is taken out again. The live site's numbers come from Cloudflare's analytics and our own `request` lines; the rest from the local stack. Tasks, each to be verified on its own:
 
 - [x] 1. **Baselines:** API latency (p50 and p95) per route, locally (TEST_REPORT §6's method) and on the live site; the Worker's startup CPU and bundle size; model calls and tokens per turn; embedding work per document. Phase 11's checks that need a signed-in session (the two-factor limit, the CPU of an indexing batch and of a page read, a public name pointing at a private address) join here if you can spare five minutes.
   - [x] **What each request waits on, in its log line** (`apps/api/src/waits.ts`): the number of database calls, Durable Object calls and fetches of the signing keys, with the time spent on each, and which request of its isolate it was (1 for a fresh one). Counts and times only. Tests in `apps/api/test/waits.test.ts`, 4 planted bugs caught. On the live site since 2026-12-16 (version `de8846e0`, deployed for measuring on your go-ahead; smoke tests 20 of 20).
@@ -164,7 +164,7 @@ _Last updated: 2026-12-16_
   - **Done** (2026-12-16; docs/RUNBOOK.md §8–12, restoring was already §5): the routine checks by day, week, month and quarter (a test restore every three months); each free allowance with when it resets, where to see it and what the app does when it runs out (GitHub's Actions minutes included: when they run out, backups stop too); the log events worth acting on, by name, and how a person's trace id finds their turn; what to do for each outage (Groq down or its key refused, Workers AI's neurons used up, a model misbehaving, Supabase down or full, Cloudflare's daily limits); and every key and token with its expiry, where it is made and where it goes, new one first and old one deleted last.
   - **Expiry dates, read from the accounts (names and dates only, never values):** the Worker's secrets are `GROQ_API_KEY`, `SUPABASE_SECRET_KEY` and `TURNSTILE_SECRET_KEY`, none of which expires; the deploy token expires about 2027-12-16 (a year from when it was made); the development Cloudflare token on 2027-03-11 (Cloudflare's token check); the development Supabase access token on 2026-12-23.
   - **Not pinned down:** how long Cloudflare keeps the Worker's logs on the free plan. Its Workers Logs page says 3 days and its newer Observability pricing page 7, so the runbook says "a few days" and points to the pricing page.
-- [ ] 11. **Records:** docs, TEST_REPORT with the before and after numbers, the full checks, CI on GitHub, the pull request.
+- [x] 11. **Records:** docs, TEST_REPORT with the before and after numbers, the full checks, CI on GitHub, the pull request.
   - [x] **Records:** TEST_REPORT §9 has the phase's before and after numbers, and the docs are updated with each task.
   - [x] **The full checks:**
     - `pnpm check`: shared 49, core 1,236, eval 117, API 849, web 753.
@@ -174,8 +174,8 @@ _Last updated: 2026-12-16_
     - The branch is deployed as version `5ec44f23`, for measuring, on your go-ahead. Smoke tests passed 20 of 20, three times.
     - Signed-in requests work since the legacy HS256 secret was revoked (12:22 UTC). Your visits from 13:09 to 17:06 UTC read your chats, documents, memories and sessions, and sent 3 messages, all answered 200.
     - The CPU recheck is under task 3.
-  - [ ] **CI on GitHub, and the pull request.**
-  - [ ] **The merge, on your approval.** Task 4's migration deploys with it.
+  - [x] **CI on GitHub, and the pull request:** #17. Every check passed, after the Worker's types were regenerated for the flag task 1 added: `pnpm check` doesn't run that check, CI does.
+  - [x] **The merge, on your approval** (2026-12-16). Task 4's migration deploys with it.
 
 Not in this phase, and why: making the repository public (your go-ahead and a scan of its whole history first), opening sign-up to everyone (after the Terms and Privacy review), Google sign-in (left out, your decision), a custom domain (not needed while workers.dev serves).
 

@@ -5,7 +5,7 @@ built to run entirely on free tiers. The UI is a static Next.js export served by
 Cloudflare Worker, which also serves the API under `/api/*`. Accounts, sign-in and data live
 in Supabase (Postgres with Row Level Security).
 
-**Status:** Phases 0–11 are complete; Phase 12 (optimization) is in progress. The site is
+**Status:** Phases 0–12 are complete. The site is
 live at https://nexus-ai.nexus-ai-assistant.workers.dev (invite-only for now; how it is run is in
 [docs/RUNBOOK.md](docs/RUNBOOK.md)). See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)
 for progress and [docs/](docs/) for the architecture, stack, free-tier limits, database
