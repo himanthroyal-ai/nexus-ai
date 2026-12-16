@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/pdfjs-assets.ts && node scripts/sandbox-assets.ts && next dev --port 3100",
-    "build": "node scripts/pdfjs-assets.ts && node scripts/sandbox-assets.ts && next build && node scripts/postbuild.ts out",
+    "build": "node scripts/release-guard.ts && node scripts/pdfjs-assets.ts && node scripts/sandbox-assets.ts && next build && node scripts/postbuild.ts out",
     "weight": "node scripts/page-weight.ts out",
     "typecheck": "next typegen && tsc --noEmit -p tsconfig.json",
     "test": "vitest run",

@@ -17,5 +17,34 @@ export function supabaseSettings(env: Cloudflare.Env): SupabaseSettings {
     throw new Error('Missing setting: SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY must be set');
   }
   const url = rawUrl.replace(/\/+$/, '');
+  if (env.ENVIRONMENT === 'production' && !isDeployableSupabaseUrl(url)) {
+    throw new Error('Wrong setting: SUPABASE_URL must be a hosted project in production');
+  }
   return { url, publishableKey, issuer: `${url}/auth/v1` };
+}
+
+/**
+ * Whether a deployed Worker may use this Supabase address (Phase 11): `https` on its usual port,
+ * and a name, never `localhost` or an IP address. The local stack's address
+ * (`http://127.0.0.1:54321`) can't reach production by mistake.
+ */
+export function isDeployableSupabaseUrl(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  const host = parsed.hostname;
+  return (
+    parsed.protocol === 'https:' &&
+    parsed.port === '' &&
+    parsed.username === '' &&
+    parsed.password === '' &&
+    host.includes('.') &&
+    !host.startsWith('[') &&
+    !/^[\d.]+$/.test(host) &&
+    host !== 'localhost' &&
+    !host.endsWith('.localhost')
+  );
 }
