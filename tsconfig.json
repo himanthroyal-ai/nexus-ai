@@ -8,6 +8,7 @@
   "include": [
     "playwright.config.ts",
     "playwright.live.config.ts",
+    "playwright.smoke.config.ts",
     "playwright.visual.config.ts",
     "e2e/**/*.ts"
   ]
