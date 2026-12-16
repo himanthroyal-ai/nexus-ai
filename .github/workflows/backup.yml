@@ -41,6 +41,11 @@ jobs:
           sudo apt-get install -y -qq age postgresql-client > /dev/null
       # Roles, schema and data, as Supabase documents for a restore. Written to a folder the
       # runner deletes, encrypted, and the plain files removed before anything is uploaded.
+      # The Supabase CLI reads supabase/config.jsonc, which names a local signing key that is
+      # git-ignored; without it every command stops. This makes a throwaway one: it signs
+      # nothing on the live project, which keeps its own keys.
+      - name: Local signing key for the Supabase CLI
+        run: pnpm db:keys
       - name: Dump the database
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}

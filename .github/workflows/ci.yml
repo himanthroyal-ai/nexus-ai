@@ -144,6 +144,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Migrations only add (DATABASE_DESIGN §8), so the Worker still running the last version
       # keeps working while they apply. Through the pooler (IPv4), as the session user.
+      # The Supabase CLI reads supabase/config.jsonc, which names a local signing key that is
+      # git-ignored; without it every command stops. This makes a throwaway one: it signs
+      # nothing on the live project, which keeps its own keys.
+      - name: Local signing key for the Supabase CLI
+        run: pnpm db:keys
       - name: Apply new database migrations
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
