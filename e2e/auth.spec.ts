@@ -99,6 +99,8 @@ test.describe('signed out', () => {
     );
     await expect(page.getByRole('heading', { name: 'Sign-in didn’t finish' })).toBeVisible();
     await expect(page.getByText('The sign-in was cancelled')).toBeVisible();
+    // A sign-up the invite list refused comes back as access_denied too (Phase 11).
+    await expect(page.getByText('NEXUS AI is invite-only for now')).toBeVisible();
     await expect(page.getByText('555-0100')).toHaveCount(0);
 
     await page.getByRole('link', { name: 'Back to sign in' }).click();

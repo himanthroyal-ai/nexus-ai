@@ -1263,6 +1263,7 @@ export type Database = {
       };
       agent_cleanup: { Args: { p_limit?: number }; Returns: Json };
       attachment_cleanup: { Args: { p_limit?: number }; Returns: Json };
+      before_user_created_hook: { Args: { event: Json }; Returns: Json };
       begin_regenerate: {
         Args: { p_assistant_id: string; p_capacity_left?: number; p_conversation_id: string };
         Returns: Json;
@@ -1418,6 +1419,7 @@ export type Database = {
         Args: { p_chunks: Json; p_document_id: string; p_model: string; p_owner_id: string };
         Returns: number;
       };
+      invite_signup: { Args: { p_email: string }; Returns: string };
       match_memories: {
         Args: { p_count?: number; p_model: string; p_query: unknown };
         Returns: Json;
