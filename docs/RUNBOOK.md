@@ -73,8 +73,13 @@ Into an empty Supabase project (its connection string from Connect → Session p
 ```sh
 psql "$TARGET_DB_URL" --single-transaction --variable ON_ERROR_STOP=1 \
   --file restore/roles.sql --file restore/schema.sql \
-  --command 'SET session_replication_role = replica' --file restore/data.sql
+  --command 'SET session_replication_role = replica' --file restore/data.sql \
+  --command 'SET session_replication_role = origin' --file restore/managed.sql
 ```
+
+`managed.sql` puts back what our migrations add inside Supabase's own auth and storage schemas,
+which `supabase db dump` leaves out: the trigger that gives each new account its profile, and the
+policies that keep uploaded files private. Without it, new sign-ups would get no profile.
 
 Then switch the hooks on and set Auth as in §6, and point the Worker's settings at the new project.
 Files in Storage are not in the dump.

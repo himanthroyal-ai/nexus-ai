@@ -35,8 +35,10 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Install age (Ubuntu's package)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq age > /dev/null
+      - name: Install age and psql (Ubuntu's packages)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age postgresql-client > /dev/null
       # Roles, schema and data, as Supabase documents for a restore. Written to a folder the
       # runner deletes, encrypted, and the plain files removed before anything is uploaded.
       - name: Dump the database
@@ -46,8 +48,16 @@ jobs:
           mkdir -p "$RUNNER_TEMP/dump"
           pnpm exec supabase db dump --db-url "$SUPABASE_DB_URL" -f "$RUNNER_TEMP/dump/roles.sql" --role-only
           pnpm exec supabase db dump --db-url "$SUPABASE_DB_URL" -f "$RUNNER_TEMP/dump/schema.sql"
-          pnpm exec supabase db dump --db-url "$SUPABASE_DB_URL" -f "$RUNNER_TEMP/dump/data.sql" --use-copy --data-only
+          # Two of Storage's tables, for a feature NEXUS doesn't use, can't be written by a
+          # project's own user, so a restore would stop on them: they are left out (always empty).
+          pnpm exec supabase db dump --db-url "$SUPABASE_DB_URL" -f "$RUNNER_TEMP/dump/data.sql" \
+            --use-copy --data-only -x storage.buckets_vectors -x storage.vector_indexes
+          # What our migrations add inside the auth and storage schemas, which the dump leaves out:
+          # the trigger that gives each new account its profile, and the files' policies.
+          psql "$SUPABASE_DB_URL" -At -v ON_ERROR_STOP=1 \
+            -f supabase/backup/managed-schema-objects.sql -o "$RUNNER_TEMP/dump/managed.sql"
           test -s "$RUNNER_TEMP/dump/schema.sql" && test -s "$RUNNER_TEMP/dump/data.sql"
+          grep -q 'on_auth_user_created' "$RUNNER_TEMP/dump/managed.sql"
       - name: Encrypt it
         env:
           BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
@@ -55,7 +65,7 @@ jobs:
           case "$BACKUP_AGE_RECIPIENT" in age1*) ;; *) echo "BACKUP_AGE_RECIPIENT is not an age public key"; exit 1 ;; esac
           mkdir -p backup
           name="nexus-db-$(date -u +%Y-%m-%d).tar.gz.age"
-          tar -C "$RUNNER_TEMP/dump" -czf - roles.sql schema.sql data.sql \
+          tar -C "$RUNNER_TEMP/dump" -czf - roles.sql schema.sql data.sql managed.sql \
             | age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "backup/$name"
           rm -rf "$RUNNER_TEMP/dump"
           ls -l backup
