@@ -328,7 +328,7 @@ Measured on 2026-12-16, on branch `phase-12-optimization`. Each change was measu
 | --- | --- | --- |
 | Worker bundle (gzip) | 1,035 KiB (298 KiB) | 777 KiB (259 KiB) |
 | Compiling the bundle, here (median of 6) | 132 ms | 99 ms |
-| CPU per request on the live site: median, 90th percentile, most | 3.9, 8.5, 12.6 ms | 1.0, 5.3, 5.5 ms (12 requests: a small sample) |
+| CPU per request on the live site, your visits: median, 90th percentile, most | 4.0–4.9, 9.7–14.2, 18–32 ms (four versions, 44–91 requests each) | 5.5, 15.0, 30.3 ms (135 requests): no measurable change. A first sample of 12 smoke-test requests had suggested 1.0, 5.3 and 5.5 ms; it didn't hold |
 | Chat search, local, heavy account: by title, two words | 122–135, 64–77 ms | 47–57, 43–51 ms |
 | Document search, local, heavy account: all documents, by meaning, by words | 164–185, 57–61, 37–42 ms | 55, 20–28, 16–24 ms |
 | Good titles, tuned on (40) and held out (30), two runs each | 32 and 34; 28 and 28 | 38 and 37; 28 and 29 |

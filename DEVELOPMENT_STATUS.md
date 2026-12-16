@@ -22,6 +22,13 @@ _Last updated: 2026-12-16_
   - [x] **Zod's translations:** dropped with a small patch (`patches/zod@4.6.7.patch`): `z.locales` now holds English only. Trimming by import alone can't work, because `@hono/zod-openapi` hands the whole `z` namespace to `zod-to-openapi`. The bundle went from 1,035 KiB to 777 KiB (gzip 298 to 259 KiB), and compiling it from 132 ms to 99 ms at the median of 6 runs here. Errors read as before (`apps/api/test/zod-locales.test.ts`). Upgrading Zod means renewing the patch; pnpm stops until then.
   - [x] **Checks:** `pnpm check` (API 828, web 744, core 1116, eval 81, shared 49); end-to-end 315 passed, with 1 failure: right after a desktop sign-out, the old refresh token still worked once. The sign-in tests then passed 120 of 120 (that test 10 times), and this change touches nothing there; it is watched in the final run.
   - [x] **On the live site** (deployed 2026-12-16 as version `359f7655`, smoke tests 20 of 20 twice): CPU per request from Cloudflare's analytics, for the same smoke-test traffic, which mostly reaches fresh isolates. Before (version `de8846e0`, 25 requests): 3.9 ms at the median, 8.5 ms at the 90th percentile, 12.6 ms at most. After (12 requests): 1.0 ms, 5.3 ms and 5.5 ms. So the heaviest request, the one paying an isolate's startup, is now within the free plan's 10 ms. A small sample: checked again in task 11 with more traffic.
+  - [x] **Checked again in task 11, and the small sample didn't hold.** Cloudflare's analytics per version, with your own visits (page loads, chat turns):
+    - **Versions before this task:** medians 4.0 to 4.9 ms, 90th percentiles 9.7 to 14.2 ms, at most 18 to 32 ms. That is 44 to 91 requests a version.
+    - **Version `359f7655`, after it:** 5.5 ms, 15.0 ms and 30.3 ms, from 135 requests.
+    - **The final version `5ec44f23`, smoke tests only:** 2.3, 8.7 and 12.5 ms, from 18 Worker requests. Most of the smoke tests' requests are files Cloudflare serves without the Worker.
+    - **So live CPU shows no measurable change.** What did measurably change is a bundle a quarter smaller and a faster compile, measured locally.
+    - **As before, a request doing real work goes over 10 ms at times, and none was refused (0 errors).** The free plan tolerates occasional overruns (FREE_TIER_MATRIX §4).
+    - **Which routes are heaviest is still open.** Cloudflare's log lines carry no CPU time, so it needs a profile of a turn on the live site.
 - [x] 4. **Database query plans:** `EXPLAIN ANALYZE` of the busiest queries on a realistic amount of data, and the advisor's unindexed foreign keys and unused indexes checked again with that data (DATABASE_DESIGN).
   - **How:** `supabase/bench/query-plans.sql` loads 20 accounts into the local database inside one transaction (one heavy user with 2,000 conversations, 40,000 messages, 500 memories and 15,000 document passages; 3,906 conversations, 78,018 messages and 24,505 passages in all), explains the busiest queries as that person, through the same row-level security a request meets, and rolls everything back. Which queries are busiest came from the database's own statistics while the latency eval drove every route (124 kinds of statement).
   - **Already fine at that size:** the chat list, a conversation's messages, projects with their counts, documents, memories, the usage meter and the memory search take 0.7 to 3.5 ms, each through an index. The daily message limit, counted as each message is saved, takes 0.2 to 0.5 ms (checked by saving 8 messages as the heavy user).
@@ -158,6 +165,17 @@ _Last updated: 2026-12-16_
   - **Expiry dates, read from the accounts (names and dates only, never values):** the Worker's secrets are `GROQ_API_KEY`, `SUPABASE_SECRET_KEY` and `TURNSTILE_SECRET_KEY`, none of which expires; the deploy token expires about 2027-12-16 (a year from when it was made); the development Cloudflare token on 2027-03-11 (Cloudflare's token check); the development Supabase access token on 2026-12-23.
   - **Not pinned down:** how long Cloudflare keeps the Worker's logs on the free plan. Its Workers Logs page says 3 days and its newer Observability pricing page 7, so the runbook says "a few days" and points to the pricing page.
 - [ ] 11. **Records:** docs, TEST_REPORT with the before and after numbers, the full checks, CI on GitHub, the pull request.
+  - [x] **Records:** TEST_REPORT §9 has the phase's before and after numbers, and the docs are updated with each task.
+  - [x] **The full checks:**
+    - `pnpm check`: shared 49, core 1,236, eval 117, API 849, web 753.
+    - End to end: 321 passed and 38 skipped by design, none failed.
+    - The run before had found one test still counting 9 evaluations; it was fixed.
+  - [x] **On the live site:**
+    - The branch is deployed as version `5ec44f23`, for measuring, on your go-ahead. Smoke tests passed 20 of 20, three times.
+    - Signed-in requests work since the legacy HS256 secret was revoked (12:22 UTC). Your visits from 13:09 to 17:06 UTC read your chats, documents, memories and sessions, and sent 3 messages, all answered 200.
+    - The CPU recheck is under task 3.
+  - [ ] **CI on GitHub, and the pull request.**
+  - [ ] **The merge, on your approval.** Task 4's migration deploys with it.
 
 Not in this phase, and why: making the repository public (your go-ahead and a scan of its whole history first), opening sign-up to everyone (after the Terms and Privacy review), Google sign-in (left out, your decision), a custom domain (not needed while workers.dev serves).
 
