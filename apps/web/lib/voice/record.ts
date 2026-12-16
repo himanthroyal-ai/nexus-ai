@@ -27,7 +27,8 @@ export function recordingType(): string | undefined {
   return RECORDING_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
 }
 
-export type VoiceProblem = 'blocked' | 'missing' | 'busy' | 'failed' | 'too_large' | 'no_speech';
+export type VoiceProblem =
+  'blocked' | 'missing' | 'busy' | 'stuck' | 'failed' | 'too_large' | 'no_speech';
 
 const VOICE_PROBLEMS: Record<VoiceProblem, string> = {
   blocked:
@@ -35,6 +36,9 @@ const VOICE_PROBLEMS: Record<VoiceProblem, string> = {
     'try again.',
   missing: 'No microphone was found. Connect one, then try again.',
   busy: 'Your microphone is being used by another app. Close that app, then try again.',
+  stuck:
+    'Your microphone didn’t start. Reload the page and try again. If it still doesn’t start, ' +
+    'close the browser completely and open it again.',
   failed: 'The recording couldn’t be made. Try again, or type your message.',
   too_large: SPEECH_PROBLEMS.too_large,
   no_speech: SPEECH_PROBLEMS.no_speech,
@@ -89,20 +93,69 @@ export interface RecordOptions {
   readonly onInterrupted?: () => void;
 }
 
+/**
+ * How long the microphone has to start. A browser can stop answering for the microphone after
+ * a few recordings, and the button would then wait for ever: past this, the person is told what
+ * to do instead. When the browser may be asking the person first, they get longer to answer.
+ */
+export const MICROPHONE_START_MS = { allowed: 10_000, asking: 60_000 } as const;
+/** How long a recording has to arrive once stopped. */
+export const RECORDING_STOP_MS = 5_000;
+
+/** Whether this site may already use the microphone, as far as the browser says. */
+async function microphoneAllowed(): Promise<boolean> {
+  try {
+    const status = await navigator.permissions.query({ name: 'microphone' });
+    return status.state === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+/** The microphone, or a VoiceError when it can't be had in time. */
+async function openMicrophone(): Promise<MediaStream> {
+  const limit = (await microphoneAllowed())
+    ? MICROPHONE_START_MS.allowed
+    : MICROPHONE_START_MS.asking;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let late = false;
+  const asked = navigator.mediaDevices
+    .getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    })
+    .then(
+      (stream) => {
+        // Arrived after the person was told it didn't start: let it go at once.
+        if (late) for (const track of stream.getTracks()) track.stop();
+        return stream;
+      },
+      (error: unknown) => {
+        throw new VoiceError(microphoneProblem(error));
+      },
+    );
+  const gaveUp = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      late = true;
+      reject(new VoiceError('stuck'));
+    }, limit);
+  });
+  try {
+    return await Promise.race([asked, gaveUp]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Asks for the microphone (the browser may ask the person) and starts recording. */
 export async function startRecording({
   type,
   onInterrupted,
 }: RecordOptions): Promise<ActiveRecording> {
-  let stream: MediaStream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    });
-  } catch (error) {
-    throw new VoiceError(microphoneProblem(error));
-  }
+  const stream = await openMicrophone();
+  let released = false;
   const release = () => {
+    if (released) return;
+    released = true;
     for (const track of stream.getTracks()) track.stop();
   };
 
@@ -151,13 +204,30 @@ export async function startRecording({
     asked = true;
     if (recorder.state !== 'inactive') recorder.stop();
   };
+  /** Waits for the recording to arrive; a browser that never sends it gets RECORDING_STOP_MS. */
+  const arrived = async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tooLate = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => {
+        resolve('late');
+      }, RECORDING_STOP_MS);
+    });
+    try {
+      return (await Promise.race([stopped, tooLate])) !== 'late';
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   return {
     startedAt,
     stop: async () => {
       const seconds = (performance.now() - startedAt) / 1000;
       end();
-      await stopped;
+      if (!(await arrived())) {
+        release();
+        throw new VoiceError('failed');
+      }
       if (failed || chunks.length === 0) throw new VoiceError('failed');
       const blob = new Blob(chunks, { type: recorder.mimeType || type });
       if (blob.size > SPEECH_LIMITS.maxBytes) throw new VoiceError('too_large');
@@ -167,6 +237,8 @@ export async function startRecording({
       discarded = true;
       chunks.length = 0;
       end();
+      // The microphone goes at once, even if the browser is slow to say it stopped.
+      release();
     },
   };
 }

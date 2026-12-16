@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useVoiceInput, VoiceControl } from '@/components/chat/voice-input';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ApiError } from '@/lib/api';
-import { VoiceError } from '@/lib/voice/record';
+import { MICROPHONE_START_MS, RECORDING_STOP_MS, VoiceError } from '@/lib/voice/record';
 
 const api = vi.hoisted(() => ({
   transcribe: vi.fn<(recording: Blob, options?: { signal?: AbortSignal }) => Promise<Transcript>>(),
@@ -16,6 +16,14 @@ vi.mock('@/lib/voice/api', () => api);
 const track = { stop: vi.fn() };
 const stream = { getTracks: () => [track] };
 const getUserMedia = vi.fn<(constraints: MediaStreamConstraints) => Promise<unknown>>();
+/** What the browser says about this site and the microphone. */
+let permission: PermissionState | 'unknown' = 'granted';
+const permissions = {
+  query: () =>
+    permission === 'unknown'
+      ? Promise.reject(new TypeError('not a permission this browser knows'))
+      : Promise.resolve({ state: permission }),
+};
 
 /** MediaRecorder as Chrome behaves: the whole recording arrives when it stops. */
 class FakeRecorder extends EventTarget {
@@ -24,6 +32,8 @@ class FakeRecorder extends EventTarget {
   static isTypeSupported = (type: string) => FakeRecorder.supported.includes(type);
   /** The recording's size, in bytes. */
   static bytes = 64;
+  /** A browser that never sends the recording once stopped. */
+  static silent = false;
 
   state: RecordingState = 'inactive';
   readonly mimeType: string;
@@ -43,6 +53,7 @@ class FakeRecorder extends EventTarget {
   stop() {
     if (this.state === 'inactive') return;
     this.state = 'inactive';
+    if (FakeRecorder.silent) return;
     queueMicrotask(() => {
       const event = new Event('dataavailable');
       Object.assign(event, {
@@ -86,6 +97,8 @@ beforeEach(() => {
   track.stop.mockReset();
   FakeRecorder.last = null;
   FakeRecorder.bytes = 64;
+  FakeRecorder.silent = false;
+  permission = 'granted';
   getUserMedia.mockReset().mockResolvedValue(stream);
   api.transcribe
     .mockReset()
@@ -95,11 +108,13 @@ beforeEach(() => {
     value: { getUserMedia },
     configurable: true,
   });
+  Object.defineProperty(navigator, 'permissions', { value: permissions, configurable: true });
 });
 
 afterEach(() => {
   cleanup();
   Reflect.deleteProperty(navigator, 'mediaDevices');
+  Reflect.deleteProperty(navigator, 'permissions');
   vi.useRealTimers();
 });
 
@@ -131,6 +146,8 @@ describe('speaking a message', () => {
     render(<Harness />);
     await record();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel recording' }));
+    // The microphone goes at once, before the browser says the recording stopped.
+    expect(track.stop).toHaveBeenCalledOnce();
     await screen.findByRole('button', { name: 'Speak your message' });
     await act(() => Promise.resolve());
     expect(api.transcribe).not.toHaveBeenCalled();
@@ -154,6 +171,88 @@ describe('speaking a message', () => {
       expect(problems.at(-1)).toHaveProperty('problem', problem);
     }
     expect(api.transcribe).not.toHaveBeenCalled();
+  });
+
+  it('says what to do when the microphone doesn’t start, and lets a late one go', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let arrive: (value: unknown) => void = () => undefined;
+    getUserMedia.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          arrive = resolve;
+        }),
+    );
+    render(<Harness />);
+    fireEvent.click(mic());
+    await act(() => vi.advanceTimersByTimeAsync(MICROPHONE_START_MS.allowed - 1));
+    expect(screen.getByRole('button', { name: 'Starting the microphone' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(problems).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toHaveProperty('problem', 'stuck');
+    expect(problems[0]).toHaveProperty('message', expect.stringMatching(/^Your microphone didn’t/));
+    // The button works again, and a microphone that turns up late is let go at once.
+    expect(mic()).toHaveProperty('disabled', false);
+    await act(async () => {
+      arrive(stream);
+      await Promise.resolve();
+    });
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(FakeRecorder.last).toBeNull();
+  });
+
+  it('gives the person longer when the browser may be asking them first', async () => {
+    for (const state of ['prompt', 'unknown'] as const) {
+      permission = state;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      getUserMedia.mockImplementationOnce(() => new Promise(() => undefined));
+      const { unmount } = render(<Harness />);
+      fireEvent.click(mic());
+      await act(() => vi.advanceTimersByTimeAsync(MICROPHONE_START_MS.allowed));
+      expect(problems).toEqual([]);
+      await act(() => vi.advanceTimersByTimeAsync(MICROPHONE_START_MS.asking));
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toHaveProperty('problem', 'stuck');
+      problems.length = 0;
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives up on a recording the browser never sends, and lets the microphone go', async () => {
+    FakeRecorder.silent = true;
+    render(<Harness />);
+    const done = await record();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    fireEvent.click(done);
+    await act(() => vi.advanceTimersByTimeAsync(RECORDING_STOP_MS - 1));
+    expect(problems).toEqual([]);
+    expect(track.stop).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toHaveProperty('problem', 'failed');
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(mic()).toHaveProperty('disabled', false);
+    expect(api.transcribe).not.toHaveBeenCalled();
+  });
+
+  it('records again and again', async () => {
+    render(<Harness />);
+    for (let times = 1; times <= 8; times += 1) {
+      fireEvent.click(await record());
+      await waitFor(() => {
+        expect(api.transcribe).toHaveBeenCalledTimes(times);
+      });
+      await waitFor(() => {
+        expect(mic()).toHaveProperty('disabled', false);
+      });
+    }
+    expect(draft()).toBe('Hello there.'.repeat(8));
+    expect(track.stop).toHaveBeenCalledTimes(8);
+    expect(problems).toEqual([]);
   });
 
   it('says when no speech was heard, and passes the API’s refusal on', async () => {
