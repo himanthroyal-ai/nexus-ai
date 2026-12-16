@@ -220,7 +220,7 @@ _Last updated: 2026-12-16_
   - **Checked by planting bugs:** the database test caught 3 of 3 (ban not checked, deletion not checked, a ban that ran out still refused) and the end-to-end test the ban not checked; the token tests 3 of 3 (`nbf` ignored through a two-hour tolerance, a key in the header trusted, a key set's address in the header fetched); the project-choice test 2 of 2 (not forgotten, forgotten at every token refresh).
   - **Full checks:** `pnpm check` passes (shared 25, core 1,092, eval 79, API 796, web 719 tests, and the licence check). Database: 632 tests pass, and its lint is clean. The full end-to-end run: 312 passed, 37 skipped, 0 failed.
 - [ ] 10. **TEST_REPORT.md, docs and the gate.**
-  - **TEST_REPORT.md written** (2026-12-16): the results, the security test plan item by item, the 17 gaps found and fixed, the tests that weren't testing what they said, the 10 risks accepted, performance, and every limit with its test (from a sweep of the code, checked by spot checks against it). Still to add: the live results (memory poisoning, Phase 8's live checks).
+  - **TEST_REPORT.md written** (2026-12-16): the results, the security test plan item by item, the 17 gaps found and fixed, the tests that weren't testing what they said, the 10 risks accepted, performance, and every limit with its test (from a sweep of the code, checked by spot checks against it). The live results are in: memory poisoning (task 6) and Phase 8's live checks (below).
   - **Gap found while listing every limit, writing straight to the database** (2026-12-16): task 3 capped what a person keeps, but two tables they may insert into with their own token had no cap when written past the API. The turn functions write messages with the person's rights, so the right to insert stays; a script could add as many user messages of up to 100,000 characters as it liked, and memories without number, enough to fill the shared 500 MB database. **Fixed** (migration `20261216050000_direct_write_limits.sql`): for a person's own token, a user message is at most 32,000 characters (as the API takes), at most 100 user messages and 500 in all a UTC day (the day's 40 answers stay well inside), and 500 memories in all, replaced ones counting. The server's key isn't held to them: it saves memories within its own 500. The other tables a person may insert into were already bounded.
     - **New tests:** `supabase/tests/database/27_direct_write_limits.test.sql`, 16 checks (each limit at its edge, yesterday's messages not counting, another person unaffected, the server's key, a longer answer allowed, room after forgetting a memory); 1 end to end through the real Data API (`e2e/limits.spec.ts`).
     - **Checked by planting bugs:** 7 of 7 caught by the database test (each of the three counts removed, every day counted, the server's key held to it, only current memories counted, the length check dropped); the end-to-end test catches either trigger dropped.
@@ -229,6 +229,14 @@ _Last updated: 2026-12-16_
     - The Markdown test waited one second for the code highlighter, which now loads on first use (task 8); with every other test running, it once took longer. It waits up to 10 seconds now.
     - The accessibility scans of open menus failed 3 times in 16 when run over and over: they caught a menu while it faded in, its palest text (the Delete item, the account's email) measured against the page behind. The colours themselves pass (the Delete item is 5.5:1 in the light theme). Waiting for the page's animations wasn't enough, because a menu's fade isn't always listed when the scan starts; the scans now also wait until every open menu, list and dialog is fully opaque (`e2e/support/accessibility.ts`). 16 of 16 then passed.
   - **Full checks after these:** `pnpm check` passes (shared 49, core 1,116, eval 80, API 797, web 721 tests, and the licence check). Database: 662 tests pass. The full end-to-end run: 313 passed, 38 skipped, 0 failed.
+  - **Gap found by Phase 8's live checks, a used-up Workers AI allowance** (2026-12-16, gap 20 in TEST_REPORT):
+    - **What happened:** when its free neurons ran out on 2026-12-15, Workers AI answered error 4006 ("you have used up your daily free allocation of 10,000 neurons"), not the 3036 its documentation lists. The app took 4006 for an outage and opened the breaker on all three Workers AI models, instead of holding them back until midnight UTC.
+    - **Why it lasted past the reset:** opening the model picker took each breaker's one test call (held 60 seconds), and the turns that read it chose Groq. So nothing tried Workers AI again: the next morning it still showed as unavailable, the picture check was skipped, and one research answer found no model.
+    - **Fixed** (`apps/api/src/providers/workers-ai.ts`, `routing/coordinator.ts` and `health.ts`, `routes/models.ts`, `me.ts` and `admin.ts`): 4006 waits until midnight UTC like 3036, for chat, embeddings, reranking and speech. The picker, the usage meter and its history, and the admin page read model health without taking the test call; only a turn takes it.
+    - **Tests:** 9 new in the API (806 now): both codes, document indexing pausing on 4006, the coordinator's reading without the test call, and each of the four routes leaving it. Planting bugs: 8 of 8 caught.
+    - **Checked live:** this build's picture check passed on real Workers AI (Gemma 4 named the colour), and its call closed the stuck breaker. Then all 8 of Phase 8's live checks passed on Phase 8's own commit, which was merged (pull request #11).
+    - **Left as it is (known issue 16):** a turn still takes a breaker's test call when it reads it, even if it then answers with another model.
+    - **Full checks after the fix:** `pnpm check` passes (API 806 tests; the rest as above).
 
 **Phase 9 — Advanced frontend: complete, waiting to merge once CI passes** (started and finished 2026-12-15, on your go-ahead to carry on while Phase 8's last live checks wait; branch `phase-9-advanced-frontend`, which starts from Phase 8's). You approved merging it overnight once Phase 8's live checks passed, which they did on 2026-12-16. The screens the design still lacks, the ⌘K palette, every screen's empty, loading, error, quota and offline states, and checks of every screen's accessibility and look in both themes. Tasks, each to be verified on its own:
 
@@ -1819,6 +1827,10 @@ Phase 7:
     - Nothing is lost: asking again ("save that as a memory") saves it, after your approval.
     - Plan: measure more such messages first. If it persists, offer "Save as a memory" under an answer whose message asked to remember and saved nothing (Phase 9).
     - Not done in Phase 9: measuring needs labelled messages answered by the real models. It moves to Phase 10, with the evaluation set, alongside the memory-poisoning cases planned there.
+16. **After an outage, a turn can hold a model's test call it doesn't use.** Found with gap 20 (Phase 10, 2026-12-16).
+    - Once a model's breaker has waited, the next turn to read it takes its one test call for 60 seconds. The router may still answer with another model (Groq, say), so for up to a minute other turns see the model as unavailable.
+    - For text it costs nothing: other models answer. A picture sent then is refused for want of a model that can see, since Gemma 4 is the only one; sending it again a minute later works.
+    - Plan: give the test call back when a turn answers with another model (a release from the turn to the coordinator), or take it only for a turn that routes to that model. Measure it first: it shows only after an outage, and the picker no longer holds the test call.
 
 ## Notes for later phases
 
@@ -1926,8 +1938,9 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Phase 9's merge:** Phase 8 is merged (2026-12-16), and this pull request (#12) now targets `main`. It merges once CI passes on this record. Phase 10 (testing and security) carries on on its own branch.
-2. **Check Groq's limits page** (console.groq.com → Settings → Limits) to confirm the 100 requests a day its headers report for this organization.
-3. **Your three free search accounts** (Tavily, Exa and Firecrawl), for task 1's live check. Until then the web search uses Wikipedia only.
+1. **Finish Phase 10:** measure known issue 15 with the labelled tasks (task 6), then the gate (task 10): its pull request, and CI on GitHub. Merging it waits for your OK.
+2. **Phase 9's merge:** Phase 8 is merged (2026-12-16, pull request #11). Phase 9's pull request (#12) now targets `main`, and merges once CI passes on its last record.
+3. **Check Groq's limits page** (console.groq.com → Settings → Limits) to confirm the 100 requests a day its headers report for this organization.
+4. **Your three free search accounts** (Tavily, Exa and Firecrawl), for task 1's live check. Until then the web search uses Wikipedia only.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.

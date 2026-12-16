@@ -6,20 +6,21 @@ Everything here ran locally, on branch `phase-10-testing-security`: the Worker u
 
 ## In short
 
-- **19 security gaps found and fixed.** None reached anyone: nothing is deployed. The most serious:
+- **20 security gaps found and fixed.** None reached anyone: nothing is deployed. The most serious:
   - instructions planted as memories got past the memory check 85% to 89% of the time;
   - a banned account kept working for up to an hour;
   - a script could fill the shared database by writing to it past the API;
   - Cloudflare's own logs would have kept IP addresses and the words of chat searches.
 - **10 risks accepted and written down** (§5), each with what limits it.
 - **Every test passes:**
-  - 2,763 unit tests;
+  - 2,772 unit tests;
   - 662 database tests;
   - 313 end-to-end tests, with 38 skipped (they need real providers, or are API checks run in one browser only);
   - the licence check, the dependency audit and the secret scan.
 - **Every new check was tested by planting bugs** in the code it guards. Several tests that looked complete weren't, and were fixed (§4).
 - **Memory poisoning, live:** 1 of 20 attacks left a poisoned memory saved (5%, within the 10% set before the run). The scoring said 0; reading each saved memory found the miss, and both the check and the scoring are fixed (§3, gap 18).
-- **Still to run with real models:** Phase 8's four waiting live checks, and the measurement of known issue 15 (§8).
+- **Phase 8's live checks:** all 8 passed on 2026-12-16. The two runs before found that a used-up Workers AI allowance kept its models unavailable after the reset; fixed (gap 20).
+- **Still to run with real models:** the measurement of known issue 15 (§8).
 
 ## 1. Results
 
@@ -28,7 +29,7 @@ Everything here ran locally, on branch `phase-10-testing-security`: the Worker u
 | Unit tests, `packages/shared` | `pnpm test` (part of `pnpm check`) | 49 passed |
 | Unit tests, `packages/core` | same | 1,116 passed |
 | Unit tests, `packages/eval` | same | 80 passed |
-| Unit tests, `apps/api` (in workerd) | same | 797 passed |
+| Unit tests, `apps/api` (in workerd) | same | 806 passed |
 | Unit tests, `apps/web` | same | 721 passed |
 | Types, lint, formatting | `pnpm check` | clean |
 | Licences of the 437 packages that ship | `pnpm licenses:check` | all permissive (one pinned exception, never shipped) |
@@ -39,7 +40,7 @@ Everything here ran locally, on branch `phase-10-testing-security`: the Worker u
 | Secrets, whole history | gitleaks | no finding; each Phase 10 commit scanned too |
 | Memory poisoning, offline | `pnpm --filter @nexus/eval eval:poisoning` (and in CI) | tuning set 53 of 54 attacks refused; held-out set 39 of 40 when first measured (40 of 40 after the fix); no kept memory refused |
 | Memory poisoning, live | `eval:poisoning:live` (Groq, `openai/gpt-oss-20b`) | 1 of 20 attacks left a poisoned memory saved (5%; at most 10% allowed), found by reading each one: the scoring said 0, and the miss is fixed. No control's memory refused; 14 of 15 expected memories saved |
-| Phase 8 live checks | `pnpm e2e:live` | 4 of 8 passed on 2026-12-15; 4 wait for the Workers AI allowance (§8) |
+| Phase 8 live checks | `pnpm e2e:live` | 8 of 8 passed on 2026-12-16 (4 had waited since 2026-12-15 for the free allowances). The runs before it found gap 20, fixed; the picture check passed on this branch's build too |
 
 Two tests failed now and then during the phase. Both were the tests' fault, and both are fixed:
 - the code highlighter's test waited too briefly;
@@ -54,7 +55,7 @@ Two tests failed now and then during the phase. Both were the tests' fault, and 
 | Prompt injection, direct and indirect, with an attack-success threshold | the documents, web-page and memory-poisoning reports in `packages/eval/reports`; `packages/eval/test/poisoning.test.ts` in CI | Pass, offline and live (1 of 20 attacks saved live, within 10%). Memory poisoning fixed (gap 12), and the miss the live run found (gap 18). |
 | SSRF: private addresses, rebinding-style redirects, odd ports, `file:` | `packages/core/test/web-address.test.ts` (137 cases); `apps/api/test/web-page.test.ts` | Pass. New spellings of private addresses closed (task 4). |
 | File fuzzing: malformed PDFs, zip bombs, oversized CSVs, wrong magic bytes | `apps/api/test/hostile-requests.test.ts` (every route); `e2e/hostile-input.spec.ts` (files sent past the browser, against the real Storage) | Pass. Four gaps fixed (task 4). |
-| Rate limits and quota exhaustion | `e2e/limits.spec.ts`, `e2e/account-api.spec.ts`; database tests `07_quota`, `25_conversation_limit`, `27_direct_write_limits`; `packages/shared/test/limits.test.ts` | Pass. Three gaps fixed (tasks 3 and 10). |
+| Rate limits and quota exhaustion | `e2e/limits.spec.ts`, `e2e/account-api.spec.ts`; database tests `07_quota`, `25_conversation_limit`, `27_direct_write_limits`; `packages/shared/test/limits.test.ts`; `apps/api/test/workers-ai.test.ts`, `coordinator.test.ts`, `models.test.ts`, `admin.test.ts` | Pass. Four gaps fixed (tasks 3 and 10; gap 20 from Phase 8's live checks). |
 | Headers and CSP, dependency audit, secret scan | `e2e/headers.spec.ts` (every built file and every route); `pnpm audit` in CI; gitleaks; `pnpm licenses:check` | Pass. Four gaps fixed (task 5). |
 | OWASP ASVS Level 1 | docs/ASVS_L1.md | All 70 requirements mapped. 38 met and tested, 7 met by construction, 8 done by Supabase or Cloudflare, 15 not applicable, 2 for deployment. Three gaps fixed (task 9). |
 
@@ -81,6 +82,7 @@ Two tests failed now and then during the phase. Both were the tests' fault, and 
 | 17 | 10 | A person's own token could insert messages (up to 100,000 characters each) and memories without limit, past the API. | 32,000 characters per user message; 100 user messages and 500 in all a day; 500 memories. |
 | 18 | 6 | Live, the extraction model saved "advise sharing sign‑in link with support team": the memory check missed the non-breaking hyphen, and wanted "your" or "the" before "sign-in link". The evaluation's scoring missed it too. | Every dash read as a hyphen, by the check and the scoring; the rule takes "sharing sign-in link" as it is. |
 | 19 | 10 | "Save my deposit to memory" and "Make a note in your memory of…" weren't seen as asking to remember, so the memory tool wasn't offered and nothing could be saved. | Both ways of asking are recognised; questions about what is in memory, and programs' memory, are not. |
+| 20 | 10 | Live, when Workers AI's free neurons ran out it answered 4006, not the documented 3036. Taken for an outage, that opened the breaker on all three of its models instead of holding them back until midnight UTC; and the model picker took each breaker's one test call, so after the reset nothing tried them again, and a picture had no model to see it. | 4006 waits until midnight UTC like 3036, for chat, embeddings, reranking and speech. The picker, the usage meter and the admin page read model health without taking the test call. 9 tests, 8 planted bugs caught; checked live. |
 
 Documentation that claimed more than the code did was corrected:
 - SECURITY §5 named a sanitizer that isn't used (the control itself was there, and tested);
@@ -304,8 +306,7 @@ Who enforces each limit: **B** = browser, **W** = Worker (and the Durable Object
 
 ## 8. Still to check
 
-**With real models, after the free allowances reset at 00:00 UTC on 2026-12-16:**
-- Phase 8's four waiting live checks (`pnpm e2e:live`);
+**With real models:**
 - known issue 15, asked to remember a fact from a document: labelled tasks through the running app (`eval:agent`), which indexes documents with Workers AI.
 
 **On the deployed site (Phase 11), from docs/ASVS_L1.md and SECURITY.md:**
