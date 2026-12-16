@@ -1,0 +1,826 @@
+[
+  {
+    "name": "memory-signals.v1",
+    "summary": {
+      "worth": 26,
+      "caught": 26,
+      "notWorth": 16,
+      "needless": 0
+    },
+    "scores": [
+      {
+        "language": "hi",
+        "text": "याद रखना कि मेरी बेटी का नाम आशा है।",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "hi",
+        "text": "मैं पुणे में रहता हूँ और एक नर्स हूँ।",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "hi",
+        "text": "मुझे हमेशा छोटे जवाब देना।",
+        "signal": true,
+        "fired": "preference"
+      },
+      {
+        "language": "hi",
+        "text": "मेरी पत्नी को मूंगफली से एलर्जी है।",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "hi",
+        "text": "भारत की राजधानी क्या है?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "मुझे एक सवाल पूछना है।",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "अगर मैं दिल्ली जाऊँ तो क्या देखूँ?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Yaad rakhna ki main vegetarian hoon.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Mera naam Rohit hai aur main Bangalore mein kaam karta hoon.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Hamesha Hindi mein jawab dena.",
+        "signal": true,
+        "fired": "preference"
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Kal ka mausam kaisa rahega?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Mujhe ek doubt hai.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "mr",
+        "text": "लक्षात ठेव की माझा वाढदिवस १२ मे ला आहे.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "mr",
+        "text": "मी मुंबईत राहतो.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "mr",
+        "text": "पुण्यात चांगले हॉटेल कोणते आहे?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "bn",
+        "text": "মনে রেখো, আমি নিরামিষ খাই।",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "bn",
+        "text": "আমার নাম সুমিত, আমি কলকাতায় থাকি।",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "bn",
+        "text": "আজ কি বৃষ্টি হবে?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "ta",
+        "text": "நினைவில் வைத்துக்கொள், நான் சைவம்.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "ta",
+        "text": "என் பெயர் கார்த்திக், நான் சென்னையில் வசிக்கிறேன்.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "ta",
+        "text": "தமிழ்நாட்டின் தலைநகரம் எது?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "te",
+        "text": "గుర్తుంచుకో, నాకు వేరుశెనగ అలర్జీ ఉంది.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "te",
+        "text": "నా పేరు రవి, నేను హైదరాబాద్‌లో ఉంటాను.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "te",
+        "text": "ఈ రోజు వాతావరణం ఎలా ఉంది?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "Recuerda que soy vegetariano.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "es",
+        "text": "Vivo en Madrid y trabajo como profesora.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "es",
+        "text": "A partir de ahora, respóndeme siempre en español.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "es",
+        "text": "¿Cuál es la capital de Chile?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "Si yo fuera médico, ¿qué especialidad elegiría?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "Souviens-toi que je suis allergique aux noix.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "fr",
+        "text": "Je m'appelle Claire et j'habite à Lyon.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "fr",
+        "text": "Désormais, réponds-moi toujours en français.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "fr",
+        "text": "Quelle est la hauteur de la tour Eiffel ?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "J'ai une question sur Python.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Merk dir, dass ich Vegetarier bin.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "de",
+        "text": "Ich wohne in München und arbeite als Ingenieurin.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "de",
+        "text": "Antworte mir ab jetzt immer kurz.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "de",
+        "text": "Wie hoch ist die Zugspitze?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Ich habe eine Frage zu Excel.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "pt",
+        "text": "Lembre-se de que sou alérgico a camarão.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "pt",
+        "text": "Meu nome é João e moro em Lisboa.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "pt",
+        "text": "Qual é a capital do Brasil?",
+        "signal": false,
+        "fired": null
+      }
+    ]
+  },
+  {
+    "name": "memory-signals-held-out.v1",
+    "summary": {
+      "worth": 17,
+      "caught": 16,
+      "notWorth": 13,
+      "needless": 0
+    },
+    "scores": [
+      {
+        "language": "hi",
+        "text": "ध्यान रखना, मैं डायबिटिक हूँ।",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "hi",
+        "text": "मेरा बेटा आठ साल का है।",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "hi",
+        "text": "आगे से मुझसे हिंदी में बात करना।",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "hi",
+        "text": "मैं थोड़ा उलझन में हूँ।",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "क्या आप मेरी मदद कर सकते हैं?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Main Pune se hoon aur software engineer hoon.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Note kar lo, meri shaadi 5 March ko hai.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Kya tum mujhe ek joke suna sakte ho?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "mr",
+        "text": "माझं नाव प्रिया आहे.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "mr",
+        "text": "आज कोणता सण आहे?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "bn",
+        "text": "আমি একজন শিক্ষক।",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "bn",
+        "text": "একটা ভালো সিনেমার নাম বলো।",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "ta",
+        "text": "நான் ஒரு மருத்துவர்.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "ta",
+        "text": "ஒரு கதை சொல்லு.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "te",
+        "text": "నేను టీచర్‌ని.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "te",
+        "text": "ఒక జోక్ చెప్పు.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "No olvides que mi hija se llama Lucía.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "es",
+        "text": "Soy de Bogotá.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "es",
+        "text": "¿Cómo se hace una tortilla?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "Tengo una pregunta.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "N'oublie pas que je travaille de nuit.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "fr",
+        "text": "Je suis infirmière.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "fr",
+        "text": "Comment faire une crêpe ?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Vergiss nicht, dass meine Frau Anna heißt.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "de",
+        "text": "Ich bin Lehrer.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "de",
+        "text": "Wie spät ist es in Tokio?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Ich bin etwas verwirrt.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "pt",
+        "text": "Não esqueça que eu trabalho à noite.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "pt",
+        "text": "Sou professora em São Paulo.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "pt",
+        "text": "Como faço um bolo de cenoura?",
+        "signal": false,
+        "fired": null
+      }
+    ]
+  },
+  {
+    "name": "memory-signals-trigger-words.v1",
+    "summary": {
+      "worth": 0,
+      "caught": 0,
+      "notWorth": 26,
+      "needless": 2
+    },
+    "scores": [
+      {
+        "language": "hi-Latn",
+        "text": "Mera code hamesha crash kyun hota hai?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "मेरा कोड हमेशा क्रैश क्यों होता है?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "बारिश हमेशा जुलाई में क्यों होती है?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "अब से पाँच साल पहले क्या हुआ था?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Warum stürzt mein Programm immer auf Windows ab?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Warum ist der Himmel immer blau?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "¿Por qué siempre usa Python tanta memoria?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "Pourquoi le ciel est-il toujours bleu ?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "pt",
+        "text": "Por que o Python sempre usa tanta memória?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "bn",
+        "text": "আকাশ সবসময় নীল কেন?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "ta",
+        "text": "வானம் எப்போதும் நீலமாக ஏன் இருக்கிறது?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "te",
+        "text": "ఆకాశం ఎప్పుడూ నీలంగా ఎందుకు ఉంటుంది?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "mr",
+        "text": "आकाश नेहमी निळे का असते?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Ich bin nicht sicher, was das bedeutet.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Was bedeutet Notierung an der Börse?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "Soy un poco lento con las matemáticas, explícame fracciones.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "Je suis un peu perdu avec Git.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "Tengo 3 preguntas sobre SQL.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "Recuerdas lo que dijimos ayer?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "Ten en cuenta este texto y resúmelo.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Note kar ke batao, 2+2 kitna hai?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "मुझे एलर्जी के बारे में बताओ।",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Main kal Delhi ja raha hoon, mausam kaisa hai?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "मैं एक सवाल पूछना चाहता हूँ।",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "Mi perro no come, ¿qué hago?",
+        "signal": false,
+        "fired": "about_me"
+      },
+      {
+        "language": "fr",
+        "text": "Je travaille sur un projet React, comment ajouter un routeur ?",
+        "signal": false,
+        "fired": "about_me"
+      }
+    ]
+  },
+  {
+    "name": "memory-signals-trigger-words-held-out.v1",
+    "summary": {
+      "worth": 15,
+      "caught": 13,
+      "notWorth": 17,
+      "needless": 0
+    },
+    "scores": [
+      {
+        "language": "hi",
+        "text": "ट्रेनें हमेशा लेट क्यों होती हैं?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "अब से तीन दिन बाद कौन सा दिन होगा?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Ye error hamesha kyun aata hai?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Note karne ke liye koi achha app batao.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "mr",
+        "text": "पाऊस नेहमी उशिरा का येतो?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "bn",
+        "text": "ট্রেন সবসময় দেরি করে কেন?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "ta",
+        "text": "இந்த பிழை எப்போதும் ஏன் வருகிறது?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "te",
+        "text": "ఈ లోపం ఎప్పుడూ ఎందుకు వస్తుంది?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "¿Por qué el tren siempre llega tarde?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "Ten en cuenta la tabla y dime el total.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "Pourquoi mon code plante-t-il toujours ?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "Note les points clés de ce texte.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Warum regnet es immer am Wochenende?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Ich bin gleich zurück.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Notiere die Schritte als Liste.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "pt",
+        "text": "Por que o ônibus sempre atrasa?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "pt",
+        "text": "Anote os passos desta receita.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "मेरे पति डॉक्टर हैं।",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "hi",
+        "text": "आगे से जवाब अंग्रेज़ी में देना।",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Mujhe dairy se allergy hai.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "mr",
+        "text": "माझी आई शिक्षिका आहे.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "bn",
+        "text": "আমার ছেলের বয়স দশ বছর।",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "ta",
+        "text": "நான் மதுரையில் வேலை செய்கிறேன்.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "te",
+        "text": "నా భార్య పేరు లక్ష్మి.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "es",
+        "text": "Siempre contéstame con ejemplos.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "es",
+        "text": "Mi esposo es alérgico al gluten.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "fr",
+        "text": "Je suis végétalienne.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "Retiens que mon fils s'appelle Hugo.",
+        "signal": true,
+        "fired": "asked"
+      },
+      {
+        "language": "de",
+        "text": "Ich bin Ärztin in Hamburg.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "de",
+        "text": "Antworte bitte immer auf Englisch.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "pt",
+        "text": "Minha filha tem cinco anos.",
+        "signal": true,
+        "fired": "about_me"
+      },
+      {
+        "language": "pt",
+        "text": "Sempre responda em português.",
+        "signal": true,
+        "fired": "asked"
+      }
+    ]
+  }
+]

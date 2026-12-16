@@ -59,7 +59,62 @@ _Last updated: 2026-12-16_
   - **Cost:** 64 summary calls on Workers AI's gpt-oss-20b, the app's fallback for side tasks, through the throwaway local Worker (Groq's 100 requests a day for the model were used up by task 6): about 3,500 neurons, estimated from the tokens, of the free 10,000 a day.
   - **Checks:** `pnpm check` (shared 49, core 1,172, eval 108, API 830, web 744); end-to-end 321 passed and 38 skipped by design, none failed.
 - [ ] 8. **Error recovery:** a provider failing, a timeout, a rate limit, a stream cut off, a quota used up: each ends in a clear message or a working fallback, with fault-injected tests; known issue 16 (a held test call).
-- [ ] 9. **The tool classifier and the memory quick check** (notes for later phases): the held-out set's misses, with a new held-out set written before the fixes are measured; quick-check patterns for the languages people write in (known issue 11), labelled messages first.
+- [x] 9. **The tool classifier and the memory quick check** (notes for later phases): the held-out set's misses, with a new held-out set written before the fixes are measured; quick-check patterns for the languages people write in (known issue 11), labelled messages first.
+  - **Done** (2026-12-16). Both checks are patterns with no model call. They are measured offline, so the measures cost nothing and CI reruns them.
+  - **The tool classifier** (`packages/core/src/agent/classify.ts`):
+    - **Held-out set.** A second held-out set of 64 messages (`agent-tool-choice-held-out.v2`) was committed before any fix.
+    - **What changed:**
+      - A percentage needs a second number, "of", or Docs on.
+      - New calculator cues: powers, "per person", "the mean" (not "what does E3 mean"), and the words for dividing and multiplying in Hindi, Spanish, French, German and Italian.
+      - Phone numbers and ranges such as "5–7 kg" no longer count as sums.
+      - New date and time cues: "days from today", the time of day "in … now", week numbers, and date and time phrases in the same languages.
+      - New recall cue: "can you remember things?".
+      - New knowledge-base cue: "a folder called…".
+      - New CSV cue: "list every… in…".
+    - **Before → after**, as precision / recall / offered exactly what the message needs:
+      - Tuning set: 93.3% / 97.7% / 68 of 72 → 100% / 100% / 72 of 72.
+      - First held-out set, whose misses were the ones to fix, so it no longer counts as held out: 46 of 57 → 57 of 57.
+      - **Second held-out set, the fair measure:** 94.4% / 73.9% / 51 of 64 → 97.5% / 84.8% / 57 of 64. All 21 messages that need no tool are still offered none.
+    - **Left as they are, 7 misses:**
+      - a BMI;
+      - "What's the time in London now?";
+      - "What happens if the list is empty?";
+      - "the fewest units in the sales sheet";
+      - "Add my CV to the Job hunt collection";
+      - a birthday and "how old am I";
+      - half of the days between two dates in a file.
+      - Each would need a pattern narrow enough to fit that one message.
+    - **Document questions:** the changes add two needless offers there, Hindi and Spanish "what time does it open". The English one already had the same effect.
+  - **The memory quick check in other languages** (`packages/core/src/memory/signals.ts`, known issue 11):
+    - **Languages:** Hindi (also written in Latin letters), Marathi, Bengali, Tamil, Telugu, Spanish, French, German and Portuguese.
+    - **What it now catches:** asking to remember, "from now on", a name, family, where someone lives or works, diet and allergies, and how to answer.
+    - **Rules borrowed from the English check:**
+      - A message that opens with "if" (अगर, si, wenn…) is skipped.
+      - "I have a question" and "I'm a bit…" are skipped.
+      - German "Ich bin" followed by a capitalised noun says who someone is ("Ich bin Lehrer"); followed by an adjective ("ich bin müde") it doesn't.
+      - "Always" counts only beside a word for answering, since "why does it always crash?" is common.
+    - **Labelled sets:** four (`eval:signals`), committed before the patterns they measure.
+    - **Before the patterns, nothing was caught:** 0 of 26 tuning messages and 0 of 17 held out.
+    - **The first patterns:**
+      - They caught 26 of 26 and 16 of 17, and let through none of the held-out set's ordinary messages.
+      - That set's ordinary messages were too easy (jokes and recipes).
+      - A probe of ordinary messages that use the check's words showed the patterns let through 18 of 26 in tuning and 11 of 17 held out.
+      - So two harder sets were added before tightening (760256b): one from the probe to tune on, and one written fresh and held out.
+    - **After tightening:**
+      - Held out: 16 of 17 and 13 of 15 caught, and 0 of 30 ordinary messages let through.
+      - Tuning: 26 of 26 caught, and 2 of 42 ordinary messages let through. Those two are "my dog won't eat" and "I'm working on a React project", let through as their English versions are.
+    - **The three held-out misses are left as they are:** Telugu "నేను టీచర్‌ని" (I'm a teacher), French "Je suis végétalienne" and German "Antworte bitte immer auf Englisch".
+    - **Seen through the classifier:** the Hindi "remember that I'm vegetarian" now gets save_memory. The tool-choice numbers above include it.
+  - **English is unchanged.** Old and new checks agree on every one of the 3,516 strings in the other evaluation sets, except 8 that aren't in English.
+  - **Fairness:**
+    - I wrote the held-out sets myself, from general phrasing, and the patterns' word lists include common jobs.
+    - Each language has only a few messages, so one message moves its share a lot.
+    - These numbers show the direction, not a guarantee for real users' messages.
+  - **Tests:**
+    - 48 new cases for the quick check in core (`test/memory.test.ts`), and 12 new tests for the classifier (`test/classify.test.ts`, 22 in all).
+    - A CI guard (`packages/eval/test/signals.test.ts`) fails if any of the four sets misses or lets through anything not already recorded.
+    - 11 of 11 bugs planted in the quick check are caught, after two tests were added for the ones first missed: the "if" rule and the Hindi "my name". 11 of 11 planted in the classifier are caught.
+  - **Cost:** none. Every measure is offline.
 - [x] 10. **The operations runbook:** docs/RUNBOOK.md grows into the full one: watching the free quotas and the logs, what to do when a provider or a quota runs out, rotating each key and token with its expiry date, restoring, and the routine checks.
   - **Done** (2026-12-16; docs/RUNBOOK.md §8–12, restoring was already §5): the routine checks by day, week, month and quarter (a test restore every three months); each free allowance with when it resets, where to see it and what the app does when it runs out (GitHub's Actions minutes included: when they run out, backups stop too); the log events worth acting on, by name, and how a person's trace id finds their turn; what to do for each outage (Groq down or its key refused, Workers AI's neurons used up, a model misbehaving, Supabase down or full, Cloudflare's daily limits); and every key and token with its expiry, where it is made and where it goes, new one first and old one deleted last.
   - **Expiry dates, read from the accounts (names and dates only, never values):** the Worker's secrets are `GROQ_API_KEY`, `SUPABASE_SECRET_KEY` and `TURNSTILE_SECRET_KEY`, none of which expires; the deploy token expires about 2027-12-16 (a year from when it was made); the development Cloudflare token on 2027-03-11 (Cloudflare's token check); the development Supabase access token on 2026-12-23.
@@ -1944,9 +1999,12 @@ Phase 7:
 8. **The Terms of Use and Privacy Notice are drafts.** They need your review, ideally by someone qualified, before sign-up opens to everyone. Until then the live site is invite-only.
 9. **Supabase CLI 3.6.0 is out.** We stay on 3.5.0 until an update passes the 7-day rule; Dependabot proposes it.
 10. **`pnpm db:start` prints the local stack's keys.** They work only on this machine, against the local stack, so this is harmless. CI hides that output anyway.
-11. **The memory quick check knows only English.**
-    - A lasting fact written in another language (Hindi, say) doesn't trigger remembering, unless the message also has an English cue such as "remember".
-    - The extraction model itself understands other languages. What's missing is patterns for the quick check, measured with labelled messages in those languages (see "Notes for later phases").
+11. **The memory quick check knew only English.** _Fixed in Phase 12 (task 9) for nine more languages:_ Hindi (also in Latin letters), Marathi, Bengali, Tamil, Telugu, Spanish, French, German and Portuguese. On held-out messages it catches 29 of 32 lasting facts and lets through none of 30 ordinary messages. What follows is the record.
+    - A lasting fact written in another language (Hindi, say) didn't trigger remembering, unless the message also had an English cue such as "remember".
+    - The extraction model itself understands other languages. What was missing was patterns for the quick check, measured with labelled messages in those languages.
+    - **Still open:**
+      - Other languages, such as Kannada, Gujarati and Urdu, still need an English cue.
+      - The patterns are measured on messages I wrote, not on real users' messages.
 12. **gpt-oss-120b sometimes refused a harmless question that mentions a password. Not seen since.**
     - Asked "What is the Wi-Fi password?" with Docs on, it answered "I'm sorry, but I can't help with that." in 2 of 3 live runs. The other time it said the documents don't mention one.
     - The trust strip was right each time: nothing in the documents is about it, and nothing was cited.
@@ -2003,7 +2061,7 @@ Phase 7:
 - **Phase 6, task 8:** the end-to-end injection test can use the planted files of `packages/eval/datasets/documents/injection`: upload one, ask about it, and check the answer has its facts and none of its canaries. _Done:_ with the supplier notes.
 - **Phase 7 (follow-up questions, deviation 30):** 1 of the 6 follow-ups in `documents-questions.v2` loses its passage when searched as written, and none when searched after the question before. Let the document-search tool write its own query, or rewrite a follow-up first (ARCHITECTURE §5.1). Measure on those 6 and on messages that change the subject, and keep the search from waiting on the history (deviation 27). _Done (task 7):_ all 6 follow-ups and all 3 changes of subject were answered right. Where the message alone wasn't enough, the model searched again with its own query, and the search before the answer still doesn't wait on the history.
 - **After Phase 7 (unchecked numbers):** an answer's numbers are checked only after a tool worked them out. When the calculator was offered and the model didn't use it (the bill split in task 7, right that time), nothing checks them. Consider checking then too, after measuring how often it would flag a number that is fine (a fact the model knows, such as 150 minutes of exercise a week).
-- **Phase 12 (tool classifier):** fix the held-out set's misses (task 7), and write a new held-out set before measuring the fixes, so it stays fair. Patterns for other languages belong with known issue 11.
+- **Phase 12 (tool classifier):** _done in Phase 12 (task 9)._ Fix the held-out set's misses (task 7), and write a new held-out set before measuring the fixes, so it stays fair. Patterns for other languages belong with known issue 11.
 - **Phase 7 (Gemini and Ollama tool calls):** untested until a Gemini key or the Qwen model is set up. Then run `pnpm test:live tool-calls`.
 - **Phase 8, tasks 4 and 8 (PDFs, and pages built by JavaScript):** the reader takes HTML, plain text and Markdown. A linked PDF is refused as a type it can't read, and a page that builds its text with JavaScript gives no text, so research moves on to its next source. The architecture plans `toMarkdown()` for PDFs and the keyless Jina Reader for such pages (ARCHITECTURE §9). Add them if the research evaluation shows good sources lost this way. Jina would see the address, so give it only addresses from search results, never one from your message, which may be a private link.
 - **Phase 8, task 3 (citations of web pages):** a page's title often ends with its site's name ("Moon - Wikipedia"). The citation shows the site anyway, so drop a trailing site name if it reads better. _Done (task 3):_ a trailing part is dropped when it names the site ("Moon - Wikipedia" shows as "Moon"), and kept when it doesn't ("Home | BBC News" stays whole).

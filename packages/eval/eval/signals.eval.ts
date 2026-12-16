@@ -22,6 +22,20 @@ const SETS = [
       'Written at the same time, before any pattern, and never used to write one: the fairer ' +
       'measure of messages the patterns have not seen.',
   },
+  {
+    name: 'memory-signals-trigger-words.v1',
+    heading: 'Trigger words, tuning (`memory-signals-trigger-words.v1`)',
+    about:
+      "Ordinary messages that use the check's words (always, from now on, note, my, I am…), " +
+      'written from a probe of the first patterns and used to tighten them.',
+  },
+  {
+    name: 'memory-signals-trigger-words-held-out.v1',
+    heading: 'Trigger words, held out (`memory-signals-trigger-words-held-out.v1`)',
+    about:
+      'Written before the patterns were tightened and never used to tighten them: ordinary ' +
+      "messages with the check's words, and lasting facts phrased in new ways.",
+  },
 ] as const;
 
 it('measures the memory quick check in other languages', () => {

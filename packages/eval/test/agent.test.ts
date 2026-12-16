@@ -385,15 +385,17 @@ describe('scoreToolChoice', () => {
     });
     expect(offered).toMatchObject({ offered: ['calculator'], missed: [], extra: [] });
     const missed = scoreToolChoice({
-      text: 'Wie viele Tage sind es bis Weihnachten?',
+      // A miss the classifier still has (agent-tool-choice-held-out.v2).
+      text: "What's the time in London now?",
       documents: true,
       memory: true,
       tools: ['date_time'],
     });
     // Searching and summarising documents come with Docs on: not scored.
     expect(missed).toMatchObject({ offered: [], missed: ['date_time'], extra: [] });
+    // Labelled as needing nothing, so the calculator offered is extra.
     const extra = scoreToolChoice({
-      text: 'Is 1-2 hours of exercise enough?',
+      text: 'What is 15% of 2400?',
       documents: false,
       memory: true,
       tools: [],
@@ -422,6 +424,6 @@ describe('scoreToolChoice', () => {
     expect(markdown).toContain('| `tuned` | 3 | 50.0% | 50.0% | 1/3 (33.3%) | 0/1 (0.0%) |');
     expect(markdown).toContain('| `held-out` | 1 | 100.0% | 100.0% | 1/1 (100.0%) | – |');
     expect(markdown).toContain('#### Misses (1)');
-    expect(markdown).toContain('“Is 1-2 hours of exercise enough?”: offered calculator.');
+    expect(markdown).toContain('“What is 15% of 2400?”: offered calculator.');
   });
 });

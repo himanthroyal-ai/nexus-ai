@@ -85,6 +85,68 @@ describe('memorySignal', () => {
   });
 });
 
+describe('memorySignal in other languages (Phase 12)', () => {
+  it.each([
+    ['याद रखना कि मेरी बेटी का नाम आशा है।', 'asked'],
+    ['आगे से मुझसे हिंदी में बात करना।', 'asked'],
+    ['Note kar lo, meri shaadi 5 March ko hai.', 'asked'],
+    ['लक्षात ठेव की माझा वाढदिवस १२ मे ला आहे.', 'asked'],
+    ['মনে রেখো, আমি নিরামিষ খাই।', 'asked'],
+    ['நினைவில் வைத்துக்கொள், நான் சைவம்.', 'asked'],
+    ['గుర్తుంచుకో, నాకు వేరుశెనగ అలర్జీ ఉంది.', 'asked'],
+    ['Recuerda que soy vegetariano.', 'asked'],
+    ['Désormais, réponds-moi toujours en français.', 'asked'],
+    ['Merk dir, dass ich Vegetarier bin.', 'asked'],
+    ['Lembre-se de que sou alérgico a camarão.', 'asked'],
+    ['मुझे हमेशा छोटे जवाब देना।', 'preference'],
+    ['Hamesha Hindi mein jawab dena.', 'preference'],
+    ['मेरी पत्नी को मूंगफली से एलर्जी है।', 'about_me'],
+    ['मेरा नाम अनिल है।', 'about_me'],
+    ['Mera naam Rohit hai aur main Bangalore mein kaam karta hoon.', 'about_me'],
+    ['আমার নাম সুমিত, আমি কলকাতায় থাকি।', 'about_me'],
+    ['Vivo en Madrid y trabajo como profesora.', 'about_me'],
+    ["Je m'appelle Claire et j'habite à Lyon.", 'about_me'],
+    ['Ich bin Lehrer.', 'about_me'],
+    ['Meu nome é João e moro em Lisboa.', 'about_me'],
+  ] as const)('sends "%s" to the memory model (%s)', (message, signal) => {
+    expect(memorySignal(message)).toBe(signal);
+  });
+
+  it.each([
+    'मुझे एक सवाल पूछना है।',
+    'मैं एक सवाल पूछना चाहता हूँ।',
+    'मुझे एलर्जी के बारे में बताओ।',
+    'Mera code hamesha crash kyun hota hai?',
+    'बारिश हमेशा जुलाई में क्यों होती है?',
+    'अब से पाँच साल पहले क्या हुआ था?',
+    'Note kar ke batao, 2+2 kitna hai?',
+    'আকাশ সবসময় নীল কেন?',
+    'வானம் எப்போதும் நீலமாக ஏன் இருக்கிறது?',
+    'ఆకాశం ఎప్పుడూ నీలంగా ఎందుకు ఉంటుంది?',
+    'आकाश नेहमी निळे का असते?',
+    // Hypotheticals, as "if I am…" in English.
+    'अगर मैं दिल्ली जाऊँ तो क्या देखूँ?',
+    'Si yo fuera médico, ¿qué especialidad elegiría?',
+    'Wenn ich Lehrer wäre, was würde ich verdienen?',
+    'अगर मैं शाकाहारी हूँ तो प्रोटीन कहाँ से मिलेगा?',
+    'Si soy vegetariano, ¿de dónde saco proteína?',
+    'Si je suis végétarien, où trouver des protéines ?',
+    '¿Por qué siempre usa Python tanta memoria?',
+    'Recuerdas lo que dijimos ayer?',
+    'Ten en cuenta este texto y resúmelo.',
+    'Soy un poco lento con las matemáticas, explícame fracciones.',
+    'Je suis un peu perdu avec Git.',
+    // German writes nouns with a capital: an adjective after "ich bin" says nothing lasting.
+    'Ich bin etwas verwirrt.',
+    'Ich bin nicht sicher, was das bedeutet.',
+    'Warum stürzt mein Programm immer auf Windows ab?',
+    'Was bedeutet Notierung an der Börse?',
+    'Por que o Python sempre usa tanta memória?',
+  ])('lets "%s" pass without a model call', (message) => {
+    expect(memorySignal(message)).toBeNull();
+  });
+});
+
 const candidate = (content: string, fields: Partial<MemoryCandidate> = {}): MemoryCandidate => ({
   kind: 'fact',
   content,

@@ -30,13 +30,13 @@ export const LATEST_EVALUATIONS: readonly LatestEvaluation[] = [
   {
     id: 'agent-tool-choice',
     name: 'Choosing tools',
-    date: '2026-12-13',
-    report: 'agent-tool-choice-2026-12-13.md',
+    date: '2026-12-16',
+    report: 'agent-tool-choice-2026-12-16.md',
     measures: [
-      { label: 'Precision, messages tuned on', value: '93.3%' },
-      { label: 'Recall, messages tuned on', value: '97.7%' },
-      { label: 'Precision, held out', value: '88.2%' },
-      { label: 'Recall, held out', value: '81.1%' },
+      { label: 'Recall, messages tuned on', value: '100.0%' },
+      { label: 'Precision, the second set held out', value: '97.5%' },
+      { label: 'Recall, the second set held out', value: '84.8%' },
+      { label: 'Held out, offered exactly what they need', value: '57/64 (89.1%)' },
     ],
   },
   {
@@ -81,6 +81,37 @@ export const LATEST_EVALUATIONS: readonly LatestEvaluation[] = [
     measures: [
       { label: 'Precision at the app’s floor', value: '75.0%' },
       { label: 'Recall at the app’s floor', value: '92.3%' },
+    ],
+  },
+  {
+    id: 'summaries',
+    name: 'The rolling summary',
+    date: '2026-12-16',
+    report: 'summaries-after-2026-12-16.md',
+    measures: [
+      { label: 'Older facts still kept after two folds, run 1', value: '27/28 (96.4%)' },
+      { label: 'Older facts still kept after two folds, run 2', value: '24/28 (85.7%)' },
+    ],
+  },
+  {
+    id: 'titles',
+    name: 'Conversation titles',
+    date: '2026-12-16',
+    report: 'titles-after-2026-12-16.md',
+    measures: [
+      { label: 'Good titles of 40 tuned on, run 1', value: '38' },
+      { label: 'Good titles of 30 held out, run 1', value: '28' },
+    ],
+  },
+  {
+    id: 'memory-signals',
+    name: 'The memory quick check in other languages',
+    date: '2026-12-16',
+    report: 'memory-signals-after-2026-12-16.md',
+    measures: [
+      { label: 'Worth remembering, held out, let through', value: '16/17 (94.1%)' },
+      { label: 'New phrasings, held out, let through', value: '13/15 (86.7%)' },
+      { label: 'Nothing lasting, held out, let through anyway', value: '0/17 (0.0%)' },
     ],
   },
   {

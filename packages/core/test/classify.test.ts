@@ -48,6 +48,55 @@ describe('chooseTools', () => {
     expect(tools('Is 2028 a leap year?')).toEqual(['date_time']);
   });
 
+  it('reads phone numbers, ranges and a percentage in passing as no calculation (Phase 12)', () => {
+    expect(tools('Call me at 555-1234 after lunch.')).toEqual([]);
+    expect(tools('Is 1-2 hours of exercise a day enough?')).toEqual([]);
+    expect(tools('We need 3-4 people for the move.')).toEqual([]);
+    expect(tools('I scored 92% in my exam!')).toEqual([]);
+    expect(tools('What is 10-3?')).toEqual(['calculator']);
+    expect(tools('What is 18% of 4,999?')).toEqual(['calculator']);
+    expect(tools('What is 12% of the total?', { documents: true })).toContain('calculator');
+  });
+
+  it('offers the calculator for powers, prices per unit and sums in other languages', () => {
+    expect(tools("What's 2 to the power of 32?")).toEqual(['calculator']);
+    expect(tools('What is 17 squared?')).toEqual(['calculator']);
+    expect(tools('What is the mean of 3, 5 and 10?')).toEqual(['calculator']);
+    expect(tools('What does error E3 mean on the washing machine?')).toEqual([]);
+    expect(tools('I paid 1,250 for 5 kg of apples. What is that per kilo?')).toEqual([
+      'calculator',
+    ]);
+    expect(tools('Combien font 340 divisé par 8 ?')).toEqual(['calculator']);
+    expect(tools('¿Cuánto es 25 multiplicado por 4?')).toEqual(['calculator']);
+    expect(tools('1500 का 18 प्रतिशत कितना होगा?')).toEqual(['calculator']);
+    // Counting time is for the calendar, unless it converts.
+    expect(tools('My birthday is 14 March. How many days away is that?')).toEqual(['date_time']);
+    expect(tools('How many seconds are there in 3.5 hours?')).toContain('calculator');
+  });
+
+  it('offers dates and times for days from today, the time of day somewhere, week numbers', () => {
+    expect(tools('When is 45 days from today?')).toEqual(['date_time']);
+    expect(tools('Is it morning in New York right now?')).toEqual(['date_time']);
+    expect(tools('What week number is it today?')).toEqual(['date_time']);
+    // A time in a plan asks nothing about it.
+    expect(tools("Let's meet at 9:30 tomorrow, okay?")).toEqual([]);
+    expect(tools('Is 2027-06-12 a weekend?')).toEqual(['date_time']);
+  });
+
+  it.each([
+    'Wie viele Tage sind es bis Weihnachten?',
+    'Wie spät ist es in Berlin?',
+    '¿Cuántos días faltan para mi cumpleaños?',
+    'Quelle heure est-il à Paris ?',
+    'Quel jour sommes-nous ?',
+    'Que dia é hoje?',
+    'Quanti giorni mancano a Natale?',
+    'दिवाली में कितने दिन बचे हैं?',
+    'अभी कितने बजे हैं?',
+  ])('offers dates and times for %o', (message) => {
+    expect(tools(message)).toEqual(['date_time']);
+  });
+
   it('offers the code reader for code in the message, or code the last answer wrote', () => {
     const code = 'Explain this:\n```ts\nconst a = 1;\nexport function f() {}\n```';
     expect(tools(code)).toEqual(['explain_code']);
@@ -64,6 +113,8 @@ describe('chooseTools', () => {
     // Asking what NEXUS remembers saves nothing.
     expect(tools('Do you remember what I told you about my diet?')).toEqual([]);
     expect(tools('What do you remember about me?')).toEqual([]);
+    expect(tools('Can you remember things between chats?')).toEqual([]);
+    expect(tools('Can you remember that my train is at 6?')).toContain('save_memory');
   });
 
   it('offers to save a fact from a document, however the user asks (Phase 10)', () => {
@@ -83,6 +134,9 @@ describe('chooseTools', () => {
 
   it('offers knowledge bases when they are named', () => {
     expect(tools('Put the lease in my Flat knowledge base')).toEqual(['add_to_knowledge_base']);
+    expect(tools('Make a new folder called Travel for the tickets', { documents: true })).toContain(
+      'add_to_knowledge_base',
+    );
   });
 
   it('offers the document tools with Docs on, and the CSV query for rows and totals', () => {
@@ -96,5 +150,7 @@ describe('chooseTools', () => {
       'summarize_document',
     ]);
     expect(tools('What is the total of the amount column?')).toEqual([]);
+    expect(tools('Show me every order from March', { documents: true })).toContain('query_csv');
+    expect(tools('List all the late payments', { documents: true })).toContain('query_csv');
   });
 });
