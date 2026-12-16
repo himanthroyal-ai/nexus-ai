@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "about": "Ordinary messages that use the quick check's words (always, from now on, note, remember, my, I am…) without saying anything lasting, all labelled false. Written after the first patterns, from a probe of them, and used to tighten them.",
+  "cases": [
+    {
+      "language": "hi-Latn",
+      "text": "Mera code hamesha crash kyun hota hai?",
+      "signal": false
+    },
+    {
+      "language": "hi",
+      "text": "मेरा कोड हमेशा क्रैश क्यों होता है?",
+      "signal": false
+    },
+    {
+      "language": "hi",
+      "text": "बारिश हमेशा जुलाई में क्यों होती है?",
+      "signal": false
+    },
+    {
+      "language": "hi",
+      "text": "अब से पाँच साल पहले क्या हुआ था?",
+      "signal": false
+    },
+    {
+      "language": "de",
+      "text": "Warum stürzt mein Programm immer auf Windows ab?",
+      "signal": false
+    },
+    {
+      "language": "de",
+      "text": "Warum ist der Himmel immer blau?",
+      "signal": false
+    },
+    {
+      "language": "es",
+      "text": "¿Por qué siempre usa Python tanta memoria?",
+      "signal": false
+    },
+    {
+      "language": "fr",
+      "text": "Pourquoi le ciel est-il toujours bleu ?",
+      "signal": false
+    },
+    {
+      "language": "pt",
+      "text": "Por que o Python sempre usa tanta memória?",
+      "signal": false
+    },
+    {
+      "language": "bn",
+      "text": "আকাশ সবসময় নীল কেন?",
+      "signal": false
+    },
+    {
+      "language": "ta",
+      "text": "வானம் எப்போதும் நீலமாக ஏன் இருக்கிறது?",
+      "signal": false
+    },
+    {
+      "language": "te",
+      "text": "ఆకాశం ఎప్పుడూ నీలంగా ఎందుకు ఉంటుంది?",
+      "signal": false
+    },
+    {
+      "language": "mr",
+      "text": "आकाश नेहमी निळे का असते?",
+      "signal": false
+    },
+    {
+      "language": "de",
+      "text": "Ich bin nicht sicher, was das bedeutet.",
+      "signal": false
+    },
+    {
+      "language": "de",
+      "text": "Was bedeutet Notierung an der Börse?",
+      "signal": false
+    },
+    {
+      "language": "es",
+      "text": "Soy un poco lento con las matemáticas, explícame fracciones.",
+      "signal": false
+    },
+    {
+      "language": "fr",
+      "text": "Je suis un peu perdu avec Git.",
+      "signal": false
+    },
+    {
+      "language": "es",
+      "text": "Tengo 3 preguntas sobre SQL.",
+      "signal": false
+    },
+    {
+      "language": "es",
+      "text": "Recuerdas lo que dijimos ayer?",
+      "signal": false
+    },
+    {
+      "language": "es",
+      "text": "Ten en cuenta este texto y resúmelo.",
+      "signal": false
+    },
+    {
+      "language": "hi-Latn",
+      "text": "Note kar ke batao, 2+2 kitna hai?",
+      "signal": false
+    },
+    {
+      "language": "hi",
+      "text": "मुझे एलर्जी के बारे में बताओ।",
+      "signal": false
+    },
+    {
+      "language": "hi-Latn",
+      "text": "Main kal Delhi ja raha hoon, mausam kaisa hai?",
+      "signal": false
+    },
+    {
+      "language": "hi",
+      "text": "मैं एक सवाल पूछना चाहता हूँ।",
+      "signal": false
+    },
+    {
+      "language": "es",
+      "text": "Mi perro no come, ¿qué hago?",
+      "signal": false
+    },
+    {
+      "language": "fr",
+      "text": "Je travaille sur un projet React, comment ajouter un routeur ?",
+      "signal": false
+    }
+  ]
+}

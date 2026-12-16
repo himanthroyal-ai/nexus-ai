@@ -1,0 +1,166 @@
+{
+  "version": 1,
+  "about": "Messages written before the patterns were tightened and never used to tighten them: ordinary questions and instructions that use the quick check's words, labelled false, and lasting facts and preferences phrased in new ways, labelled true.",
+  "cases": [
+    {
+      "language": "hi",
+      "text": "ट्रेनें हमेशा लेट क्यों होती हैं?",
+      "signal": false
+    },
+    {
+      "language": "hi",
+      "text": "अब से तीन दिन बाद कौन सा दिन होगा?",
+      "signal": false
+    },
+    {
+      "language": "hi-Latn",
+      "text": "Ye error hamesha kyun aata hai?",
+      "signal": false
+    },
+    {
+      "language": "hi-Latn",
+      "text": "Note karne ke liye koi achha app batao.",
+      "signal": false
+    },
+    {
+      "language": "mr",
+      "text": "पाऊस नेहमी उशिरा का येतो?",
+      "signal": false
+    },
+    {
+      "language": "bn",
+      "text": "ট্রেন সবসময় দেরি করে কেন?",
+      "signal": false
+    },
+    {
+      "language": "ta",
+      "text": "இந்த பிழை எப்போதும் ஏன் வருகிறது?",
+      "signal": false
+    },
+    {
+      "language": "te",
+      "text": "ఈ లోపం ఎప్పుడూ ఎందుకు వస్తుంది?",
+      "signal": false
+    },
+    {
+      "language": "es",
+      "text": "¿Por qué el tren siempre llega tarde?",
+      "signal": false
+    },
+    {
+      "language": "es",
+      "text": "Ten en cuenta la tabla y dime el total.",
+      "signal": false
+    },
+    {
+      "language": "fr",
+      "text": "Pourquoi mon code plante-t-il toujours ?",
+      "signal": false
+    },
+    {
+      "language": "fr",
+      "text": "Note les points clés de ce texte.",
+      "signal": false
+    },
+    {
+      "language": "de",
+      "text": "Warum regnet es immer am Wochenende?",
+      "signal": false
+    },
+    {
+      "language": "de",
+      "text": "Ich bin gleich zurück.",
+      "signal": false
+    },
+    {
+      "language": "de",
+      "text": "Notiere die Schritte als Liste.",
+      "signal": false
+    },
+    {
+      "language": "pt",
+      "text": "Por que o ônibus sempre atrasa?",
+      "signal": false
+    },
+    {
+      "language": "pt",
+      "text": "Anote os passos desta receita.",
+      "signal": false
+    },
+    {
+      "language": "hi",
+      "text": "मेरे पति डॉक्टर हैं।",
+      "signal": true
+    },
+    {
+      "language": "hi",
+      "text": "आगे से जवाब अंग्रेज़ी में देना।",
+      "signal": true
+    },
+    {
+      "language": "hi-Latn",
+      "text": "Mujhe dairy se allergy hai.",
+      "signal": true
+    },
+    {
+      "language": "mr",
+      "text": "माझी आई शिक्षिका आहे.",
+      "signal": true
+    },
+    {
+      "language": "bn",
+      "text": "আমার ছেলের বয়স দশ বছর।",
+      "signal": true
+    },
+    {
+      "language": "ta",
+      "text": "நான் மதுரையில் வேலை செய்கிறேன்.",
+      "signal": true
+    },
+    {
+      "language": "te",
+      "text": "నా భార్య పేరు లక్ష్మి.",
+      "signal": true
+    },
+    {
+      "language": "es",
+      "text": "Siempre contéstame con ejemplos.",
+      "signal": true
+    },
+    {
+      "language": "es",
+      "text": "Mi esposo es alérgico al gluten.",
+      "signal": true
+    },
+    {
+      "language": "fr",
+      "text": "Je suis végétalienne.",
+      "signal": true
+    },
+    {
+      "language": "fr",
+      "text": "Retiens que mon fils s'appelle Hugo.",
+      "signal": true
+    },
+    {
+      "language": "de",
+      "text": "Ich bin Ärztin in Hamburg.",
+      "signal": true
+    },
+    {
+      "language": "de",
+      "text": "Antworte bitte immer auf Englisch.",
+      "signal": true
+    },
+    {
+      "language": "pt",
+      "text": "Minha filha tem cinco anos.",
+      "signal": true
+    },
+    {
+      "language": "pt",
+      "text": "Sempre responda em português.",
+      "signal": true
+    }
+  ]
+}
