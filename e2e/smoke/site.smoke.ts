@@ -53,14 +53,15 @@ test.describe('the live site', () => {
       expect(response.status()).toBe(200);
       const headers = response.headers();
       expect(headers).toMatchObject(SITE_HEADERS);
-      const policy = headers['content-security-policy'] ?? '';
-      expect(policy).toContain("frame-ancestors 'none'");
-      expect(policy).toContain("default-src 'self'");
-      if (SUPABASE_URL) expect(policy).toContain(SUPABASE_URL);
-      // Nothing local reached the live build.
+      // The header forbids framing; the page's own policy (apps/web/scripts/csp.ts) is in it.
+      expect(headers['content-security-policy']).toBe("frame-ancestors 'none'");
       const html = await response.text();
+      const policy =
+        /<meta http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1] ?? '';
+      expect(policy).toContain("default-src 'self'");
+      if (SUPABASE_URL) expect(policy).toContain(`connect-src 'self' ${SUPABASE_URL}/auth/v1/`);
+      // Nothing local reached the live build.
       for (const local of ['127.0.0.1', 'localhost:', '1x00000000000000000000AA']) {
-        expect(policy).not.toContain(local);
         expect(html).not.toContain(local);
       }
     });
@@ -171,11 +172,14 @@ test.describe('the hosted sign-in', () => {
     await page.goto('/sign-in');
     const button = page.getByRole('button', { name: 'Continue with GitHub' });
     await expect(button).toBeVisible();
-    // Stop at the provider: nothing signs in.
+    // Supabase answers with a redirect to GitHub's authorize page; nothing signs in. Redirects
+    // don't pass through page.route, so watch every request instead.
     let authorize: URL | undefined;
-    await page.route('https://github.com/**', async (route) => {
-      authorize = new URL(route.request().url());
-      await route.abort();
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.hostname === 'github.com' && url.pathname === '/login/oauth/authorize') {
+        authorize ??= url;
+      }
     });
     await button.click();
     await expect.poll(() => authorize?.pathname).toBe('/login/oauth/authorize');
