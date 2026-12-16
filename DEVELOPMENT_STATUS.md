@@ -4,7 +4,7 @@ _Last updated: 2026-12-16_
 
 ## Current phase
 
-**Phase 10 — Testing & security: in progress** (started 2026-12-15, on your go-ahead; branch `phase-10-testing-security`, which starts from Phase 9's). Earlier phases tested each control as it was built; this phase checks all of them again against SECURITY §15 and OWASP ASVS Level 1, closes the gaps, measures performance, and gathers the results in `TEST_REPORT.md`. Tasks, each to be verified on its own:
+**Phase 10 — Testing & security: complete, waiting for your approval to merge** (started 2026-12-15, on your go-ahead; finished 2026-12-16; pull request #13, CI green; branch `phase-10-testing-security`, which starts from Phase 9's). Earlier phases tested each control as it was built; this phase checks all of them again against SECURITY §15 and OWASP ASVS Level 1, closes the gaps, measures performance, and gathers the results in `TEST_REPORT.md`. Tasks, each to be verified on its own:
 
 - [x] 1. **Tenant isolation, everywhere:** built and checked (2026-12-15). No gap found: every table, rule and function already kept each user's data to its owner. The new test makes sure that stays true as the schema grows.
   - **The test:** `supabase/tests/database/24_isolation_catalogue.test.sql`, 32 checks. It reads the database's own catalogue (its tables, rules, grants, keys and functions) instead of a hand-made list. A table or function added later fails the test until it is classified, and is then checked like the rest.
@@ -226,7 +226,7 @@ _Last updated: 2026-12-16_
   - **New tests:** 6 database checks (a banned account sees and writes nothing, and `session_ok` agrees; a ban that ran out; a deleted account; a valid session can write); 1 end to end against the real Auth (a banned account's unexpired token gets 401 from the API, nothing from the database, and its refresh token is dead); 4 for tokens (not valid yet; a key in the header, a key set's or a certificate's address in the header, none of them fetched); 1 for the project choice at sign-out; the served-files test now also proves there is no `.git` in the build and that `/.git/HEAD` and `/.git/config` are 404.
   - **Checked by planting bugs:** the database test caught 3 of 3 (ban not checked, deletion not checked, a ban that ran out still refused) and the end-to-end test the ban not checked; the token tests 3 of 3 (`nbf` ignored through a two-hour tolerance, a key in the header trusted, a key set's address in the header fetched); the project-choice test 2 of 2 (not forgotten, forgotten at every token refresh).
   - **Full checks:** `pnpm check` passes (shared 25, core 1,092, eval 79, API 796, web 719 tests, and the licence check). Database: 632 tests pass, and its lint is clean. The full end-to-end run: 312 passed, 37 skipped, 0 failed.
-- [ ] 10. **TEST_REPORT.md, docs and the gate.**
+- [x] 10. **TEST_REPORT.md, docs and the gate.** Done (2026-12-16), and CI passed on GitHub (pull request #13).
   - **TEST_REPORT.md written** (2026-12-16): the results, the security test plan item by item, the 17 gaps found and fixed, the tests that weren't testing what they said, the 10 risks accepted, performance, and every limit with its test (from a sweep of the code, checked by spot checks against it). The live results are in: memory poisoning (task 6) and Phase 8's live checks (below).
   - **Gap found while listing every limit, writing straight to the database** (2026-12-16): task 3 capped what a person keeps, but two tables they may insert into with their own token had no cap when written past the API. The turn functions write messages with the person's rights, so the right to insert stays; a script could add as many user messages of up to 100,000 characters as it liked, and memories without number, enough to fill the shared 500 MB database. **Fixed** (migration `20261216050000_direct_write_limits.sql`): for a person's own token, a user message is at most 32,000 characters (as the API takes), at most 100 user messages and 500 in all a UTC day (the day's 40 answers stay well inside), and 500 memories in all, replaced ones counting. The server's key isn't held to them: it saves memories within its own 500. The other tables a person may insert into were already bounded.
     - **New tests:** `supabase/tests/database/27_direct_write_limits.test.sql`, 16 checks (each limit at its edge, yesterday's messages not counting, another person unaffected, the server's key, a longer answer allowed, room after forgetting a memory); 1 end to end through the real Data API (`e2e/limits.spec.ts`).
@@ -246,7 +246,15 @@ _Last updated: 2026-12-16_
     - **Full checks after the fix:** `pnpm check` passes (API 806 tests; the rest as above).
   - **Before the pull request** (2026-12-16, after known issue 15's fix): `pnpm check` passes (shared 49, core 1,116, eval 80, API 806, web 721 tests, and the licence check). Database: 662 tests pass (28 files). The full end-to-end run: 313 passed, 38 skipped by design, 0 failed, with no error-level server logs. gitleaks over the whole history (58 commits): no leaks.
 
-**Phase 9 — Advanced frontend: complete, waiting to merge once CI passes** (started and finished 2026-12-15, on your go-ahead to carry on while Phase 8's last live checks wait; branch `phase-9-advanced-frontend`, which starts from Phase 8's). You approved merging it overnight once Phase 8's live checks passed, which they did on 2026-12-16. The screens the design still lacks, the ⌘K palette, every screen's empty, loading, error, quota and offline states, and checks of every screen's accessibility and look in both themes. Tasks, each to be verified on its own:
+**Phase 10 exit criteria** (from the roadmap)
+
+| Criterion | Status |
+|---|---|
+| The full matrix of SECURITY §15 passes, with performance tests | ✅ locally and in CI on GitHub (pull request #13): TEST_REPORT §2 lists each item with its tests. Every test item passes; of ASVS Level 1's 70 requirements, all are mapped and 2 are left for the deployed site (Phase 11). Performance: the API's p50 and p95 and the pages' weight measured (task 8, TEST_REPORT §6) |
+| TEST_REPORT.md: passed, failed and unresolved cases | ✅ written (task 10): every suite's results, the 20 gaps found and fixed, the tests that weren't testing what they said, the 10 risks accepted, every limit with its test, and what is left for the deployed site (§8) |
+| CI on GitHub | ✅ pull request #13 (2026-12-16): all three jobs passed (typecheck, lint, tests and build in 3 min 42 s; the database and end-to-end tests in 14 min 52 s; the secret scan) |
+
+**Phase 9 — Advanced frontend: complete** (2026-12-15). Every exit criterion was met, locally and in CI on GitHub (pull request #12, merged 2026-12-16 at 00:39 UTC, once CI passed on its last record and Phase 8 had merged; you approved both merges for the night). The screens the design still lacks, the ⌘K palette, every screen's empty, loading, error, quota and offline states, and checks of every screen's accessibility and look in both themes. Tasks, each to be verified on its own:
 
 - [x] 1. **Settings: profile, personalization and models** (`/settings`): built and checked (2026-12-15).
   - **Where:** the account menu's new Settings item, and Settings in the sidebar. Links at the top jump to each part.
@@ -641,8 +649,8 @@ _Last updated: 2026-12-16_
 | 6 Document intelligence & RAG | ✅ Complete (2026-12-13) |
 | 7 Agentic system | ✅ Complete (2026-12-13) |
 | 8 Web research & multimodal | ✅ Complete (2026-12-16) |
-| 9 Advanced frontend | 🟡 Complete; waiting to merge |
-| 10 Testing & security | 🟡 In progress |
+| 9 Advanced frontend | ✅ Complete (2026-12-15, merged 2026-12-16) |
+| 10 Testing & security | 🟡 Complete; waiting for your approval to merge |
 | 11 Free deployment | ⏳ |
 | 12 Optimization | ⏳ |
 
@@ -1946,9 +1954,8 @@ Not deployed:
 
 ## Next recommended task
 
-1. **Finish Phase 10:** measure known issue 15 with the labelled tasks (task 6), then the gate (task 10): its pull request, and CI on GitHub. Merging it waits for your OK.
-2. **Phase 9's merge:** Phase 8 is merged (2026-12-16, pull request #11). Phase 9's pull request (#12) now targets `main`, and merges once CI passes on its last record.
-3. **Check Groq's limits page** (console.groq.com → Settings → Limits) to confirm the 100 requests a day its headers report for this organization.
-4. **Your three free search accounts** (Tavily, Exa and Firecrawl), for task 1's live check. Until then the web search uses Wikipedia only.
+1. **Phase 10's merge:** pull request #13 passed CI on GitHub and waits for your OK. Then Phase 11 (free deployment), on your go-ahead: it needs your accounts set up step by step (Supabase's production project, the OAuth apps for the live site).
+2. **Check Groq's limits page** (console.groq.com → Settings → Limits) to confirm the 100 requests a day its headers report for this organization.
+3. **Your three free search accounts** (Tavily, Exa and Firecrawl), for task 1's live check. Until then the web search uses Wikipedia only.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.
