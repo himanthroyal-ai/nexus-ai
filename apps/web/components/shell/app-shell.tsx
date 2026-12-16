@@ -134,7 +134,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                 Skip to content
               </a>
 
-              <div className="flex h-dvh overflow-hidden">
+              {/*
+                Positioned, so nothing positioned inside (such as the screen-reader-only labels
+                of messages scrolled out of view) can reach past the window and make the page
+                itself scroll: only the areas inside scroll.
+              */}
+              <div className="relative flex h-dvh overflow-hidden">
                 <aside
                   id={SIDEBAR_ID}
                   ref={sidebarRef}
@@ -202,7 +207,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <main
                     id="main"
                     tabIndex={-1}
-                    className="flex-1 overflow-y-auto focus:outline-none"
+                    className="relative flex-1 overflow-y-auto focus:outline-none"
                   >
                     {children}
                   </main>

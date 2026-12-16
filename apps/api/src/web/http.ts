@@ -1,11 +1,14 @@
 import { WebSearchError } from '@nexus/core';
 import type { z } from 'zod';
 
+/** The live site, which a site owner can visit to see who is asking. */
+export const PUBLIC_SITE = 'https://nexus-ai.nexus-ai-assistant.workers.dev';
+
 /**
- * How the Worker names itself to the web. Wikipedia asks every client for a descriptive name;
- * it holds no personal or account details.
+ * How the Worker names itself to the web. Wikimedia asks every client for a descriptive name and
+ * a way to reach its maker: here, the public address. It holds no personal or account details.
  */
-export const USER_AGENT = 'research-assistant/1.0 (web search for a chat app)';
+export const USER_AGENT = `NEXUS-AI/1.0 (+${PUBLIC_SITE}; web search for a chat app)`;
 
 /** The most a search provider's answer may hold: ten results with snippets are a few kilobytes. */
 export const MAX_ANSWER_BYTES = 1_000_000;

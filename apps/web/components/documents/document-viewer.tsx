@@ -112,7 +112,7 @@ function ViewerBody({ target }: { readonly target: ViewerTarget }) {
         role="region"
         aria-label={view === 'page' ? 'Pages' : 'Passages'}
         tabIndex={0}
-        className="min-h-0 flex-1 overflow-y-auto p-4 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset dark:focus-visible:ring-ring/50"
+        className="relative min-h-0 flex-1 overflow-y-auto p-4 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset dark:focus-visible:ring-ring/50"
       >
         {view === 'page' ? (
           <PdfPages documentId={target.documentId} title={target.title} page={target.page ?? 1} />

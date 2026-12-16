@@ -120,7 +120,7 @@ export function ConversationList({ onNavigate }: { readonly onNavigate?: () => v
           </div>
         )}
       </div>
-      <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+      <div className="relative mt-2 min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {text === '' ? (
           <Recent onNavigate={onNavigate} />
         ) : (

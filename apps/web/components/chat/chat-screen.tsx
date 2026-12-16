@@ -702,7 +702,7 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
     <div className="flex h-full flex-col">
       <div
         ref={scrollRef}
-        className="min-h-0 flex-1 overflow-y-auto"
+        className="relative min-h-0 flex-1 overflow-y-auto"
         onScroll={(event) => {
           const scroller = event.currentTarget;
           followAnswer.current =

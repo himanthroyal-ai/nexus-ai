@@ -8,7 +8,7 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
 import { exaSearch } from '../src/web/exa';
 import { firecrawlSearch } from '../src/web/firecrawl';
-import { MAX_ANSWER_BYTES, USER_AGENT } from '../src/web/http';
+import { MAX_ANSWER_BYTES, PUBLIC_SITE, USER_AGENT } from '../src/web/http';
 import { webSearchProviders } from '../src/web';
 import { tavilySearch } from '../src/web/tavily';
 import { wikipediaSearch } from '../src/web/wikipedia';
@@ -526,5 +526,15 @@ describe('searching through the chain', () => {
       'failed',
       'ok',
     ]);
+  });
+});
+
+describe('how the Worker names itself', () => {
+  it('names the app and its public address, and nothing personal', () => {
+    expect(PUBLIC_SITE).toBe('https://nexus-ai.nexus-ai-assistant.workers.dev');
+    expect(USER_AGENT).toBe(
+      'NEXUS-AI/1.0 (+https://nexus-ai.nexus-ai-assistant.workers.dev; web search for a chat app)',
+    );
+    expect(USER_AGENT).not.toMatch(/@|localhost|127\.0\.0\.1/);
   });
 });

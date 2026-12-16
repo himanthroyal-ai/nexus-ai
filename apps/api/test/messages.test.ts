@@ -16,6 +16,7 @@ import { TOO_FAST_MESSAGE } from '../src/routes/messages';
 import { BUSY_MESSAGE } from '../src/turn/runner';
 import { NO_VISION_MODEL } from '../src/turn/turn';
 import { resetModelHealth } from './helpers/health';
+import { USER_AGENT } from '../src/web/http';
 import {
   createTestKeys,
   interceptFetch,
@@ -981,7 +982,11 @@ describe('answers from the web (Web in the message box)', () => {
       (request) => `${request.url.origin}${request.url.pathname}` === WIKIPEDIA_SEARCH,
     );
     expect(search?.url.searchParams.get('q')).toBe('moons of Earth');
-    expect(search?.headers.get('user-agent')).not.toContain('nexus');
+    // It names the app and its public address, as Wikimedia asks, and nothing of the person.
+    const agent = search?.headers.get('user-agent') ?? '';
+    expect(agent).toBe(USER_AGENT);
+    expect(agent).not.toContain(USER_ID);
+    expect(agent).not.toMatch(/@|sb_|Bearer/);
     expect(search?.headers.get('authorization')).toBeNull();
     expect(requests.indexOf(claim ?? requests[0]!)).toBeLessThan(
       requests.indexOf(search ?? requests[0]!),

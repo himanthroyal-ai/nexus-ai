@@ -175,3 +175,44 @@ test.describe('not found', () => {
     await expect(page.getByRole('heading', { name: 'Sign in to NEXUS AI' })).toBeVisible();
   });
 });
+
+test.describe('only the areas inside scroll', () => {
+  // Brave showed it on the live site (2026-12-16): with a conversation scrolled up, the hidden
+  // "You said:" and "NEXUS said:" labels of the messages below the window made the page itself
+  // taller, so the wheel moved the whole app up and left an empty space under it.
+  test('a long conversation scrolled up leaves the page the height of the window', async ({
+    memberPage: page,
+  }) => {
+    await page.goto('/chat');
+    const box = page.getByRole('textbox', { name: 'Message NEXUS' });
+    for (const text of ['One.', 'Two.', 'Three.', 'Four.', 'Five.']) {
+      await box.fill(text);
+      await page.getByRole('button', { name: 'Send message' }).click();
+      await expect(page.getByRole('button', { name: 'Send message' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'NEXUS said:' })).toHaveCount(
+        ['One.', 'Two.', 'Three.', 'Four.', 'Five.'].indexOf(text) + 1,
+      );
+    }
+    const list = page.locator('#main div.overflow-y-auto').first();
+    const page_ = () =>
+      page.evaluate(() => ({
+        height: document.documentElement.scrollHeight,
+        window: innerHeight,
+        scrolled: scrollY,
+      }));
+    for (const top of [0, 200]) {
+      await list.evaluate((element, to) => {
+        element.scrollTop = to;
+      }, top);
+      const { height, window } = await page_();
+      expect(height, `page height with the list at ${String(top)}`).toBeLessThanOrEqual(window);
+    }
+    // The wheel over the list moves the list, never the page.
+    const area = await list.boundingBox();
+    if (!area) throw new Error('The message list has no box');
+    await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
+    await page.mouse.wheel(0, 2_000);
+    await expect.poll(async () => (await page_()).scrolled).toBe(0);
+    await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(200);
+  });
+});
