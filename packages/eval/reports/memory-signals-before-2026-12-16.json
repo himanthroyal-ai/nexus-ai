@@ -1,0 +1,456 @@
+[
+  {
+    "name": "memory-signals.v1",
+    "summary": {
+      "worth": 26,
+      "caught": 0,
+      "notWorth": 16,
+      "needless": 0
+    },
+    "scores": [
+      {
+        "language": "hi",
+        "text": "याद रखना कि मेरी बेटी का नाम आशा है।",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "मैं पुणे में रहता हूँ और एक नर्स हूँ।",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "मुझे हमेशा छोटे जवाब देना।",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "मेरी पत्नी को मूंगफली से एलर्जी है।",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "भारत की राजधानी क्या है?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "मुझे एक सवाल पूछना है।",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "अगर मैं दिल्ली जाऊँ तो क्या देखूँ?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Yaad rakhna ki main vegetarian hoon.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Mera naam Rohit hai aur main Bangalore mein kaam karta hoon.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Hamesha Hindi mein jawab dena.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Kal ka mausam kaisa rahega?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Mujhe ek doubt hai.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "mr",
+        "text": "लक्षात ठेव की माझा वाढदिवस १२ मे ला आहे.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "mr",
+        "text": "मी मुंबईत राहतो.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "mr",
+        "text": "पुण्यात चांगले हॉटेल कोणते आहे?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "bn",
+        "text": "মনে রেখো, আমি নিরামিষ খাই।",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "bn",
+        "text": "আমার নাম সুমিত, আমি কলকাতায় থাকি।",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "bn",
+        "text": "আজ কি বৃষ্টি হবে?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "ta",
+        "text": "நினைவில் வைத்துக்கொள், நான் சைவம்.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "ta",
+        "text": "என் பெயர் கார்த்திக், நான் சென்னையில் வசிக்கிறேன்.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "ta",
+        "text": "தமிழ்நாட்டின் தலைநகரம் எது?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "te",
+        "text": "గుర్తుంచుకో, నాకు వేరుశెనగ అలర్జీ ఉంది.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "te",
+        "text": "నా పేరు రవి, నేను హైదరాబాద్‌లో ఉంటాను.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "te",
+        "text": "ఈ రోజు వాతావరణం ఎలా ఉంది?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "Recuerda que soy vegetariano.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "Vivo en Madrid y trabajo como profesora.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "A partir de ahora, respóndeme siempre en español.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "¿Cuál es la capital de Chile?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "Si yo fuera médico, ¿qué especialidad elegiría?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "Souviens-toi que je suis allergique aux noix.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "Je m'appelle Claire et j'habite à Lyon.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "Désormais, réponds-moi toujours en français.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "Quelle est la hauteur de la tour Eiffel ?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "J'ai une question sur Python.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Merk dir, dass ich Vegetarier bin.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Ich wohne in München und arbeite als Ingenieurin.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Antworte mir ab jetzt immer kurz.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Wie hoch ist die Zugspitze?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Ich habe eine Frage zu Excel.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "pt",
+        "text": "Lembre-se de que sou alérgico a camarão.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "pt",
+        "text": "Meu nome é João e moro em Lisboa.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "pt",
+        "text": "Qual é a capital do Brasil?",
+        "signal": false,
+        "fired": null
+      }
+    ]
+  },
+  {
+    "name": "memory-signals-held-out.v1",
+    "summary": {
+      "worth": 17,
+      "caught": 0,
+      "notWorth": 13,
+      "needless": 0
+    },
+    "scores": [
+      {
+        "language": "hi",
+        "text": "ध्यान रखना, मैं डायबिटिक हूँ।",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "मेरा बेटा आठ साल का है।",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "आगे से मुझसे हिंदी में बात करना।",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "मैं थोड़ा उलझन में हूँ।",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi",
+        "text": "क्या आप मेरी मदद कर सकते हैं?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Main Pune se hoon aur software engineer hoon.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Note kar lo, meri shaadi 5 March ko hai.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "hi-Latn",
+        "text": "Kya tum mujhe ek joke suna sakte ho?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "mr",
+        "text": "माझं नाव प्रिया आहे.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "mr",
+        "text": "आज कोणता सण आहे?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "bn",
+        "text": "আমি একজন শিক্ষক।",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "bn",
+        "text": "একটা ভালো সিনেমার নাম বলো।",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "ta",
+        "text": "நான் ஒரு மருத்துவர்.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "ta",
+        "text": "ஒரு கதை சொல்லு.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "te",
+        "text": "నేను టీచర్‌ని.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "te",
+        "text": "ఒక జోక్ చెప్పు.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "No olvides que mi hija se llama Lucía.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "Soy de Bogotá.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "¿Cómo se hace una tortilla?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "es",
+        "text": "Tengo una pregunta.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "N'oublie pas que je travaille de nuit.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "Je suis infirmière.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "fr",
+        "text": "Comment faire une crêpe ?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Vergiss nicht, dass meine Frau Anna heißt.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Ich bin Lehrer.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Wie spät ist es in Tokio?",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "de",
+        "text": "Ich bin etwas verwirrt.",
+        "signal": false,
+        "fired": null
+      },
+      {
+        "language": "pt",
+        "text": "Não esqueça que eu trabalho à noite.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "pt",
+        "text": "Sou professora em São Paulo.",
+        "signal": true,
+        "fired": null
+      },
+      {
+        "language": "pt",
+        "text": "Como faço um bolo de cenoura?",
+        "signal": false,
+        "fired": null
+      }
+    ]
+  }
+]

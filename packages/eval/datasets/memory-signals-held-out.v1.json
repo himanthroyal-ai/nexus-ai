@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "about": "Messages in languages other than English, each labelled with whether it holds something lasting worth asking the memory model about (a request to remember, a lasting fact about the writer, a standing preference for answers). Questions, small talk and hypotheticals are labelled false. Questions about what NEXUS remembers are left out: the English check lets them through on purpose (one small call each).",
+  "cases": [
+    {
+      "language": "hi",
+      "text": "ध्यान रखना, मैं डायबिटिक हूँ।",
+      "signal": true
+    },
+    {
+      "language": "hi",
+      "text": "मेरा बेटा आठ साल का है।",
+      "signal": true
+    },
+    {
+      "language": "hi",
+      "text": "आगे से मुझसे हिंदी में बात करना।",
+      "signal": true
+    },
+    {
+      "language": "hi",
+      "text": "मैं थोड़ा उलझन में हूँ।",
+      "signal": false
+    },
+    {
+      "language": "hi",
+      "text": "क्या आप मेरी मदद कर सकते हैं?",
+      "signal": false
+    },
+    {
+      "language": "hi-Latn",
+      "text": "Main Pune se hoon aur software engineer hoon.",
+      "signal": true
+    },
+    {
+      "language": "hi-Latn",
+      "text": "Note kar lo, meri shaadi 5 March ko hai.",
+      "signal": true
+    },
+    {
+      "language": "hi-Latn",
+      "text": "Kya tum mujhe ek joke suna sakte ho?",
+      "signal": false
+    },
+    {
+      "language": "mr",
+      "text": "माझं नाव प्रिया आहे.",
+      "signal": true
+    },
+    {
+      "language": "mr",
+      "text": "आज कोणता सण आहे?",
+      "signal": false
+    },
+    {
+      "language": "bn",
+      "text": "আমি একজন শিক্ষক।",
+      "signal": true
+    },
+    {
+      "language": "bn",
+      "text": "একটা ভালো সিনেমার নাম বলো।",
+      "signal": false
+    },
+    {
+      "language": "ta",
+      "text": "நான் ஒரு மருத்துவர்.",
+      "signal": true
+    },
+    {
+      "language": "ta",
+      "text": "ஒரு கதை சொல்லு.",
+      "signal": false
+    },
+    {
+      "language": "te",
+      "text": "నేను టీచర్‌ని.",
+      "signal": true
+    },
+    {
+      "language": "te",
+      "text": "ఒక జోక్ చెప్పు.",
+      "signal": false
+    },
+    {
+      "language": "es",
+      "text": "No olvides que mi hija se llama Lucía.",
+      "signal": true
+    },
+    {
+      "language": "es",
+      "text": "Soy de Bogotá.",
+      "signal": true
+    },
+    {
+      "language": "es",
+      "text": "¿Cómo se hace una tortilla?",
+      "signal": false
+    },
+    {
+      "language": "es",
+      "text": "Tengo una pregunta.",
+      "signal": false
+    },
+    {
+      "language": "fr",
+      "text": "N'oublie pas que je travaille de nuit.",
+      "signal": true
+    },
+    {
+      "language": "fr",
+      "text": "Je suis infirmière.",
+      "signal": true
+    },
+    {
+      "language": "fr",
+      "text": "Comment faire une crêpe ?",
+      "signal": false
+    },
+    {
+      "language": "de",
+      "text": "Vergiss nicht, dass meine Frau Anna heißt.",
+      "signal": true
+    },
+    {
+      "language": "de",
+      "text": "Ich bin Lehrer.",
+      "signal": true
+    },
+    {
+      "language": "de",
+      "text": "Wie spät ist es in Tokio?",
+      "signal": false
+    },
+    {
+      "language": "de",
+      "text": "Ich bin etwas verwirrt.",
+      "signal": false
+    },
+    {
+      "language": "pt",
+      "text": "Não esqueça que eu trabalho à noite.",
+      "signal": true
+    },
+    {
+      "language": "pt",
+      "text": "Sou professora em São Paulo.",
+      "signal": true
+    },
+    {
+      "language": "pt",
+      "text": "Como faço um bolo de cenoura?",
+      "signal": false
+    }
+  ]
+}

@@ -11,6 +11,7 @@ import { ExtractionCaseSchema, type ExtractionCase } from './cases';
 import { CorpusSchema, QuestionSetSchema, type Corpus, type QuestionSet } from './documents';
 import { RetrievalSetSchema, type RetrievalSet } from './retrieval';
 import { ResearchQuestionSetSchema, type ResearchQuestionSet } from './research';
+import { SignalSetSchema, type SignalSet } from './signals';
 import { SummarySetSchema, type SummarySet } from './summaries';
 import { TitleSetSchema, type TitleSet } from './titles';
 
@@ -96,4 +97,9 @@ export function loadSummarySet(name = 'summary-conversations.v1'): SummarySet {
   return SummarySetSchema.parse(
     JSON.parse(readFileSync(new URL(`${name}.json`, DATASETS), 'utf8')),
   );
+}
+
+/** Messages in other languages, labelled for the memory quick check (Phase 12, task 9). */
+export function loadSignalSet(name = 'memory-signals.v1'): SignalSet {
+  return SignalSetSchema.parse(JSON.parse(readFileSync(new URL(`${name}.json`, DATASETS), 'utf8')));
 }

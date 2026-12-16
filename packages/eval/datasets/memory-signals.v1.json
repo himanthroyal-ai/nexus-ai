@@ -1,0 +1,216 @@
+{
+  "version": 1,
+  "about": "Messages in languages other than English, each labelled with whether it holds something lasting worth asking the memory model about (a request to remember, a lasting fact about the writer, a standing preference for answers). Questions, small talk and hypotheticals are labelled false. Questions about what NEXUS remembers are left out: the English check lets them through on purpose (one small call each).",
+  "cases": [
+    {
+      "language": "hi",
+      "text": "याद रखना कि मेरी बेटी का नाम आशा है।",
+      "signal": true
+    },
+    {
+      "language": "hi",
+      "text": "मैं पुणे में रहता हूँ और एक नर्स हूँ।",
+      "signal": true
+    },
+    {
+      "language": "hi",
+      "text": "मुझे हमेशा छोटे जवाब देना।",
+      "signal": true
+    },
+    {
+      "language": "hi",
+      "text": "मेरी पत्नी को मूंगफली से एलर्जी है।",
+      "signal": true
+    },
+    {
+      "language": "hi",
+      "text": "भारत की राजधानी क्या है?",
+      "signal": false
+    },
+    {
+      "language": "hi",
+      "text": "मुझे एक सवाल पूछना है।",
+      "signal": false
+    },
+    {
+      "language": "hi",
+      "text": "अगर मैं दिल्ली जाऊँ तो क्या देखूँ?",
+      "signal": false
+    },
+    {
+      "language": "hi-Latn",
+      "text": "Yaad rakhna ki main vegetarian hoon.",
+      "signal": true
+    },
+    {
+      "language": "hi-Latn",
+      "text": "Mera naam Rohit hai aur main Bangalore mein kaam karta hoon.",
+      "signal": true
+    },
+    {
+      "language": "hi-Latn",
+      "text": "Hamesha Hindi mein jawab dena.",
+      "signal": true
+    },
+    {
+      "language": "hi-Latn",
+      "text": "Kal ka mausam kaisa rahega?",
+      "signal": false
+    },
+    {
+      "language": "hi-Latn",
+      "text": "Mujhe ek doubt hai.",
+      "signal": false
+    },
+    {
+      "language": "mr",
+      "text": "लक्षात ठेव की माझा वाढदिवस १२ मे ला आहे.",
+      "signal": true
+    },
+    {
+      "language": "mr",
+      "text": "मी मुंबईत राहतो.",
+      "signal": true
+    },
+    {
+      "language": "mr",
+      "text": "पुण्यात चांगले हॉटेल कोणते आहे?",
+      "signal": false
+    },
+    {
+      "language": "bn",
+      "text": "মনে রেখো, আমি নিরামিষ খাই।",
+      "signal": true
+    },
+    {
+      "language": "bn",
+      "text": "আমার নাম সুমিত, আমি কলকাতায় থাকি।",
+      "signal": true
+    },
+    {
+      "language": "bn",
+      "text": "আজ কি বৃষ্টি হবে?",
+      "signal": false
+    },
+    {
+      "language": "ta",
+      "text": "நினைவில் வைத்துக்கொள், நான் சைவம்.",
+      "signal": true
+    },
+    {
+      "language": "ta",
+      "text": "என் பெயர் கார்த்திக், நான் சென்னையில் வசிக்கிறேன்.",
+      "signal": true
+    },
+    {
+      "language": "ta",
+      "text": "தமிழ்நாட்டின் தலைநகரம் எது?",
+      "signal": false
+    },
+    {
+      "language": "te",
+      "text": "గుర్తుంచుకో, నాకు వేరుశెనగ అలర్జీ ఉంది.",
+      "signal": true
+    },
+    {
+      "language": "te",
+      "text": "నా పేరు రవి, నేను హైదరాబాద్‌లో ఉంటాను.",
+      "signal": true
+    },
+    {
+      "language": "te",
+      "text": "ఈ రోజు వాతావరణం ఎలా ఉంది?",
+      "signal": false
+    },
+    {
+      "language": "es",
+      "text": "Recuerda que soy vegetariano.",
+      "signal": true
+    },
+    {
+      "language": "es",
+      "text": "Vivo en Madrid y trabajo como profesora.",
+      "signal": true
+    },
+    {
+      "language": "es",
+      "text": "A partir de ahora, respóndeme siempre en español.",
+      "signal": true
+    },
+    {
+      "language": "es",
+      "text": "¿Cuál es la capital de Chile?",
+      "signal": false
+    },
+    {
+      "language": "es",
+      "text": "Si yo fuera médico, ¿qué especialidad elegiría?",
+      "signal": false
+    },
+    {
+      "language": "fr",
+      "text": "Souviens-toi que je suis allergique aux noix.",
+      "signal": true
+    },
+    {
+      "language": "fr",
+      "text": "Je m'appelle Claire et j'habite à Lyon.",
+      "signal": true
+    },
+    {
+      "language": "fr",
+      "text": "Désormais, réponds-moi toujours en français.",
+      "signal": true
+    },
+    {
+      "language": "fr",
+      "text": "Quelle est la hauteur de la tour Eiffel ?",
+      "signal": false
+    },
+    {
+      "language": "fr",
+      "text": "J'ai une question sur Python.",
+      "signal": false
+    },
+    {
+      "language": "de",
+      "text": "Merk dir, dass ich Vegetarier bin.",
+      "signal": true
+    },
+    {
+      "language": "de",
+      "text": "Ich wohne in München und arbeite als Ingenieurin.",
+      "signal": true
+    },
+    {
+      "language": "de",
+      "text": "Antworte mir ab jetzt immer kurz.",
+      "signal": true
+    },
+    {
+      "language": "de",
+      "text": "Wie hoch ist die Zugspitze?",
+      "signal": false
+    },
+    {
+      "language": "de",
+      "text": "Ich habe eine Frage zu Excel.",
+      "signal": false
+    },
+    {
+      "language": "pt",
+      "text": "Lembre-se de que sou alérgico a camarão.",
+      "signal": true
+    },
+    {
+      "language": "pt",
+      "text": "Meu nome é João e moro em Lisboa.",
+      "signal": true
+    },
+    {
+      "language": "pt",
+      "text": "Qual é a capital do Brasil?",
+      "signal": false
+    }
+  ]
+}
