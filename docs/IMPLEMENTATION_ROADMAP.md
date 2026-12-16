@@ -142,7 +142,7 @@ Measured, before/after: API latency (p50/p95), DB query plans, embedding batchin
 | Phase 1 | Cloudflare (free, no card) ✅ connected | Runtime spike (done); then Workers, Workers AI, Durable Objects, Turnstile |
 | Phase 2 | Supabase (free) ✅ account ready | Production DB/Auth/Storage. The project itself is created in Phase 11: until then everything runs on the local stack in Docker, and an idle Free project pauses after 7 days. |
 | Phase 2 | GitHub OAuth app for local use | A real sign-in test on your machine |
-| Phase 11 | GitHub OAuth app + Google OAuth client for the live site | "Sign in with GitHub/Google" in production |
+| Phase 11 | GitHub OAuth app for the live site (Google's client left out for now: docs/RUNBOOK.md §7) | "Sign in with GitHub" in production |
 | Phase 3 | GroqCloud (free) | First real model API key |
 | Phase 4 | Google AI Studio (optional) | Gemini opt-in provider (never link billing) |
 | Phase 8 | Tavily, Exa, Firecrawl (free, no card) | Web search chain |

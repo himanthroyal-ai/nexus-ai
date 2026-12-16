@@ -307,16 +307,15 @@ Who enforces each limit: **B** = browser, **W** = Worker (and the Durable Object
 
 ## 8. Still to check
 
-**On the deployed site (Phase 11), from docs/ASVS_L1.md and SECURITY.md:**
-- in the Supabase project:
-  - the Email provider off;
-  - exact redirect addresses;
-  - refresh token rotation on;
-  - the two-factor limit of 15 tries a minute;
-- on the domain:
-  - Minimum TLS 1.2, with 1.0 and 1.1 refused;
-  - `/.git/HEAD` answering 404;
-- Workers Logs showing only our own lines;
-- a public name pointing at a private address reaching nothing;
-- latency with the real database and models;
-- Cloudflare's rate-limiting rule against floods.
+**On the live site (Phase 11, 2026-12-16).** Checked:
+- in the Supabase project, read back through the Management API: the Email provider off; exactly one redirect address (`/auth/callback`); refresh token rotation on; both Auth hooks on; only GitHub switched on as a provider;
+- TLS 1.0 and 1.1 refused, 1.2 and 1.3 served; `/.git/HEAD`, `/.env` and the other files that must not be served answering 404; every page's security headers and policy; the API's refusals without a sign-in; no local address or test key in the served pages (`e2e/smoke/site.smoke.ts`, 20 tests, after each deploy);
+- Workers Logs showing only our own lines (no Cloudflare invocation lines);
+- latency with the real database and models, from the Worker's own `request` lines (the database is in Singapore): reads of lists 50–320 ms at the median (`/projects` 88, `/conversations` 90, `/documents` 177), `/me/usage` 852, a chat turn's response 1.9 s, a transcription 370; the first request after the Worker has been idle takes 1–2.6 s;
+- CPU time: about 4 ms a request at the median and up to 32 ms on the first request after an idle spell, with no request refused (FREE_TIER_MATRIX §4: occasional overruns are tolerated);
+- the nightly backup, restored from a real dump into an empty project (DEVELOPMENT_STATUS, Phase 11 task 7).
+
+**Still open:**
+- the two-factor limit of 15 tries a minute: needs a signed-in account with two-factor switched on;
+- a public name pointing at a private address reaching nothing, and the CPU of an indexing batch and of a page read: each needs a signed-in session on the live site;
+- Cloudflare's rate-limiting rule against floods: it needs a custom domain, which isn't in this phase (SECURITY §8, accepted risk).

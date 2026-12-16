@@ -280,7 +280,7 @@ Every provider's free quota is **shared by all users** (per project, organizatio
 | Rate Limiting binding available on Free (U) | Per-IP burst limits | ✅ Answered by the Phase 1 spike (below) |
 | Gemini per-project limits | Router configuration | When you create the key (read from AI Studio) |
 | Free custom SMTP for auth emails (U) | Email/password sign-up and reset | Moved to Phase 11: not checked in Phase 2, so sign-in is GitHub and Google only |
-| pgvector version on your project | Iterative scans for HNSW | Local stack: 0.8.2 on Postgres 17 (iterative scans need 0.8.0). The hosted project is checked when it is created (Phase 11). |
+| pgvector version on your project | Iterative scans for HNSW | 0.8.2 on Postgres 17, on the local stack and on the hosted project (checked in Phase 11, 2026-12-16); iterative scans need 0.8.0. |
 | EmbeddingGemma 2 on Ollama = same model as Cloudflare's? (U) | Local/production vector compatibility | Phase 5 |
 
 ### Phase 1 spike results (2026-12-11)
@@ -316,10 +316,21 @@ Local reference only (Node on the development laptop): the pipeline takes 1.41 m
 - [ ] Quota guard enabled and fair-share caps set; daily usage reviewed in the admin dashboard.
 - [ ] Nightly encrypted database dump job is green (Supabase Free has no backups).
 
+**First run, for the launch (Phase 11, 2026-12-16):**
+- Supabase: the organization's plan is `free`, the project has no add-ons, and it is the organization's only project (Management API).
+- Cloudflare: R2 has never been switched on (its API answers 10042, "enable R2 through the dashboard"). The Worker's secrets are only `GROQ_API_KEY`, `SUPABASE_SECRET_KEY` and `TURNSTILE_SECRET_KEY`: no Gemini, Tavily, Exa or Firecrawl key is set, so the live site calls none of them. The deploy token can't read billing, so the plan and payment page are checked by the owner in the dashboard.
+- GitHub: the repository is private; this month's Actions used about 512 of the 2,000 free minutes, and the nightly backup adds about 3 a day. With no payment method, GitHub stops jobs at the free amount rather than billing.
+- Models: the registry's own CI test passes (free models only); the live answers came from `openai/gpt-oss-120b` on Groq's free plan.
+- Quota guard and caps: built in (the model coordinator and the daily caps); the sidebar showed "Messages today 6 / 40" on the live site.
+- Backup: tested end to end from a real dump (DEVELOPMENT_STATUS, Phase 11 task 7); its first run on GitHub follows the merge.
+- GitHub's billing page (the owner's screenshot): GitHub Free and Copilot Free, $0.00 a month; this month's $3.07 of Actions usage fully covered by the included minutes; no payment due.
+- The owner confirmed that no card or UPI mandate has been added to any account used by this project.
+
 ## 8. Verification log
 
 | Date | Change |
 |---|---|
+| 2026-12-16 | Phase 11, the live site: pgvector 0.8.2 confirmed on the hosted project; the cost checklist (§7) run for the launch; the live Worker's CPU time measured: about 4 ms per request at the median, and up to 32 ms on the first request after the Worker has been idle (startup), with no request refused (Cloudflare tolerates occasional overruns, §4). |
 | 2026-12-12 | Phase 4 as built: §5 now counts the registry's 2 Groq models (not 3), the answers per day the model picker measured on Workers AI, and the Durable Object requests a turn really makes; the estimate falls to ≈ 250–450 chat turns a day, or roughly 15–30 daily active users. |
 | 2026-12-12 | AI providers re-checked for the Phase 4 model registry. Gemini: Google now recommends 4 Hydrogen and 3.5 Flash-Lite, free text-model limits are still unpublished, the docs moved to aistudio.google.com, and `gemini-4-argon` routes to Carbon after 2026-12-15. Groq: two new previews, free limits unchanged. Workers AI: `qwen3.8-27b` is new, deprecated models are still priced, and gpt-oss's answer length defaults to 256 tokens. Ollama: `qwen3.5:4b` is chosen, and context length depends on VRAM. |
 | 2026-12-11 | Initial verification of AI providers, search, embeddings, parsing and platforms. Notable changes since earlier assumptions: Groq dropped Llama from Free; Gemini limits no longer published; Brave needs a card; Google Custom Search closed; GitHub Models retired; HF/Mistral/Cerebras free API access gone; EmbeddingGemma 2 on Workers AI at 154 neurons/M; Worker compressed-size cap removed (2026-09-04); GitHub private-repo CI is now a $12 credit; Supabase built-in SMTP limited to team addresses. |

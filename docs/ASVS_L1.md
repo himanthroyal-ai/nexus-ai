@@ -2,15 +2,15 @@
 
 Each Level 1 requirement of the **OWASP Application Security Verification Standard 5.0.0** (May 2025; 70 of its 345 requirements are Level 1), with the control in NEXUS that meets it and the test that checks it. The requirement text is shortened here. The full wording is in OWASP's CSV (`5.0/docs_en/OWASP_Application_Security_Verification_Standard_5.0.0_en.csv` in the OWASP/ASVS repository), and the IDs are its own.
 
-Mapped in Phase 10 (2026-12-16), against the code on branch `phase-10-testing-security`. Nothing is deployed yet, so rows marked **Deployment** are checked on the live site in Phase 11 (DEVELOPMENT_STATUS lists them).
+Mapped in Phase 10 (2026-12-16), against the code on branch `phase-10-testing-security`. The 2 rows that could only be checked on the live site were checked in Phase 11 (2026-12-16) and are now **Met**.
 
 | Status | Meaning | Rows |
 | --- | --- | --- |
-| **Met** | Built, and a named test checks it. | 38 |
+| **Met** | Built, and a named test checks it. | 40 |
 | **Met (review)** | True by how the code is built. Checked by reading the code in Phase 10; no test of its own. | 7 |
 | **Provider** | Done by Supabase Auth or Cloudflare, not by code of ours. What we set, and what to check at deployment, is noted. | 8 |
 | **Not applicable** | NEXUS has no such feature. The note says what would change that. | 15 |
-| **Deployment** | Can only be checked on the deployed site (Phase 11). | 2 |
+| **Deployment** | Can only be checked on the deployed site. None left since Phase 11. | 0 |
 
 ## What this pass found and fixed
 
@@ -134,7 +134,7 @@ Supabase Auth is the authorization server, and GitHub and Google are upstream of
 
 | ID | Requirement | Status | How NEXUS meets it | Checked by |
 | --- | --- | --- | --- | --- |
-| V10.4.1 | Redirect URIs are matched exactly against a per-client allow list. | Deployment | Supabase Auth allows only the redirect addresses set for the project. Locally they are patterns (`http://localhost:3100/**`); the hosted project must list the exact callback address. The app also returns only to paths on its own site after sign-in (open-redirect guard). | `apps/web/test/auth.test.ts` (return path); Phase 11 |
+| V10.4.1 | Redirect URIs are matched exactly against a per-client allow list. | Met | Supabase Auth allows only the redirect addresses set for the project. Locally they are patterns (`http://localhost:3100/**`); the hosted project lists exactly one, `https://nexus-ai.nexus-ai-assistant.workers.dev/auth/callback` (read back through the Management API, Phase 11), and GitHub's OAuth app has only Supabase's callback. The app also returns only to paths on its own site after sign-in (open-redirect guard). | `apps/web/test/auth.test.ts` (return path); `e2e/smoke/site.smoke.ts` ("Continue with GitHub" goes to GitHub with Supabase's callback) |
 | V10.4.2 | An authorization code works once. | Provider | Supabase Auth's PKCE codes are single-use. The callback page exchanges the code once. | — |
 | V10.4.3 | Authorization codes are short-lived (at most 10 minutes). | Provider | Supabase Auth's PKCE codes expire; not measured by us. | — |
 | V10.4.4 | Each client may use only the grants it needs; never implicit or password grants. | Provider | The app uses the authorization code flow with PKCE only. The password grant goes when the hosted project's Email provider is off (Phase 11). Supabase can't switch the implicit flow off for a project. Its tokens would reach only an allowed redirect address, and the app's callback reads only a code. | Phase 11 |
@@ -152,7 +152,7 @@ Supabase Auth is the authorization server, and GitHub and Google are upstream of
 
 | ID | Requirement | Status | How NEXUS meets it | Checked by |
 | --- | --- | --- | --- | --- |
-| V12.1.1 | Only TLS 1.2 and 1.3, with the latest preferred. | Deployment | Cloudflare terminates TLS for the site and the API. With the custom domain (Phase 11), set its Minimum TLS Version to 1.2 (free), then probe that TLS 1.0 and 1.1 are refused. Supabase serves TLS 1.2 and later. | Phase 11 |
+| V12.1.1 | Only TLS 1.2 and 1.3, with the latest preferred. | Met | Cloudflare terminates TLS for the site and the API on workers.dev, which refuses TLS 1.0 and 1.1. A custom domain, if one is added, needs its Minimum TLS Version set to 1.2 (free). Supabase serves TLS 1.2 and later. | `e2e/smoke/site.smoke.ts` (TLS 1.0 and 1.1 refused, 1.2 and 1.3 work, on the live site) |
 | V12.2.1 | TLS for every connection to external services, with no fallback to plain HTTP. | Provider | Every address NEXUS calls (Supabase, the model providers, search) is `https`, and HSTS keeps browsers on HTTPS. The web reader may fetch a public `http` page a search found; that is NEXUS reading the web, not a service of ours. | `e2e/headers.spec.ts` (HSTS) |
 | V12.2.2 | Publicly trusted certificates. | Provider | Cloudflare's and Supabase's certificates. | — |
 
