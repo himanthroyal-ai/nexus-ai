@@ -99,6 +99,7 @@ dashboard:
 - Refresh token rotation on (reuse interval 10 s); two-factor with an authenticator app on, by phone
   off.
 - Legacy API keys (`anon`, `service_role`) disabled: only `sb_publishable_…` and `sb_secret_…` work.
+- The legacy HS256 JWT secret revoked (2026-12-16): Supabase trusts only the ES256 signing key, so a token signed with the old secret is refused (`PGRST301`). A new project should revoke it as soon as no token signed with it is in use. The Management API's `/postgrest` answer carries that secret: read only the fields you need from it.
 
 ## 7. Adding Google sign-in later
 
