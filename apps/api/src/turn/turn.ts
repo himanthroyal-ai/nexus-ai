@@ -27,6 +27,7 @@ import {
   SUMMARY_MAX_SHARE,
   summaryRequest,
   titleRequest,
+  titleSource,
   type ChatImage,
   type ChatMessage,
   type ChatModel,
@@ -1635,17 +1636,23 @@ async function recordSideCalls(
   }
 }
 
-/** Names a new conversation after its first message; undefined if that fails or loses a race. */
+/**
+ * Names a new conversation after its first message with a topic: none while it holds only
+ * greetings, so "hi" costs no call and the title says what the chat is about. Undefined if that
+ * fails or loses a race.
+ */
 async function nameConversation(
   deps: TurnDeps,
   request: TurnCaller,
   began: TurnContext,
   calls: CallLog,
 ): Promise<string | undefined> {
-  const first = began.thread.find((message) => message.role === 'user');
-  if (!first) return undefined;
+  const source = titleSource(
+    began.thread.filter((message) => message.role === 'user').map((message) => message.content),
+  );
+  if (source === undefined) return undefined;
   try {
-    const messages = titleRequest(first.content);
+    const messages = titleRequest(source, fenceNonce(deps));
     const tokens = requestTokens(messages);
     const raw = await sideTask(
       deps,

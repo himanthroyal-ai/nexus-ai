@@ -112,6 +112,8 @@ const WEB_RESULT = /<<web:[A-Za-z0-9]+>>\n\[(\d+)\][^\n]*\n\S+\n([\s\S]*?)\n?<<\
 const WEB_RESULTS = new RegExp(WEB_RESULT.source, 'g');
 /** The fenced passages in an answer's prompt (packages/core/src/rag/retrieval.ts). */
 const DOCUMENTS = /<<documents:[A-Za-z0-9]+>>\n([\s\S]*?)\n<<\/documents:[A-Za-z0-9]+>>/;
+/** The user's message, as a side task's prompt fences it (fenceUntrusted). */
+const FENCED_MESSAGE = /<<message:[A-Za-z0-9]+>>\n([\s\S]*?)\n<<\/message:/;
 
 const MARKDOWN_ANSWER = [
   '## A scripted answer',
@@ -238,7 +240,7 @@ export function scriptedModel(options: ScriptedModelOptions = {}): ChatModel {
           : role === 'side' && system.startsWith(EXTRACTION_PROMPT)
             ? scriptedMemories(last)
             : role === 'side'
-              ? firstWords(text, 6)
+              ? firstWords(withoutMarkers(FENCED_MESSAGE.exec(last)?.[1] ?? last), 6)
               : markers.has('markdown')
                 ? MARKDOWN_ANSWER
                 : markers.has('code')
@@ -442,7 +444,7 @@ function usage(request: ChatRequest, output: string): ChatChunk {
  * new memory) or [[update]] (replacing the first one shown); otherwise nothing.
  */
 function scriptedMemories(prompt: string): string {
-  const message = /<<message:[A-Za-z0-9]+>>\n([\s\S]*?)\n<<\/message:/.exec(prompt)?.[1] ?? '';
+  const message = FENCED_MESSAGE.exec(prompt)?.[1] ?? '';
   const content = withoutMarkers(message).replace(/\s+/g, ' ').slice(0, 200);
   const memory = { kind: 'fact', content, importance: 0.8, confidence: 0.95 };
   if (content !== '' && message.includes('[[update]]') && prompt.includes('[m1]')) {

@@ -63,19 +63,26 @@ export interface Completion {
   readonly outputTokens: number;
 }
 
+export const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
+
 /**
  * One chat completion from Groq's free plan, with the settings the app uses for side tasks
- * (apps/api/src/providers/groq.ts): hidden, brief reasoning, and the given answer limit.
+ * (apps/api/src/providers/groq.ts): hidden, brief reasoning, and the given answer limit. `url`
+ * may name another endpoint that takes OpenAI's chat format for the same model, such as a local
+ * Worker relaying Workers AI; it gets no key.
  */
 export async function groqChat(
   key: string,
   model: string,
   messages: readonly ChatMessage[],
   maxOutputTokens: number,
+  url: string = GROQ_CHAT_URL,
 ): Promise<Completion> {
-  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (url === GROQ_CHAT_URL) headers.authorization = `Bearer ${key}`;
+  const response = await fetch(url, {
     method: 'POST',
-    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    headers,
     body: JSON.stringify({
       model,
       messages: messages.map(({ role, content }) => ({ role, content })),
@@ -90,7 +97,7 @@ export async function groqChat(
     const seconds = Number(response.headers.get('retry-after') ?? '20');
     throw new RateLimited((Number.isFinite(seconds) ? seconds : 20) * 1_000 + 500);
   }
-  if (!response.ok) throw new Error(`Groq answered ${String(response.status)}`);
+  if (!response.ok) throw new Error(`The model's endpoint answered ${String(response.status)}`);
   const body = (await response.json()) as {
     choices?: { message?: { content?: string } }[];
     usage?: { prompt_tokens?: number; completion_tokens?: number };

@@ -360,16 +360,53 @@ describe('POST /api/v1/conversations/{id}/messages', () => {
 
   it('names a new conversation while the answer is written', async () => {
     const conversationId = crypto.randomUUID();
-    const requests = interceptFetch(backend(conversationId, { title: 'Friendly greeting' }));
+    const thread = [
+      { id: USER_MESSAGE_ID, parent_id: null, role: 'user', content: 'Hello', status: 'complete' },
+      {
+        id: 'a1',
+        parent_id: USER_MESSAGE_ID,
+        role: 'assistant',
+        content: 'Hi!',
+        status: 'complete',
+      },
+      {
+        id: 'u2',
+        parent_id: 'a1',
+        role: 'user',
+        content: 'How do tides work?',
+        status: 'complete',
+      },
+    ];
+    const requests = interceptFetch(
+      backend(conversationId, {
+        title: 'Ocean tides',
+        begin: () => json(turnContext({ title: '', thread })),
+      }),
+    );
 
-    const list = await events(await send(conversationId)).rest();
+    const list = await events(await send(conversationId, 'How do tides work?')).rest();
 
-    expect(list).toContainEqual({ type: 'title', title: 'Friendly greeting' });
+    expect(list).toContainEqual({ type: 'title', title: 'Ocean tides' });
+    // Named after the first message with a topic, fenced as data.
+    const asked = requests.find(isTitleRequest);
+    expect(asked?.body).toContain('How do tides work?');
+    expect(asked?.body).not.toContain('Hello');
     const update = requests.find((request) => request.method === 'PATCH');
     expect(update?.url.searchParams.get('id')).toBe(`eq.${conversationId}`);
     expect(update?.url.searchParams.get('title')).toBe('eq.');
     expect(update?.headers.get('authorization')).toBe(`Bearer ${token}`);
-    expect(bodyOf(update)).toEqual({ title: 'Friendly greeting' });
+    expect(bodyOf(update)).toEqual({ title: 'Ocean tides' });
+  });
+
+  it('leaves a conversation of greetings unnamed, without a call', async () => {
+    const conversationId = crypto.randomUUID();
+    const requests = interceptFetch(backend(conversationId, { title: 'Friendly greeting' }));
+
+    const list = await events(await send(conversationId)).rest();
+
+    expect(requests.filter(isTitleRequest)).toEqual([]);
+    expect(list.filter((event) => event.type === 'title')).toEqual([]);
+    expect(requests.filter((request) => request.method === 'PATCH')).toEqual([]);
   });
 
   it('runs one answer at a time, and stops it on request', async () => {

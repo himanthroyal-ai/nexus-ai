@@ -72,9 +72,11 @@ export const ROUTE_WEIGHTS = { quota: 0.4, success: 0.3, latency: 0.2, quality: 
 /**
  * A model with at least this share of its daily allowance left scores as if it had all of it.
  * Quota steers answers away from a model only once it runs low; otherwise consecutive answers
- * would change provider over small differences.
+ * would change provider over small differences. At 0.5, answers left Groq for Workers AI with
+ * 40% of Groq's day still left, and were 4.6 times slower there (Phase 12, task 6); at 0.2
+ * they stay until about 16% is left, with the health measured then.
  */
-export const AMPLE_HEADROOM = 0.5;
+export const AMPLE_HEADROOM = 0.2;
 
 /**
  * Even with consent, a provider that may train on prompts ranks a little lower, so it serves

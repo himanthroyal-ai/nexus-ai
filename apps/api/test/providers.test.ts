@@ -10,6 +10,7 @@ import {
   readResearchPlan,
   researchMessage,
   researchPlanMessage,
+  titleRequest,
   type ChatMessage,
   type ChatRequest,
   type KnownMemory,
@@ -364,6 +365,13 @@ describe('scriptedModel', () => {
     expect(textOf(chunks)).toBe(
       'I can see 2 pictures: a PNG of 300×7 pixels, an unreadable picture.',
     );
+  });
+
+  it('titles a chat with the first words of the fenced message, as a side model', async () => {
+    const side = scriptedModel({ role: 'side', delayMs: 0 });
+    const messages = titleRequest('Plan a weekend in Lisbon, please', 'n0nce1234567890ab');
+    const { chunks } = await collect(side.stream({ messages, maxOutputTokens: 256 }, live()));
+    expect(textOf(chunks)).toBe('Plan a weekend in Lisbon, please');
   });
 
   it('answers a memory extraction with what [[remember]] or [[update]] marks', async () => {

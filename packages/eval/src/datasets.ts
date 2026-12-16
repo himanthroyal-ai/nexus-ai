@@ -11,6 +11,7 @@ import { ExtractionCaseSchema, type ExtractionCase } from './cases';
 import { CorpusSchema, QuestionSetSchema, type Corpus, type QuestionSet } from './documents';
 import { RetrievalSetSchema, type RetrievalSet } from './retrieval';
 import { ResearchQuestionSetSchema, type ResearchQuestionSet } from './research';
+import { TitleSetSchema, type TitleSet } from './titles';
 
 const DATASETS = new URL('../datasets/', import.meta.url);
 
@@ -78,4 +79,13 @@ export function loadResearchQuestions(
   url: URL = new URL('research-questions.v1.json', DATASETS),
 ): ResearchQuestionSet {
   return ResearchQuestionSetSchema.parse(JSON.parse(readFileSync(url, 'utf8')));
+}
+
+/**
+ * First messages for the title prompt: the set it is tuned on, or `titles-held-out.v1`, written
+ * before tuning and used only to check the result.
+ */
+export function loadTitleSet(name = 'titles.v1'): TitleSet {
+  const url = new URL(`${name}.json`, DATASETS);
+  return TitleSetSchema.parse(JSON.parse(readFileSync(url, 'utf8')));
 }

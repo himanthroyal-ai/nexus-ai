@@ -345,6 +345,26 @@ describe('routeModels: choosing and ordering', () => {
     expect(plan.models[0]?.id).toBe('workers-ai:@cf/openai/gpt-oss-120b');
   });
 
+  it('keeps answers on the faster, steadier model while it has a fifth of its day left', () => {
+    // The health measured locally in Phase 12 (task 6): Groq answered 158 of 160 calls, at 0.9 s
+    // at the median; Workers AI 119 of 128, at 4.1 s.
+    const health = new Map<string, ModelHealth>([
+      ['groq:openai/gpt-oss-120b', { breaker: 'closed', successRate: 0.99, latencyMs: 900 }],
+      [
+        'workers-ai:@cf/openai/gpt-oss-120b',
+        { breaker: 'closed', successRate: 0.93, latencyMs: 4_100 },
+      ],
+    ]);
+    const left = (headroom: number) =>
+      routeModels(
+        request(),
+        context({ health, quota: new Map([['groq:openai/gpt-oss-120b', { headroom }]]) }),
+      ).models[0]?.id;
+    expect(left(0.4)).toBe('groq:openai/gpt-oss-120b');
+    expect(left(0.2)).toBe('groq:openai/gpt-oss-120b');
+    expect(left(0.1)).toBe('workers-ai:@cf/openai/gpt-oss-120b');
+  });
+
   it('moves away from a model that keeps failing or answers slowly', () => {
     const failing = new Map<string, ModelHealth>([
       ['groq:openai/gpt-oss-120b', { breaker: 'closed', successRate: 0.2, latencyMs: 9_000 }],
