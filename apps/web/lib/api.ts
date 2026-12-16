@@ -25,6 +25,25 @@ import { z } from 'zod';
 import { authClient } from './auth';
 import { API_ORIGIN } from './config';
 
+/**
+ * What to tell the user of a failed call that came back without the API's error envelope
+ * (Phase 12): an outage in front of the API (Cloudflare's own error page, a gateway timeout)
+ * or a reply this page can't read. The status alone says nothing to a person.
+ */
+export function statusMessage(status: number): string {
+  if (status === 429) return 'Too many requests just now. Wait a moment, then try again.';
+  if (status === 502 || status === 503 || status === 504) {
+    return 'NEXUS AI can’t be reached right now. Try again in a moment.';
+  }
+  if (status >= 500) return 'Something went wrong on our side. Try again in a moment.';
+  if (status === 404) return 'That couldn’t be found. It may have been deleted.';
+  return `That request couldn’t be completed (error ${String(status)}). Reload the page and try again.`;
+}
+
+/** A reply this page can't read: most often, the page is older than the API. */
+export const UNREADABLE_REPLY =
+  'NEXUS AI sent back something this page can’t read. Reload the page to get the latest version.';
+
 /** A failed API call. `body` is the server's error envelope when one was returned. */
 export class ApiError extends Error {
   override readonly name = 'ApiError';
@@ -32,7 +51,7 @@ export class ApiError extends Error {
   readonly body: ErrorBody | null;
 
   constructor(status: number, body: ErrorBody | null, message?: string) {
-    super(message ?? body?.message ?? `Request failed with status ${String(status)}`);
+    super(message ?? body?.message ?? statusMessage(status));
     this.status = status;
     this.body = body;
   }
@@ -99,7 +118,9 @@ async function send<T>(
 
   const parsed = schema.safeParse(payload);
   if (!parsed.success) {
-    throw new ApiError(response.status, null, `Unexpected response shape from ${path}`);
+    // The path is for whoever reads the console, not for the person using the page.
+    console.warn('unexpected_response_shape', path);
+    throw new ApiError(response.status, null, UNREADABLE_REPLY);
   }
   return parsed.data;
 }

@@ -2,6 +2,7 @@
 
 import type { FeedbackRequest } from '@nexus/shared';
 import { CircleAlertIcon, RefreshCwIcon, ShuffleIcon } from 'lucide-react';
+import { useState } from 'react';
 import { BrandMark } from '@/components/shell/brand';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -167,6 +168,12 @@ function TrustFacts({ message }: { readonly message: ChatMessage }) {
 }
 
 /** What became of an answer that didn't simply complete. */
+/**
+ * An open answer older than this was interrupted: an agent task, the longest a turn may run,
+ * stops at three minutes of work.
+ */
+const UNFINISHED_AFTER_MS = 10 * 60_000;
+
 function Outcome({
   message,
   busy,
@@ -176,6 +183,8 @@ function Outcome({
   readonly busy: boolean;
   readonly onRetry: () => void;
 }) {
+  // When the answer was first shown here: an open one's age is read from it.
+  const [shownAt] = useState(() => Date.now());
   let text: string | null = null;
   let traceId: string | undefined;
   let alert = false;
@@ -192,6 +201,14 @@ function Outcome({
   } else if (message.status === 'complete' && message.content === '') {
     text = 'The model sent back an empty answer.';
     alert = true;
+  } else if (message.status === 'pending' || message.status === 'streaming') {
+    // An open answer this screen isn't streaming (Phase 12): another tab may be writing it,
+    // or it was cut off with the server's work. No answer takes this long.
+    const age = shownAt - Date.parse(message.createdAt);
+    alert = age > UNFINISHED_AFTER_MS;
+    text = alert
+      ? 'This answer was interrupted before it was finished.'
+      : 'This answer is still being written. Reload the page in a moment to see it.';
   }
   if (text === null) return null;
 

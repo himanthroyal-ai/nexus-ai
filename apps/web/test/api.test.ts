@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { ApiError, apiGet, fetchHealth } from '@/lib/api';
+import { ApiError, apiGet, fetchHealth, statusMessage, UNREADABLE_REPLY } from '@/lib/api';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -53,8 +53,20 @@ describe('apiGet', () => {
     const failure = (await fetchHealth().catch((e: unknown) => e)) as ApiError;
     expect(failure).toBeInstanceOf(ApiError);
     expect(failure.body).toBeNull();
-    expect(failure.message).toBe('Request failed with status 502');
+    expect(failure.message).toBe('NEXUS AI can’t be reached right now. Try again in a moment.');
     expect(failure.retryable).toBe(true);
+  });
+
+  it.each([
+    [429, 'Too many requests just now. Wait a moment, then try again.'],
+    [500, 'Something went wrong on our side. Try again in a moment.'],
+    [503, 'NEXUS AI can’t be reached right now. Try again in a moment.'],
+    [504, 'NEXUS AI can’t be reached right now. Try again in a moment.'],
+    [404, 'That couldn’t be found. It may have been deleted.'],
+    [409, 'That request couldn’t be completed (error 409). Reload the page and try again.'],
+  ])('says in plain words what a %i without an envelope means', (status, message) => {
+    expect(statusMessage(status)).toBe(message);
+    expect(new ApiError(status, null).message).toBe(message);
   });
 
   it('treats a 4xx without an envelope as not retryable', async () => {
@@ -66,7 +78,9 @@ describe('apiGet', () => {
   it('rejects a success response whose shape breaks the contract', async () => {
     vi.stubGlobal('fetch', () => Promise.resolve(jsonResponse({ status: 'maybe' })));
 
-    await expect(fetchHealth()).rejects.toThrow('Unexpected response shape from /api/v1/health');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await expect(fetchHealth()).rejects.toThrow(UNREADABLE_REPLY);
+    expect(warn).toHaveBeenCalledWith('unexpected_response_shape', '/api/v1/health');
   });
 
   it('validates against the schema it is given', async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AssistantMessage } from '@/components/chat/assistant-message';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { ChatMessage } from '@/lib/chat/state';
@@ -98,6 +98,52 @@ describe('AssistantMessage', () => {
     expect(screen.getByText('trace-123')).toBeTruthy();
     screen.getByRole('button', { name: 'Retry' }).click();
     expect(retried).toBe(1);
+  });
+
+  it('says an open answer it is not streaming is still being written, at first', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-12T10:02:00.000Z') });
+    try {
+      show({ ...ANSWER, content: '', status: 'streaming', fallback: null });
+      expect(
+        screen.getByText(
+          'This answer is still being written. Reload the page in a moment to see it.',
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('marks an open answer left long after any could take as interrupted, with Retry', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-12T10:11:00.000Z') });
+    try {
+      let retried = 0;
+      render(
+        <TooltipProvider>
+          <AssistantMessage
+            message={{ ...ANSWER, content: 'The first', status: 'pending', fallback: null }}
+            versions={[ANSWER]}
+            streaming={false}
+            busy={false}
+            onRegenerate={() => (retried += 1)}
+            onSelectVersion={() => undefined}
+            onRate={() => undefined}
+          />
+        </TooltipProvider>,
+      );
+      expect(screen.getByText('The first')).toBeTruthy();
+      expect(screen.getByText('This answer was interrupted before it was finished.')).toBeTruthy();
+      screen.getByRole('button', { name: 'Retry' }).click();
+      expect(retried).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says nothing of the kind while this screen streams the answer', () => {
+    show({ ...ANSWER, content: 'Half', status: 'streaming', fallback: null }, true);
+    expect(screen.queryByText(/still being written|interrupted/)).toBeNull();
   });
 
   it('marks a stopped answer without asking to retry it', () => {

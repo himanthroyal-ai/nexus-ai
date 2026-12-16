@@ -1,6 +1,6 @@
 import { encodeSseEvent } from '@nexus/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, fetchUsage } from '@/lib/api';
+import { ApiError, fetchUsage, UNREADABLE_REPLY } from '@/lib/api';
 import {
   clearRating,
   continueRun,
@@ -308,7 +308,8 @@ describe('choosing a model, and the daily count', () => {
     );
 
     await expect(fetchModels()).resolves.toEqual({ models: [model] });
-    await expect(fetchModels()).rejects.toThrow('Unexpected response shape from /api/v1/models');
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await expect(fetchModels()).rejects.toThrow(UNREADABLE_REPLY);
     expect(calls[0]?.url).toBe('/api/v1/models');
     expect(header(calls[0], 'authorization')).toBe('Bearer token-1');
   });
