@@ -28,6 +28,7 @@ import {
   summaryRequest,
   titleRequest,
   titleSource,
+  type FinishReason,
   type ChatImage,
   type ChatMessage,
   type ChatModel,
@@ -77,6 +78,8 @@ import {
   announce,
   callLog,
   callResult,
+  cutOffBy,
+  cutOffChecks,
   exclusionReason,
   failedCall,
   failureFields,
@@ -93,6 +96,7 @@ import {
   usedTokens,
   type AnswerCall,
   type CallLog,
+  type CutOff,
 } from './calls';
 import type { Retrieval } from './documents';
 import type { EventSink } from './events';
@@ -796,7 +800,7 @@ function fromPlain(
     passages: wrote
       ? (context?.passages ?? []).map((passage, index) => ({ n: index + 1, passage }))
       : [],
-    checks: [],
+    checks: errored ? [] : cutOffChecks(answer.cut),
   };
 }
 
@@ -1130,6 +1134,8 @@ interface Answer {
   readonly failure: unknown;
   /** The first switch to another model, as the user was told. */
   readonly notice?: FallbackNotice | undefined;
+  /** The model stopped before the answer was done (Phase 12). */
+  readonly cut?: CutOff | undefined;
 }
 
 /**
@@ -1222,7 +1228,7 @@ async function callModel(
   signal: AbortSignal,
 ): Promise<{
   call: AnswerCall;
-  answer: Pick<Answer, 'text' | 'reported' | 'firstTokenAt'>;
+  answer: Pick<Answer, 'text' | 'reported' | 'firstTokenAt' | 'cut'>;
 }> {
   const startedAt = deps.now();
   const ticket = modelCalls.start(model, startedAt, {
@@ -1232,6 +1238,7 @@ async function callModel(
   let text = '';
   let firstTokenAt: number | undefined;
   let reported: { input: number; output: number } | undefined;
+  let finish: FinishReason | undefined;
   let error: unknown;
   try {
     const stream = chat.stream(
@@ -1245,6 +1252,8 @@ async function callModel(
         sink.send({ type: 'delta', text: chunk.text });
       } else if (chunk.type === 'usage') {
         reported = { input: chunk.inputTokens, output: chunk.outputTokens };
+      } else if (chunk.type === 'finish') {
+        finish = chunk.reason;
       }
     }
   } catch (caught) {
@@ -1252,7 +1261,8 @@ async function callModel(
   }
   const call: AnswerCall = { model, startedAt, endedAt: deps.now(), firstTokenAt, error };
   modelCalls.end(ticket, callResult(call), usedTokens(reported, context.promptTokens, text));
-  return { call, answer: { text, reported, firstTokenAt } };
+  const cut = error === undefined && text !== '' ? cutOffBy(finish) : undefined;
+  return { call, answer: { text, reported, firstTokenAt, cut } };
 }
 
 /** The first model called, when a later call on another model wrote (or tried) the answer. */

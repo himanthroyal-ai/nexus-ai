@@ -411,6 +411,50 @@ describe('runTurn', () => {
     await result.followUp;
   });
 
+  it.each([
+    ['length', 'Cut off at the longest answer the model may write: ask it to go on'],
+    ['content_filter', 'Stopped by the AI provider’s content filter: the answer may be incomplete'],
+  ] as const)('says when the model stopped short (%s), and saves it so', async (reason, label) => {
+    const cutShort: ChatChunk = { type: 'finish', reason };
+    const chat = fakeModel('chat-model', [text('Step 1: open the'), usage(300, 2_048), cutShort]);
+    const { deps, finalized } = harness(chat, fakeModel('side-model', []));
+    const { sink, writes } = recordingSink();
+
+    const result = await runTurn(deps, REQUEST, began(), sink, new AbortController().signal);
+
+    // It is the answer the model wrote, and the trust strip says it stops short.
+    expect(result.status).toBe('complete');
+    const check = { id: 'cut_off', label, status: 'warn' };
+    expect(writes.flat()).toContainEqual({ type: 'checks', checks: [check] });
+    expect(finalized[0]?.record).toMatchObject({
+      content: 'Step 1: open the',
+      status: 'complete',
+      checks: [check],
+    });
+  });
+
+  it('adds no line for an answer that ended, or one that failed', async () => {
+    const ended = fakeModel('chat-model', [text('Done.'), stop]);
+    const first = harness(ended, fakeModel('side-model', []));
+    await runTurn(first.deps, REQUEST, began(), recordingSink().sink, new AbortController().signal);
+    expect(first.finalized[0]?.record.checks).toBeUndefined();
+
+    const failing = fakeModel('chat-model', [
+      text('Half'),
+      new ChatModelError('unavailable', 'The provider went away'),
+    ]);
+    const second = harness(failing, fakeModel('side-model', []));
+    await runTurn(
+      second.deps,
+      REQUEST,
+      began(),
+      recordingSink().sink,
+      new AbortController().signal,
+    );
+    expect(second.finalized[0]?.record).toMatchObject({ status: 'error' });
+    expect(second.finalized[0]?.record.checks).toBeUndefined();
+  });
+
   it('sends the system prompt, the instructions, the history and the question', async () => {
     const chat = fakeModel('chat-model', [text('Aye.'), stop]);
     const { deps } = harness(chat, fakeModel('side-model', []));
@@ -2319,6 +2363,34 @@ describe('runTurn and resumeTurn: agent runs', () => {
     expect(finalized[0]?.record.checks).toEqual([
       { id: 'numbers', label: '2 numbers checked against the tool results', status: 'pass' },
     ]);
+  });
+
+  it('says when the answer after a tool stopped short (Phase 12)', async () => {
+    const chat = fakeModel(
+      'chat-model',
+      [toolCall('calculator', { expression: '2 + 2' }), calls],
+      [text('It is four, and here is why'), { type: 'finish', reason: 'length' }],
+    );
+    const { deps, finalized } = harness(chat, fakeModel('side', []));
+    const { sink, writes } = recordingSink();
+
+    const result = await runTurn(
+      deps,
+      ask('What is 2 + 2?'),
+      askedWith('What is 2 + 2?'),
+      sink,
+      new AbortController().signal,
+    );
+
+    expect(result.status).toBe('complete');
+    const check = {
+      id: 'cut_off',
+      label: 'Cut off at the longest answer the model may write: ask it to go on',
+      status: 'warn',
+    };
+    expect(finalized[0]?.record.checks).toContainEqual(check);
+    const sent = events(writes).find((event) => event.type === 'checks');
+    expect(sent).toMatchObject({ checks: expect.arrayContaining([check]) as unknown });
   });
 
   it('asks before saving a memory, and saves it once the user approves', async () => {

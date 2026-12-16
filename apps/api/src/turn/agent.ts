@@ -20,6 +20,7 @@ import {
   toolSpecTokens,
   toolUseFailed,
   WebStateSchema,
+  type FinishReason,
   type AgentCosts,
   type AgentEnd,
   type AgentLimit,
@@ -62,6 +63,8 @@ import type { ModelCatalog } from '../providers';
 import {
   announce,
   callResult,
+  cutOffBy,
+  cutOffChecks,
   fallbackReason,
   pause,
   RETRY_DELAY_MS,
@@ -70,6 +73,7 @@ import {
   usedTokens,
   type AnswerCall,
   type CallLog,
+  type CutOff,
 } from './calls';
 import type { EventSink } from './events';
 
@@ -353,6 +357,8 @@ export async function writeAgentAnswer(
   let lastLimits: ContextLimits | undefined;
   // The answer as the user has seen it, as the loop builds it.
   let shown = prior?.agent?.answer ?? prior?.research?.answer ?? '';
+  // Whether the last reply the user saw, with no tool call after it, stopped short.
+  let cut: CutOff | undefined;
 
   const budget: RequestBudget = {
     subrequests:
@@ -431,7 +437,7 @@ export async function writeAgentAnswer(
     let text = '';
     const toolCalls: ToolCall[] = [];
     let reported: { input: number; output: number } | undefined;
-    let finish: string | undefined;
+    let finish: FinishReason | undefined;
     let error: unknown;
     let firstAt: number | undefined;
     const quiet = request.quiet === true;
@@ -491,6 +497,9 @@ export async function writeAgentAnswer(
     used.output += spent.outputTokens;
     if (!quiet && firstAt !== undefined) firstTokenAt ??= firstAt;
     if (!quiet && text !== '') shown += request.separator + text;
+    if (!quiet && error === undefined && (text.trim() !== '' || toolCalls.length > 0)) {
+      cut = toolCalls.length > 0 ? undefined : cutOffBy(finish);
+    }
     return { text, toolCalls, error };
   };
 
@@ -776,7 +785,7 @@ export async function writeAgentAnswer(
       end: end.status,
       waits: waiting,
       passages: numbers.numbered(),
-      checks: end.status === 'answered' ? outcome.checks : [],
+      checks: end.status === 'answered' ? [...outcome.checks, ...cutOffChecks(cut)] : [],
       memories: memories ?? [],
       usage,
       elapsedMs,

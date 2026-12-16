@@ -8,16 +8,41 @@ import {
   isChatModelError,
   type CallResult,
   type Exclusion,
+  type FinishReason,
   type ModelInfo,
   type Reservation,
   type Settlement,
   type TokenCount,
 } from '@nexus/core';
-import type { FallbackReason } from '@nexus/shared';
+import type { Check, FallbackReason } from '@nexus/shared';
 import type { FailedCall, SideCall } from '../db/system-repo';
 import { log, serializeError } from '../log';
 import type { CallReport } from '../routing/health';
 import type { EventSink } from './events';
+
+/**
+ * Why a model stopped before its answer was done: it reached the longest answer it may write,
+ * or its provider's content filter stopped it.
+ */
+export type CutOff = 'length' | 'content_filter';
+
+/** Whether a call's finish says its text stops short. */
+export function cutOffBy(finish: FinishReason | undefined): CutOff | undefined {
+  return finish === 'length' || finish === 'content_filter' ? finish : undefined;
+}
+
+const CUT_OFF_LABELS: Readonly<Record<CutOff, string>> = {
+  length: 'Cut off at the longest answer the model may write: ask it to go on',
+  content_filter: 'Stopped by the AI provider’s content filter: the answer may be incomplete',
+};
+
+/**
+ * The trust strip's line for an answer that stops short (Phase 12), saved with it: the model
+ * ended the stream as if done, so the answer would otherwise read as whole.
+ */
+export function cutOffChecks(cut: CutOff | undefined): Check[] {
+  return cut === undefined ? [] : [{ id: 'cut_off', label: CUT_OFF_LABELS[cut], status: 'warn' }];
+}
 
 /*
  * Calls to the models for an answer, shared by the plain answer and an agent run's replies:
