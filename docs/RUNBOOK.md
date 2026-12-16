@@ -167,7 +167,8 @@ Look into these when they appear (level `error`):
 
 | Event | What it means |
 |---|---|
-| `unhandled_error`, `turn_crashed`, `agent_crashed` | A bug: a request or a turn ended unexpectedly |
+| `unhandled_error`, `turn_crashed`, `agent_crashed` | A bug: a request or a turn ended unexpectedly. A crashed turn tells the person and closes its answer as failed |
+| `crashed_turn_not_closed` | A crashed turn's answer couldn't be closed: it shows as interrupted until the next message |
 | `turn_not_started`, `turn_not_saved`, `agent_not_saved`, `agent_not_resumed` | The database didn't answer: check Supabase's status and allowances |
 | `answer_failed` | No model could answer (a warning when a provider was the cause) |
 | `usage_rollup_failed`, `memory_purge_failed`, `document_cleanup_failed`, `image_cleanup_failed`, `agent_cleanup_failed` | The hourly job's step failed; it runs again next hour |
@@ -176,7 +177,9 @@ Look into these when they appear (level `error`):
 
 Warnings worth a look when frequent: `model_fallback` (a provider failing), `flagged_passage_used`
 (a document or page tried to instruct the AI), `turnstile_rejected`, `title_failed`,
-`summary_failed`, `memory_failed`, `query_embedding_failed`, `rerank_skipped`.
+`summary_failed`, `memory_failed`, `query_embedding_failed`, `rerank_skipped`, `usage_not_recorded`
+(what a title or summary cost wasn't counted), `model_probe_unreleased` (a model that recovered
+waits up to a minute longer for its test call).
 
 A request refused with 503 `auth_hook_missing` means the Customize Access Token hook is off (§6).
 

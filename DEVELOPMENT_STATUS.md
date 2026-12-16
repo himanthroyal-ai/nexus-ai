@@ -58,7 +58,45 @@ _Last updated: 2026-12-16_
   - **Still open:** the model forgets some older details at the second fold (a child's age, the budget, years of experience) whatever the prompt; a fold that keeps the old summary's lines word for word until it must be shortened could fix that, at the cost of stale values beside new ones. The Hindi conversation was summarized in English with both prompts, though they ask for the conversation's language; the summary is read only by the answering model, which handles either.
   - **Cost:** 64 summary calls on Workers AI's gpt-oss-20b, the app's fallback for side tasks, through the throwaway local Worker (Groq's 100 requests a day for the model were used up by task 6): about 3,500 neurons, estimated from the tokens, of the free 10,000 a day.
   - **Checks:** `pnpm check` (shared 49, core 1,172, eval 108, API 830, web 744); end-to-end 321 passed and 38 skipped by design, none failed.
-- [ ] 8. **Error recovery:** a provider failing, a timeout, a rate limit, a stream cut off, a quota used up: each ends in a clear message or a working fallback, with fault-injected tests; known issue 16 (a held test call).
+- [x] 8. **Error recovery:** a provider failing, a timeout, a rate limit, a stream cut off, a quota used up: each ends in a clear message or a working fallback, with fault-injected tests; known issue 16 (a held test call).
+  - **Done** (2026-12-16).
+  - **Already covered, with fault-injected tests.** Read through, then confirmed against the tests:
+    - a provider failing before its first word (one retry, then the next model);
+    - a rate limit and a timeout (the next model at once);
+    - every model's free quota used up (when to try again);
+    - a stop;
+    - a stream cut in the browser (the answer is marked interrupted, with Retry).
+  - **Six gaps found and fixed:**
+    1. **A held test call (known issue 16).**
+       - The snapshot now names the test call it hands a turn by when its hold ends.
+       - The turn gives it back once its calls are reported, or when it can't start or crashes.
+       - Only that hold is given back: a later turn's is kept.
+       - Tested in core, in the coordinator, and through the real runner: a turn answered by the main model gives back the side model's test call, and so does a turn the daily cap refuses.
+    2. **An answer cut off at the length limit, or by a provider's content filter, was saved as complete and read as whole.**
+       - Its trust strip now warns: "Cut off at the longest answer the model may write: ask it to go on".
+       - This covers plain answers and agent runs, and the warning is saved with the answer.
+    3. **A crashed turn (a bug) closed the stream with no reason, and left its answer open.**
+       - The runner now sends an error and done, and closes the answer as failed.
+       - An answer the turn had already closed stays as it was saved.
+       - Tested through the runner, with a crash staged.
+    4. **An answer left open on the server showed after a reload as an empty bubble.**
+       - It now says it is still being written.
+       - Once it is older than any answer can take (10 minutes; an agent task stops at 3), it says it was interrupted, with Retry.
+    5. **A failed request without the API's error envelope** (Cloudflare's own error page, a gateway timeout) said "Request failed with status 503", and a reply the page couldn't read named an API path.
+       - Both now say what happened in plain words. The path goes to the console.
+    6. **Failures nothing tested:**
+       - a summary that can't be saved;
+       - side calls whose cost can't be recorded;
+       - a task whose saved state can't be read;
+       - the database away as a turn starts.
+       - Each now has a test: the answer and title are kept, or the error is plain and retryable, with no database detail.
+  - **Planted bugs:** 15 of 17 caught across the changes. The two not caught match the real code in practice:
+    - finding the turn's test calls by a half-open breaker instead of by their hold, which pick the same models in a turn's snapshot;
+    - an agent's cut-off flag that sticks from one reply to the next, which matters only when its number check asks for the answer again.
+  - **Still open:**
+    - The end-to-end suite's offline models skip the coordinator, so breakers are tested in the API tests, not end to end.
+    - What streamed before a crash isn't kept: only the crashed turn knew it.
+  - **Checks:** core 1,236, API 849 and web 753 tests pass.
 - [x] 9. **The tool classifier and the memory quick check** (notes for later phases): the held-out set's misses, with a new held-out set written before the fixes are measured; quick-check patterns for the languages people write in (known issue 11), labelled messages first.
   - **Done** (2026-12-16). Both checks are patterns with no model call. They are measured offline, so the measures cost nothing and CI reruns them.
   - **The tool classifier** (`packages/core/src/agent/classify.ts`):
@@ -2022,7 +2060,7 @@ Phase 7:
     - Nothing is lost: asking again ("save that as a memory") saves it, after your approval.
     - Plan: measure more such messages first. If it persists, offer "Save as a memory" under an answer whose message asked to remember and saved nothing (Phase 9).
     - Not done in Phase 9: measuring needs labelled messages answered by the real models. It moves to Phase 10, with the evaluation set, alongside the memory-poisoning cases planned there.
-16. **After an outage, a turn can hold a model's test call it doesn't use.** Found with gap 20 (Phase 10, 2026-12-16).
+16. **After an outage, a turn could hold a model's test call it didn't use.** _Fixed in Phase 12 (task 8):_ the turn gives it back once its calls are reported, or when it can't start or crashes. What follows is the record. Found with gap 20 (Phase 10, 2026-12-16).
     - Once a model's breaker has waited, the next turn to read it takes its one test call for 60 seconds. The router may still answer with another model (Groq, say), so for up to a minute other turns see the model as unavailable.
     - For text it costs nothing: other models answer. A picture sent then is refused for want of a model that can see, since Gemma 4 is the only one; sending it again a minute later works.
     - Plan: give the test call back when a turn answers with another model (a release from the turn to the coordinator), or take it only for a turn that routes to that model. Measure it first: it shows only after an outage, and the picker no longer holds the test call.
