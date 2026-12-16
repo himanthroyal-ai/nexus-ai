@@ -762,6 +762,71 @@ describe('runTurn', () => {
     expect(prompt.endsWith('<</messages:n0nce1234567890ab>>')).toBe(true);
   });
 
+  it("keeps the answer when the summary can't be saved, and says so in the log", async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const long = (id: string, parent: string | null, role: 'user' | 'assistant') => ({
+      id,
+      parent_id: parent,
+      role,
+      content: words(600, role === 'user' ? 'question' : 'answer'),
+      status: 'complete',
+    });
+    const thread: TurnContext['thread'] = [
+      long('u1', null, 'user'),
+      long('a1', 'u1', 'assistant'),
+      long('u2', 'a1', 'user'),
+      long('a2', 'u2', 'assistant'),
+      long('u3', 'a2', 'user'),
+      long('a3', 'u3', 'assistant'),
+      { id: 'u4', parent_id: 'a3', role: 'user', content: 'And now?', status: 'complete' },
+    ];
+    const side = fakeModel('side-model', [text('The user asked many questions.'), stop]);
+    const { deps, finalized } = harness(fakeModel('chat-model', [text('Now this.'), stop]), side);
+    const broken: TurnDeps = {
+      ...deps,
+      system: { ...deps.system, saveSummary: () => Promise.reject(new Error('database away')) },
+    };
+
+    const result = await runTurn(
+      broken,
+      REQUEST,
+      began({ thread, user_message_id: 'u4', assistant_message_id: 'a4' }),
+      recordingSink().sink,
+      new AbortController().signal,
+    );
+    await expect(result.followUp).resolves.toBeUndefined();
+
+    expect(result.status).toBe('complete');
+    expect(finalized[0]?.record).toMatchObject({ content: 'Now this.', status: 'complete' });
+    const logged = warn.mock.calls.map((call) => JSON.stringify(call[0]));
+    expect(logged).toContainEqual(expect.stringContaining('"summary_failed"'));
+  });
+
+  it("keeps the title when what the side calls used can't be recorded", async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const chat = fakeModel('chat-model', [text('Yes.'), stop]);
+    const side = fakeModel('side-model', [text('Rust speed'), usage(80, 4), stop]);
+    const { deps, titles } = harness(chat, side);
+    const broken: TurnDeps = {
+      ...deps,
+      system: { ...deps.system, recordUsage: () => Promise.reject(new Error('database away')) },
+    };
+
+    const result = await runTurn(
+      broken,
+      REQUEST,
+      began({ title: '' }),
+      recordingSink().sink,
+      new AbortController().signal,
+    );
+    await expect(result.followUp).resolves.toBeUndefined();
+
+    expect(result.status).toBe('complete');
+    expect(titles).toEqual([{ conversationId: CONVERSATION_ID, title: 'Rust speed' }]);
+    const logged = warn.mock.calls.map((call) => JSON.stringify(call[0]));
+    expect(logged).toContainEqual(expect.stringContaining('"usage_not_recorded"'));
+  });
+
   it('does not summarize a short conversation', async () => {
     const side = fakeModel('side-model', []);
     const { deps, summaries } = harness(fakeModel('chat-model', [text('Short.'), stop]), side);
@@ -2468,6 +2533,52 @@ describe('runTurn and resumeTurn: agent runs', () => {
     // The run did what the user asked: nothing more is taken from the message.
     expect(saved).toEqual([]);
     expect(side.requests).toEqual([]);
+  });
+
+  it("ends a task whose saved state it can't read with a plain error (Phase 12)", async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const chat = fakeModel(
+      'chat-model',
+      [toolCall('save_memory', { content: 'Prefers tea', kind: 'preference' }), calls],
+      [text('Never sent.'), stop],
+    );
+    const remembered: { kind: string; content: string }[] = [];
+    const { deps, finalized, checkpoints } = harness(chat, fakeModel('side', []), {
+      embedder,
+      tools: () => stores(remembered),
+    });
+    const context = askedWith('Remember that I prefer tea.');
+    const signal = new AbortController().signal;
+    await runTurn(deps, ask('Remember that I prefer tea.'), context, recordingSink().sink, signal);
+
+    const saved = resumedFrom(checkpoints[0], context);
+    const garbled: ResumedRun = { ...saved, run: { ...saved.run, state: { version: 'unknown' } } };
+    const { sink, writes } = recordingSink();
+    const done = await resumeTurn(
+      deps,
+      { ...CALLER, runId: saved.run.id, decision: 'approve' },
+      garbled,
+      sink,
+      signal,
+    );
+    await done.followUp;
+
+    expect(done.status).toBe('error');
+    expect(events(writes).slice(-2)).toEqual([
+      {
+        type: 'error',
+        error: expect.objectContaining({
+          message: 'This task can’t carry on. Please ask again.',
+        }) as unknown,
+      },
+      { type: 'done', status: 'error' },
+    ]);
+    // Nothing ran: no memory, no further model call, and the answer is closed as failed.
+    expect(remembered).toEqual([]);
+    expect(chat.requests).toHaveLength(1);
+    expect(finalized.at(-1)?.record).toMatchObject({ status: 'error' });
+    const logged = error.mock.calls.map((call) => JSON.stringify(call[0]));
+    expect(logged).toContainEqual(expect.stringContaining('"agent_not_resumed"'));
   });
 
   it('skips the step the user denies, and answers without it', async () => {

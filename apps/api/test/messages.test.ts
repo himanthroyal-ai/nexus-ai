@@ -604,6 +604,30 @@ describe('POST /api/v1/conversations/{id}/messages', () => {
     });
   });
 
+  it('says plainly when the database is away as the turn starts (Phase 12)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const conversationId = crypto.randomUUID();
+    const requests = interceptFetch(
+      backend(conversationId, {
+        begin: () => json({ message: 'connection to server at 10.0.0.7 failed' }, { status: 503 }),
+      }),
+    );
+
+    const response = await send(conversationId);
+
+    expect(response.status).toBe(503);
+    const body = ErrorEnvelopeSchema.parse(await response.json());
+    expect(body.error).toMatchObject({
+      message: 'The database is temporarily unavailable. Please try again.',
+      retryable: true,
+    });
+    expect(body.error.traceId).toMatch(/^[0-9a-f]{32}$/);
+    // Nothing was saved, and no model was asked.
+    expect(rpc(requests, 'finalize_turn')).toEqual([]);
+    expect(requests.filter((request) => request.url.href === GROQ_URL)).toEqual([]);
+  });
+
   it('refuses answers started too quickly, before the runner or the database', async () => {
     const conversationId = crypto.randomUUID();
     const requests = interceptFetch(backend(conversationId));
