@@ -24,7 +24,7 @@ Nothing secret is in the repository. Each value lives in exactly one place:
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `BACKUP_AGE_RECIPIENT` | public | GitHub variables | the release build, deploys, backups |
 | `CLOUDFLARE_API_TOKEN` | secret | GitHub secret | deploys only (a token for this alone) |
 | `SUPABASE_DB_URL` | secret | GitHub secret | migrations and backups |
-| GitHub and Google sign-in client secrets | secret | Supabase dashboard, Authentication → Providers | sign-in |
+| GitHub sign-in client secret (and Google's, if added) | secret | Supabase dashboard, Authentication → Providers | sign-in |
 | The backup key (age private key) | secret | with the owner only, never on GitHub | restoring a backup |
 
 To replace a Worker secret: `pnpm --filter @nexus/api exec wrangler secret put NAME`, then paste
@@ -49,7 +49,8 @@ Sign-up is invite-only (SECURITY §2). In the Supabase dashboard → SQL Editor:
 select public.invite_signup('their.address@example.com');
 ```
 
-They can then sign in with GitHub or Google using that address. To see the list:
+They can then sign in with GitHub, using that address on their GitHub account (Google too, once
+added: §7). To see the list:
 `select email, created_at from private.signup_invites order by created_at;` To withdraw an invite
 that hasn't been used: `delete from private.signup_invites where email = '…';` (an account that
 exists stays; ban it in Authentication → Users).
@@ -85,10 +86,26 @@ dashboard:
 
 - Site URL `https://nexus-ai.nexus-ai-assistant.workers.dev`; redirect URLs exactly
   `https://nexus-ai.nexus-ai-assistant.workers.dev/auth/callback`.
-- Providers: GitHub and Google on; Email, Phone and anonymous sign-ins off.
+- Providers: GitHub on; Google off until §7 is done; Email, Phone and anonymous sign-ins off.
+  The sign-in page shows only the providers switched on here.
 - Hooks: Customize Access Token → `public.custom_access_token_hook`; Before User Created →
   `public.before_user_created_hook`. Without the first, the API refuses every sign-in with 503
   (`auth_hook_missing`), on purpose.
 - Refresh token rotation on (reuse interval 10 s); two-factor with an authenticator app on, by phone
   off.
 - Legacy API keys (`anon`, `service_role`) disabled: only `sb_publishable_…` and `sb_secret_…` work.
+
+## 7. Adding Google sign-in later
+
+Left out at launch (2026-12-16). It is free and needs no card: skip any "free trial" Google offers.
+
+1. https://console.cloud.google.com/ → project picker → **New project** `NEXUS AI` → select it.
+2. https://console.cloud.google.com/auth/overview → **Get started**: app name `NEXUS AI`, support
+   and contact email the owner's, audience **External**. Then **Audience → Publish app** (only
+   name and email are asked for, so Google needs no review).
+3. **Clients → Create client**: Web application, name `NEXUS AI`, one authorized redirect URI:
+   `https://czhhehcdnnzwtqgardas.supabase.co/auth/v1/callback`. The secret is shown once.
+4. Supabase → Authentication → Sign In / Providers → Google: on, the Client ID and secret pasted
+   there (never anywhere else), every other switch left as it is.
+5. Check: `auth/v1/settings` lists `google: true`, the sign-in page shows "Continue with Google",
+   and an invited Google address signs in.
