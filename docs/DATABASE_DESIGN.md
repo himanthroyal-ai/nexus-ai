@@ -234,7 +234,7 @@ Decisions made while writing the migrations, beyond what the sections above plan
 - **The server creates document rows for now.** Users can read, rename and delete their documents; creating one waits for the Phase 6 upload pipeline, which validates the file first.
 - **`fts_config` is `text`, not `regconfig`:** an allow-listed configuration name, turned into a `regconfig` by `private.text_search_config()` (`simple` when none fits).
 - **`profiles.timezone` is shape-checked only** (an IANA-style name of at most 64 characters). Code that formats dates with it falls back to UTC for a zone it doesn't know.
-- **Advisor notes at info level are accepted for now:** some foreign keys have no index of their own, and some indexes are unused on an empty database. Phase 12 re-checks both with real data. There are no warnings at warning level or above, and CI fails if one appears.
+- **Advisor notes at info level are accepted, checked with realistic data in Phase 12:** the foreign keys it lists as unindexed are two-column keys (an id and its owner) whose id column leads an index of its own, which serves their checks, except `model_switches.changed_by` on a table of a few rows; the indexes it lists as unused serve deletes and the hourly clean-up, except the two word indexes (`messages_fts_idx`, `document_chunks_fts_idx`), which the planner skipped for a person's own rows at that size and which stay until the live database's usage counts say otherwise. `supabase/bench/query-plans.sql` repeats the measurement. There are no warnings at warning level or above, and CI fails if one appears.
 
 ## 10. Phase 3 implementation notes
 
