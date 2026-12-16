@@ -69,3 +69,53 @@ export function serverTimings(log: string): LatencyRow[] {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([label, values]) => ({ label, timings: percentiles(values), failures: 0 }));
 }
+
+/** How many calls a route's requests made to the database and to Durable Objects. */
+export interface WaitsRow {
+  readonly label: string;
+  readonly n: number;
+  /** Database calls a request made: the median and the most. */
+  readonly db: { readonly p50: number; readonly max: number };
+  readonly objects: { readonly p50: number; readonly max: number };
+}
+
+/**
+ * The calls each request waited on, from the API's `request` lines (Phase 12): deployed, each
+ * database call crosses to Singapore, so these counts are what network time multiplies.
+ */
+export function serverWaits(log: string): WaitsRow[] {
+  const groups = new Map<string, { db: number[]; objects: number[] }>();
+  const line =
+    /message: 'request',[^}]*?method: '([A-Z]+)',\s*path: '([^']+)',\s*status: (\d+),[^}]*?dbCalls: (\d+),[^}]*?objectCalls: (\d+)/gu;
+  for (const match of log.matchAll(line)) {
+    const [, method, path, status, db, objects] = match;
+    if (method === undefined || path === undefined || db === undefined || objects === undefined) {
+      continue;
+    }
+    const key = `\`${method} ${path.replace(UUID, '{id}')}\`${status === '200' ? '' : ` (${String(status)})`}`;
+    const group = groups.get(key) ?? { db: [], objects: [] };
+    group.db.push(Number(db));
+    group.objects.push(Number(objects));
+    groups.set(key, group);
+  }
+  return [...groups]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([label, { db, objects }]) => ({
+      label,
+      n: db.length,
+      db: { p50: percentile(db, 50), max: Math.max(...db) },
+      objects: { p50: percentile(objects, 50), max: Math.max(...objects) },
+    }));
+}
+
+/** A Markdown table of `serverWaits`' rows. */
+export function waitsTable(rows: readonly WaitsRow[]): string {
+  return [
+    '| Request | n | database calls (p50 / max) | Durable Object calls (p50 / max) |',
+    '| --- | --- | --- | --- |',
+    ...rows.map(
+      (row) =>
+        `| ${row.label} | ${String(row.n)} | ${String(row.db.p50)} / ${String(row.db.max)} | ${String(row.objects.p50)} / ${String(row.objects.max)} |`,
+    ),
+  ].join('\n');
+}

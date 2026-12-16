@@ -4,6 +4,7 @@ import {
   generateKeyPair,
   SignJWT,
   type CryptoKey,
+  type JWK,
   type JWTVerifyGetKey,
 } from 'jose';
 import { vi } from 'vitest';
@@ -18,6 +19,8 @@ const KEY_ID = 'test-key';
 export interface TestKeys {
   /** The key set the API verifies against (stands in for the project's JWKS). */
   keySet: JWTVerifyGetKey;
+  /** The same key as the project's JWKS endpoint serves it. */
+  jwks: { keys: JWK[] };
   privateKey: CryptoKey;
   /** A key the API does not trust. */
   strangerKey: CryptoKey;
@@ -29,6 +32,7 @@ export async function createTestKeys(): Promise<TestKeys> {
   const jwk = { ...(await exportJWK(trusted.publicKey)), kid: KEY_ID, alg: 'ES256', use: 'sig' };
   return {
     keySet: createLocalJWKSet({ keys: [jwk] }),
+    jwks: { keys: [jwk] },
     privateKey: trusted.privateKey,
     strangerKey: stranger.privateKey,
   };

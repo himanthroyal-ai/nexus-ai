@@ -11,6 +11,8 @@ export interface Waits {
   readonly db: Tally;
   /** Calls to a Durable Object (the turn runner, the model coordinator). */
   readonly objects: Tally;
+  /** Fetches of the project's public signing keys (the JWKS), which jose caches per isolate. */
+  readonly keys: Tally;
 }
 
 interface Tally {
@@ -26,7 +28,7 @@ export function countingWaits<T>(waits: Waits, work: () => T): T {
 }
 
 export function noWaits(): Waits {
-  return { db: { calls: 0, ms: 0 }, objects: { calls: 0, ms: 0 } };
+  return { db: { calls: 0, ms: 0 }, objects: { calls: 0, ms: 0 }, keys: { calls: 0, ms: 0 } };
 }
 
 /**

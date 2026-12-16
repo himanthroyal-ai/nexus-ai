@@ -1,4 +1,12 @@
-import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
+import {
+  createRemoteJWKSet,
+  customFetch,
+  errors,
+  jwtVerify,
+  type JWTPayload,
+  type JWTVerifyGetKey,
+} from 'jose';
+import { timed } from '../waits';
 
 /** The verified caller of a request. */
 export interface AuthUser {
@@ -73,6 +81,8 @@ export function projectKeySet(issuer: string): JWTVerifyGetKey {
   if (!keySet) {
     keySet = createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`), {
       timeoutDuration: 3000,
+      // Timed for the request's log line (waits.ts): a fetch here holds up the request.
+      [customFetch]: (url, options) => timed('keys', () => fetch(url, options)),
     });
     keySets.set(issuer, keySet);
   }

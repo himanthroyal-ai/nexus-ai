@@ -6,7 +6,14 @@ import {
   parseStreamEvent,
 } from '@nexus/shared';
 import { expect, it } from 'vitest';
-import { latencyTable, percentiles, serverTimings, type LatencyRow } from '../src/latency';
+import {
+  latencyTable,
+  percentiles,
+  serverTimings,
+  serverWaits,
+  waitsTable,
+  type LatencyRow,
+} from '../src/latency';
 import { localSupabase } from '../src/providers';
 import { createEvalUser, deleteEvalUser, type EvalUser } from '../src/users';
 
@@ -185,10 +192,10 @@ it('measures the API latency', async () => {
       failures: answers.filter((answer) => !answer.ok).length,
     }));
 
-    const serverRows =
-      SERVER_LOG === undefined
-        ? []
-        : serverTimings(readFileSync(SERVER_LOG).subarray(logStart).toString('utf8'));
+    const serverLog =
+      SERVER_LOG === undefined ? '' : readFileSync(SERVER_LOG).subarray(logStart).toString('utf8');
+    const serverRows = serverTimings(serverLog);
+    const waitRows = serverWaits(serverLog);
 
     const date = new Date().toISOString().slice(0, 10);
     const reports = new URL('../reports/', import.meta.url);
@@ -210,6 +217,16 @@ it('measures the API latency', async () => {
             "Each request as the Worker timed it, in whole milliseconds (`durationMs` in its `request` log line): from the request reaching the API to its response starting, database calls included, without the local server's proxy. Every request of this run, warm-ups included; for an answer, until its stream began.",
             '',
             latencyTable(serverRows),
+            '',
+          ]),
+      ...(waitRows.length === 0
+        ? []
+        : [
+            '## Calls each request waited on',
+            '',
+            "From the same lines (`dbCalls` and `objectCalls`, Phase 12): the calls each request made to the database (the Data API, Storage and Auth's admin API) and to a Durable Object (the turn runner, the model coordinator). Deployed, each database call crosses to Singapore and back, so these counts are what network time multiplies.",
+            '',
+            waitsTable(waitRows),
             '',
           ]),
       '## Answers',

@@ -26,7 +26,8 @@ async function logged(send: () => Response | Promise<Response>) {
   const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
   const response = await send();
   const lines = logSpy.mock.calls.map(([entry]) => entry as Record<string, unknown>);
-  return { response, line: lines.find((entry) => entry.message === 'request') };
+  // The latest: a second spy on console.log is the same spy, with the earlier calls.
+  return { response, line: lines.findLast((entry) => entry.message === 'request') };
 }
 
 const app = () => createApp({ auth: { keySet: () => keys.keySet } });
@@ -37,7 +38,14 @@ describe("a request's waits, in its log line", () => {
       app().request('https://nexus.example/api/v1/health', {}, env),
     );
     expect(response.status).toBe(200);
-    expect(line).toMatchObject({ dbCalls: 0, dbMs: 0, objectCalls: 0, objectMs: 0 });
+    expect(line).toMatchObject({
+      dbCalls: 0,
+      dbMs: 0,
+      objectCalls: 0,
+      objectMs: 0,
+      keyCalls: 0,
+      keyMs: 0,
+    });
   });
 
   it('counts each database call a signed-in read makes, and nothing about it', async () => {
@@ -58,6 +66,34 @@ describe("a request's waits, in its log line", () => {
     expect(line?.dbMs).toEqual(expect.any(Number));
     // Counts and times only: no address, token or query.
     expect(JSON.stringify(line)).not.toMatch(/supabase|Bearer|rest\/v1/);
+  });
+
+  it("counts the signing keys' fetch, once an isolate, and numbers the isolate's requests", async () => {
+    const requests = interceptFetch((request) =>
+      request.url.pathname === '/auth/v1/.well-known/jwks.json' ? json(keys.jwks) : json([]),
+    );
+    // The project's real key set, fetched over the network as deployed.
+    const deployed = createApp();
+    const read = () =>
+      logged(() =>
+        deployed.request(
+          'https://nexus.example/api/v1/projects',
+          { headers: { authorization: `Bearer ${token}` } },
+          env,
+        ),
+      );
+    const first = await read();
+    const second = await read();
+    expect([first.response.status, second.response.status]).toEqual([200, 200]);
+    const fetchedKeys = requests.filter((request) => request.url.pathname.endsWith('jwks.json'));
+    expect(fetchedKeys).toHaveLength(1);
+    expect(first.line?.keyCalls).toBe(1);
+    expect(first.line?.keyMs).toEqual(expect.any(Number));
+    expect(second.line).toMatchObject({ keyCalls: 0, keyMs: 0 });
+    // The keys are not a database call.
+    expect(first.line?.dbCalls).toBe(second.line?.dbCalls);
+    expect(second.line?.isolateRequest).toBe(Number(first.line?.isolateRequest) + 1);
+    expect(JSON.stringify(first.line)).not.toMatch(/jwks|supabase|Bearer/);
   });
 });
 

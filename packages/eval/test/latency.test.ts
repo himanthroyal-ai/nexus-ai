@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { latencyTable, percentile, percentiles, serverTimings } from '../src/latency';
+import {
+  latencyTable,
+  percentile,
+  percentiles,
+  serverTimings,
+  serverWaits,
+  waitsTable,
+} from '../src/latency';
 
 describe('latency percentiles', () => {
   it('takes the nearest rank, whatever the order', () => {
@@ -66,5 +73,60 @@ describe('latency percentiles', () => {
       { label: '`GET /api/v1/conversations/{id}`', timings: percentiles([4]), failures: 0 },
       { label: '`GET /api/v1/me`', timings: percentiles([3, 5]), failures: 0 },
     ]);
+  });
+});
+
+describe('the calls each request waited on (Phase 12)', () => {
+  const entry = (path: string, status: number, db: number, objects: number) =>
+    [
+      '{',
+      "  level: 'info',",
+      "  message: 'request',",
+      "  traceId: 'df8344ec5b96addd823711a6d0756ead',",
+      "  spanId: '75f51d474eb619ab',",
+      '  parentId: null,',
+      "  method: 'GET',",
+      `  path: '${path}',`,
+      `  status: ${String(status)},`,
+      '  durationMs: 7,',
+      `  dbCalls: ${String(db)},`,
+      '  dbMs: 5,',
+      `  objectCalls: ${String(objects)},`,
+      '  objectMs: 2',
+      '}',
+    ].join('\n');
+
+  it('reads the counts per route, ids folded and statuses apart, and skips older lines', () => {
+    const log = [
+      entry('/api/v1/me/usage', 200, 1, 1),
+      entry('/api/v1/me/usage', 200, 1, 1),
+      entry('/api/v1/me/usage', 200, 2, 1),
+      entry('/api/v1/conversations/0b4c9a4e-1f2d-4c3b-9a8e-7f6d5c4b3a21', 200, 1, 0),
+      entry('/api/v1/admin', 403, 0, 0),
+      // A line from before the counts existed is left out, not read as zero.
+      "{ level: 'info', message: 'request', method: 'GET', path: '/api/v1/me', status: 200, durationMs: 3 }",
+    ].join('\n');
+    const rows = serverWaits(log);
+    expect(rows).toEqual([
+      {
+        label: '`GET /api/v1/admin` (403)',
+        n: 1,
+        db: { p50: 0, max: 0 },
+        objects: { p50: 0, max: 0 },
+      },
+      {
+        label: '`GET /api/v1/conversations/{id}`',
+        n: 1,
+        db: { p50: 1, max: 1 },
+        objects: { p50: 0, max: 0 },
+      },
+      {
+        label: '`GET /api/v1/me/usage`',
+        n: 3,
+        db: { p50: 1, max: 2 },
+        objects: { p50: 1, max: 1 },
+      },
+    ]);
+    expect(waitsTable(rows)).toContain('| `GET /api/v1/me/usage` | 3 | 1 / 2 | 1 / 1 |');
   });
 });
