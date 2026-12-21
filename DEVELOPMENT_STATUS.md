@@ -2181,8 +2181,8 @@ Still open:
 - **Made public on 2026-12-21,** at your request, after these checks (pull request "Make the repository public"):
   - **Secrets:** gitleaks found nothing in any of the 101 commits on every branch, with this project's rules and with its default rules alone. The 8 real secret values on this laptop (the deploy and development tokens, the Groq key, the database password, the Turnstile secret, the GitHub sign-in secret and the backup key) appear nowhere in the history, in the 76 workflow logs kept, or in the pull requests' text and comments.
   - **Personal information:** none of the invited addresses, your own address or this laptop's user name appear in the history, the logs or the pull requests. Commits carry GitHub's no-reply address. The screenshots and test documents hold made-up data only.
-  - **Backups:** moved to the private repo above, since anyone signed in to GitHub can download a public repository's artifacts; the encrypted backups kept here are deleted at the switch, and its first run is downloaded and opened with your key.
-  - **On GitHub:** secret scanning and push protection are turned on right after the switch (free for public repositories; SECURITY §10).
+  - **Backups:** moved to the private repo above, since anyone signed in to GitHub can download a public repository's artifacts; the 32 artifacts kept here (the encrypted backups and the end-to-end reports) were deleted just before the switch. Its first run (50870664877) was downloaded and opened with your key: roles, schema, data (58 tables, with the 14 invites and 7 accounts) and `managed.sql` with the profile trigger; the decrypted copy was then deleted.
+  - **On GitHub, after the switch:** secret scanning and push protection on (free for public repositories; 0 alerts), private vulnerability reporting on, and a pull request from anyone outside runs its workflows only once you approve it. The workflows' token stays read-only. `BACKUP_AGE_RECIPIENT` was removed here (it lives in nexus-ai-backups). The site answered 200 and the API `ok` on `80a77c7`.
 
 ## Account security (2026-12-11)
 
