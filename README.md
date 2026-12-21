@@ -218,6 +218,10 @@ docs/            Architecture and planning documents
 - Usage metrics are off for this project: Wrangler through `send_metrics: false`, Next.js
   through `NEXT_TELEMETRY_DISABLED` in `apps/web/.env.development` and `.env.production`.
 
+## Licence
+
+All rights reserved: the code is public to read, not to reuse. See [LICENSE](LICENSE).
+
 ## Cost safety
 
 Every service runs on a free plan, and no account should ever have a payment method: free

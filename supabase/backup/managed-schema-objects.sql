@@ -1,5 +1,5 @@
 -- What NEXUS adds inside Supabase's own schemas, written out as SQL for the nightly backup
--- (.github/workflows/backup.yml, docs/RUNBOOK.md §5).
+-- (.github/workflows/backup.yml in himanthroyal-ai/nexus-ai-backups, docs/RUNBOOK.md §5).
 --
 -- `supabase db dump` leaves the auth and storage schemas out, because a new project brings its
 -- own. That also leaves out what our migrations put there: the trigger on auth.users that gives

@@ -14,7 +14,8 @@ an allowance runs out · 12 Keys and tokens: expiry and rotation
 |---|---|
 | The site and its API | `https://nexus-ai.nexus-ai-assistant.workers.dev`, one Cloudflare Worker (`nexus-ai`) |
 | Database, sign-in, files | Supabase project `nexus-ai` (ref `czhhehcdnnzwtqgardas`), Singapore, organization "NEXUS AI", Free plan |
-| Deploys, backups | GitHub Actions in `himanthroyal-ai/nexus-ai`: `ci.yml` (job "Deploy to production"), `backup.yml` |
+| Deploys | GitHub Actions in `himanthroyal-ai/nexus-ai` (public): `ci.yml`, job "Deploy to production" |
+| Backups | GitHub Actions in `himanthroyal-ai/nexus-ai-backups` (private): `backup.yml`. It checks out nexus-ai's `main`, so it is kept here, where its artifacts can't be downloaded by the public |
 
 ## 2. Settings and secrets
 
@@ -26,9 +27,10 @@ Nothing secret is in the repository. Each value lives in exactly one place:
 | `TURNSTILE_SECRET_KEY` | secret | Worker secret | onboarding's human check |
 | `GROQ_API_KEY` | secret | Worker secret | the chat models |
 | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | public | GitHub variables, passed at each deploy | the Worker |
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `BACKUP_AGE_RECIPIENT` | public | GitHub variables | the release build, deploys, backups |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `CLOUDFLARE_ACCOUNT_ID` | public | GitHub variables (nexus-ai) | the release build, deploys |
+| `BACKUP_AGE_RECIPIENT` | public | GitHub variable (nexus-ai-backups) | backups |
 | `CLOUDFLARE_API_TOKEN` | secret | GitHub secret | deploys only (a token for this alone) |
-| `SUPABASE_DB_URL` | secret | GitHub secret | migrations and backups |
+| `SUPABASE_DB_URL` | secret | GitHub secret, in both repositories | migrations (nexus-ai), backups (nexus-ai-backups) |
 | GitHub sign-in client secret (and Google's, if added) | secret | Supabase dashboard, Authentication → Providers | sign-in |
 | The backup key (age private key) | secret | with the owner only, never on GitHub | restoring a backup |
 
@@ -65,11 +67,12 @@ reviewed: Authentication → Auth Hooks → Before User Created → off.
 
 ## 5. Restoring a backup
 
-The nightly job keeps 14 days of encrypted dumps (Actions → "Nightly database backup" → a run →
-Artifacts → `database-backup`). With the backup key saved as `backup-key.txt`:
+The nightly job, in the private repository `himanthroyal-ai/nexus-ai-backups`, keeps 14 days of
+encrypted dumps (Actions → "Nightly database backup" → a run → Artifacts → `database-backup`).
+With the backup key saved as `backup-key.txt`:
 
 ```sh
-gh run download <run-id> --repo himanthroyal-ai/nexus-ai --name database-backup --dir restore
+gh run download <run-id> --repo himanthroyal-ai/nexus-ai-backups --name database-backup --dir restore
 age --decrypt --identity backup-key.txt restore/nexus-db-YYYY-MM-DD.tar.gz.age | tar -xzf - -C restore
 ```
 
@@ -149,7 +152,7 @@ What runs out first, and where to see it (FREE_TIER_MATRIX §1 has every allowan
 | Workers: 100,000 requests a day | 00:00 UTC | the same Metrics page | Cloudflare answers with error 1027 |
 | Supabase database: 500 MB | — | `/admin` ("Nearly full" from 80%); Supabase → Usage | Supabase restricts the project to read-only |
 | Supabase egress 5 GB and storage 1 GB | monthly | Supabase → Usage | Supabase warns, then restricts |
-| GitHub Actions on a private repository: 2,000 minutes | monthly | GitHub → Settings → Billing | Jobs stop: no deploys and **no backups** until the month ends |
+| GitHub Actions on a private repository: 2,000 minutes. nexus-ai is public, so its CI and deploys are free; only the backups (about 4 minutes a night) count | monthly | GitHub → Settings → Billing | **No backups** until the month ends |
 | Messages per person: the daily cap (the sidebar's "Messages today") | daily | the sidebar | That person is told when they can write again |
 
 When every model's allowance is used up, people are told when to try again. Nothing is billed:
@@ -196,8 +199,9 @@ A request refused with 503 `auth_hook_missing` means the Customize Access Token 
 - **Supabase is down or read-only:** turns fail with a message and a trace id; nothing is lost
   that was saved. Check status.supabase.com and the database size. To free space, delete what
   owners agree to lose; never upgrade the plan.
-- **GitHub Actions minutes run out:** backups stop until the month ends. Take one by hand if needed
-  (the steps in `.github/workflows/backup.yml`, run from this computer), and keep CI lean.
+- **GitHub Actions minutes run out:** backups stop until the month ends (only
+  `himanthroyal-ai/nexus-ai-backups` uses minutes). Take one by hand if needed (the steps in its
+  `.github/workflows/backup.yml`, run from this computer).
 - **Cloudflare refuses requests (1027) or Durable Objects run out:** wait for 00:00 UTC. If it
   repeats, lower the per-person daily cap of 40 messages (a new migration that replaces
   `private.daily_message_cap()`, first set in `20261211130000_chat_engine.sql`). The cap already falls below half when the
@@ -214,11 +218,11 @@ delete the old one. Never paste a key into a file in the repository or into a ch
 | `SUPABASE_SECRET_KEY` | never | Supabase → Project Settings → API Keys → Secret keys → new key | Worker secret |
 | `TURNSTILE_SECRET_KEY` | never | Cloudflare → Turnstile → the widget → Rotate secret key | Worker secret |
 | `CLOUDFLARE_API_TOKEN` (deploys) | about 2027-12-16 (made 2026-12-16, a year) | dash.cloudflare.com/profile/api-tokens → the deploy token → Roll | GitHub secret |
-| `SUPABASE_DB_URL` (its password) | never | Supabase → Project Settings → Database → Reset database password | GitHub secret: the whole connection string again |
+| `SUPABASE_DB_URL` (its password) | never | Supabase → Project Settings → Database → Reset database password | GitHub secret, the whole connection string again, in both nexus-ai and nexus-ai-backups |
 | GitHub sign-in client secret | never | github.com/settings/developers → OAuth Apps → NEXUS AI → Generate a new client secret | Supabase → Authentication → Providers → GitHub |
 | Supabase's JWT signing key (ES256) | never | Supabase → Project Settings → JWT Keys → create a standby key, then rotate | nowhere: the API reads Supabase's public keys |
-| The backup key (age) | never | `age-keygen` on your computer | the public half in the GitHub variable `BACKUP_AGE_RECIPIENT`; the private half with you. Keep the old private key until the last backup made with it is gone (14 days) |
-| Your Supabase access token (development only) | 2026-12-23 | supabase.com/dashboard/account/tokens | a Windows user variable; the site doesn't use it |
+| The backup key (age) | never | `age-keygen` on your computer | the public half in nexus-ai-backups' GitHub variable `BACKUP_AGE_RECIPIENT`; the private half with you. Keep the old private key until the last backup made with it is gone (14 days) |
+| Your Supabase access token (development only) | 2027-01-20 (renewed 2026-12-21: `nexus-dev`, the NEXUS AI project only, Full access) | supabase.com/dashboard/account/tokens | a Windows user variable; the site doesn't use it |
 | Your Cloudflare token (development only) | 2027-03-11 | dash.cloudflare.com/profile/api-tokens | a Windows user variable; the site doesn't use it |
 
 Replacing `SUPABASE_DB_URL` or the deploy token takes effect at the next CI run: re-run the last

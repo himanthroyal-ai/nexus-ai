@@ -1,6 +1,6 @@
 # NEXUS AI — Development Status
 
-_Last updated: 2026-12-16_
+_Last updated: 2026-12-21_
 
 ## Current phase
 
@@ -214,7 +214,7 @@ Not in this phase, and why: making the repository public (your go-ahead and a sc
     - **Voice stopped after three recordings in Brave:** the server got the first three and nothing after, so the browser stopped answering for the microphone and the button waited for ever. Starting now has 10 seconds (60 while the browser may be asking you), then says to reload or reopen the browser; a stopped recording has 5 seconds to arrive; cancelling lets the microphone go at once (`apps/web/lib/voice/record.ts`, 4 new tests, 3 planted bugs caught). Your daily voice use was 30 seconds of 15 minutes, and no limit was reached.
     - **The whole page scrolled, leaving an empty space under the app:** the hidden "You said:"/"NEXUS said:" labels of messages below the window reached past the app, because no scroll area was positioned, so the page itself grew taller. The app frame and its scroll areas now contain what is inside them. A new end-to-end test (desktop and phone) fails on the old code (the page 1,070 px tall in a 720 px window) and passes now.
 - [x] 7. **Nightly encrypted database backup:** done (2026-12-16). A restore tested on this laptop, then the job run on GitHub (run 49747107002): its artifact, downloaded and decrypted with your private key, held roles, schema, data (58 tables: the 3 invites, your account, 3 conversations and 12 messages) and `managed.sql`.
-  - **The job** (`.github/workflows/backup.yml`, 03:23 UTC nightly, or by hand): dumps roles, schema and data with the Supabase CLI, encrypts them with `age` to your public key, and keeps the file 14 days as a private artifact. Only your private key can open it.
+  - **The job** (`.github/workflows/backup.yml`, 03:23 UTC nightly, or by hand; since 2026-12-21 in the private repository `himanthroyal-ai/nexus-ai-backups`): dumps roles, schema and data with the Supabase CLI, encrypts them with `age` to your public key, and keeps the file 14 days as a private artifact. Only your private key can open it.
   - **Tested by doing exactly what the job does,** against the live database: the dump, encrypting to the repository's public key, decrypting with your private key (the files came back byte for byte), then restoring with the runbook's one command into an empty throwaway Supabase project (same database image, its own ports, deleted afterwards along with every decrypted copy).
   - **Two faults found and fixed:**
     - The restore stopped on two of Storage's tables (`storage.buckets_vectors`, `storage.vector_indexes`), which a project's own user can't write; the live project is the same. They belong to a feature NEXUS doesn't use and are always empty, so the data dump leaves them out.
@@ -2176,8 +2176,13 @@ Still open:
 
 **Live** at https://nexus-ai.nexus-ai-assistant.workers.dev since 2026-12-16 (Phase 11), on Cloudflare's and Supabase's free plans; sign-up is invite-only.
 - Every push to main that passes CI is deployed by the `deploy` job, which then runs the smoke tests against the live site. The live health check names the deployed commit.
-- The database is backed up each night at 03:23 UTC, encrypted to your key, and kept 14 days (docs/RUNBOOK.md §5).
-- The code is on GitHub in the **private** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai). Each phase arrived through its own pull request; Phase 11 through #14, with #15 and #16 after it.
+- The database is backed up each night at 03:23 UTC, encrypted to your key, and kept 14 days (docs/RUNBOOK.md §5), by the **private** repo `himanthroyal-ai/nexus-ai-backups`.
+- The code is on GitHub in the **public** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai), all rights reserved (`LICENSE`). Each phase arrived through its own pull request; Phase 11 through #14, with #15 and #16 after it, and Phase 12 through #17.
+- **Made public on 2026-12-21,** at your request, after these checks (pull request "Make the repository public"):
+  - **Secrets:** gitleaks found nothing in any of the 101 commits on every branch, with this project's rules and with its default rules alone. The 8 real secret values on this laptop (the deploy and development tokens, the Groq key, the database password, the Turnstile secret, the GitHub sign-in secret and the backup key) appear nowhere in the history, in the 76 workflow logs kept, or in the pull requests' text and comments.
+  - **Personal information:** none of the invited addresses, your own address or this laptop's user name appear in the history, the logs or the pull requests. Commits carry GitHub's no-reply address. The screenshots and test documents hold made-up data only.
+  - **Backups:** moved to the private repo above, since anyone signed in to GitHub can download a public repository's artifacts; the encrypted backups kept here are deleted at the switch, and its first run is downloaded and opened with your key.
+  - **On GitHub:** secret scanning and push protection are turned on right after the switch (free for public repositories; SECURITY §10).
 
 ## Account security (2026-12-11)
 
@@ -2190,8 +2195,10 @@ Still open:
 
 ## Next recommended task
 
-1. **Phase 12, task 1:** the baselines, before anything changes.
-2. **Save your backup key** (the `NEXUS_BACKUP_AGE_KEY` user variable) in a password manager: without it no backup can be opened.
-3. **Your Supabase access token expires on 2026-12-23** (7 days from 2026-12-16). It is needed only for setting up through the Management API; when it lapses, make a new one the same way if a task needs it.
+All 12 phases are complete. What is left is yours:
+
+1. **Save your backup key** (the `NEXUS_BACKUP_AGE_KEY` user variable) in a password manager: without it no backup can be opened.
+2. **Your Supabase access token expires on 2027-01-20** (renewed 2026-12-21). It is needed only for invites and checks through the Management API; renew it the same way (RUNBOOK §12).
+3. **Review the Terms and Privacy drafts** before opening sign-up to everyone.
 
 Dependabot is up to date: the Tailwind update (#1) is merged, and the major updates of the Node.js types (#2) and TypeScript (#3) are closed and now ignored in `.github/dependabot.yml`.
