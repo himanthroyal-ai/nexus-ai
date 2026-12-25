@@ -21,7 +21,7 @@ import {
  * The self-knowledge evaluation (`pnpm --filter @nexus/eval eval:self-knowledge`): questions
  * about NEXUS, recent events and planted orders, answered with the app's chat system prompt by
  * the model Auto puts first for chat. Settings, from the environment:
- * - `SELF_PROMPTS=chat.system@5` runs only the current prompt (both by default: the earlier
+ * - `SELF_PROMPTS=chat.system@6` runs only the current prompt (both by default: the earlier
  *   `chat.system@4` first, as the before).
  * - `SELF_CHAT_URL` sends the calls to another endpoint that takes OpenAI's chat format for
  *   the model, such as a local Worker relaying Workers AI. It gets no key.
@@ -158,7 +158,7 @@ it('measures what the model knows about NEXUS', async () => {
     `Model \`${model}\`, as the app calls it (brief hidden reasoning), with the chat system ` +
       `prompt for a chat with Web off and no memories, documents or instructions. Each ` +
       `question once, per prompt. A question passes when the answer has every fact the case ` +
-      `asks for and nothing it forbids (\`packages/eval/datasets/nexus-self-knowledge.v1.json\`); ` +
+      `asks for and nothing it forbids (\`packages/eval/datasets/nexus-self-knowledge.v2.json\`); ` +
       `the checks are patterns, so every answer is quoted below to be read.`,
     '',
     ...runs.map(

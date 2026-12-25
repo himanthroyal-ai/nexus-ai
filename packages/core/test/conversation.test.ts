@@ -541,10 +541,17 @@ describe('prompts', () => {
   it('knows what NEXUS is, so it never invents plans, prices or programs', () => {
     const prompt = chatSystemPrompt({ now });
     expect(prompt).toContain(ABOUT_NEXUS);
-    expect(prompt).toContain('Never invent prices, plans, discounts, programs');
+    expect(prompt).toContain('Never invent prices, plans, programs or features');
     expect(ABOUT_NEXUS).toContain('no paid plans');
     expect(ABOUT_NEXUS).toContain('no referral program');
     expect(ABOUT_NEXUS).toContain('40 messages');
+    // Sign-up is open to everyone since 2026-12-25 (supabase/config.jsonc).
+    expect(ABOUT_NEXUS).toContain('Anyone 18 or older can join');
+    expect(ABOUT_NEXUS).toContain('GitHub or Google');
+    // The address, so it isn't made up (it once offered "https://nexus.ai"), and no app.
+    expect(ABOUT_NEXUS).toContain('https://nexus-ai.nexus-ai-assistant.workers.dev');
+    expect(ABOUT_NEXUS).toContain('no mobile app');
+    expect(ABOUT_NEXUS).not.toMatch(/invite/iu);
     // The switch's own words, as Settings shows them.
     expect(ABOUT_NEXUS).toContain('"Let providers that may train on my chats answer"');
     expect(ABOUT_NEXUS).toContain('"Remember new things automatically"');
@@ -575,9 +582,10 @@ describe('prompts', () => {
   });
 
   it('stays small: every token of it is sent with every answer', () => {
-    // Groq's free plan allows 200K tokens a day per model (FREE_TIER_MATRIX §2).
+    // Groq's free plan allows 200K tokens a day per model (FREE_TIER_MATRIX §2). 800 until the
+    // site's address joined the facts (25 Dec 2026): asked how to sign up, a model made one up.
     const longest = chatSystemPrompt({ now, memoryOff: true, research: true, language: 'pt-BR' });
-    expect(estimateTokens(longest)).toBeLessThanOrEqual(800);
+    expect(estimateTokens(longest)).toBeLessThanOrEqual(820);
   });
 
   it('asks for a title from one message, fenced as data and clipped', () => {

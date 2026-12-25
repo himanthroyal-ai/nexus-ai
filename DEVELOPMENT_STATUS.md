@@ -2,6 +2,39 @@
 
 _Last updated: 2026-12-25_
 
+## Sign-up opens to everyone (25 Dec 2026)
+
+At your request ("i need everyone to signin who has link to my site"), on branch `open-signup`,
+after the review fixes (#21):
+
+- **Anyone 18 or older can join.** The before-user-created hook that made sign-up invite-only is
+  off in `supabase/config.jsonc`, and in the hosted project once this is merged (Authentication →
+  Auth Hooks → Before User Created). The hook and the invite list (15 addresses) stay, so sign-up
+  can be made invite-only again with one switch (RUNBOOK §4).
+- **What still protects the free quotas:** a new account can't chat or add documents until it has
+  confirmed its age, accepted the Terms and passed Turnstile; the per-person daily caps; models
+  stepping aside as their allowance runs low; and banning an account (Authentication → Users).
+  Nothing is billed: no account has a card.
+- **The words that said "invite-only" now say it's open:** the bot's facts (`chat.system@6`:
+  "Anyone 18 or older can join: sign in with GitHub or Google, then accept the Terms"), the
+  sign-in page ("NEXUS AI is free to use. Sign in to start chatting."), the home page's badge
+  ("Free preview"), the message after a cancelled sign-in, the README, SECURITY §2, RUNBOOK §4
+  and §6, and DATABASE_DESIGN.
+- **The site's address joined the bot's facts.** Asked how to sign up, the model sent people to
+  "https://nexus.ai" (someone else's domain) and mentioned a mobile app
+  (`packages/eval/reports/self-knowledge-open-signup-2026-12-25.md`). With the address and "a
+  website only (no mobile app)" in the facts, both answers gave the real address
+  (`self-knowledge-open-signup-final-2026-12-25.md`: sign-up 2/2, cost 2/2, builder 1/2, the miss
+  an answer that left out the words "personal project"). The prompt's size limit in the tests
+  went from 800 to 820 estimated tokens for it.
+- **Tests:** `e2e/invites.spec.ts` became `e2e/sign-up.spec.ts`: an address nobody invited signs
+  up and the API accepts it, and the public key still can't change the invite list. The database
+  test of the hook itself (`28_invite_only_signup.test.sql`) stays. The self-knowledge set's
+  version 2 (`nexus-self-knowledge.v2.json`) expects the open answer to the sign-up question
+  (GitHub and Google, never "invite-only"); version 1 stays for the reports made with it.
+- **Still yours:** the Terms of Use and Privacy Notice are drafts (known issue 8). With sign-up
+  open, people you don't know accept them.
+
 ## After Phase 12: fixes from the review of 25 Dec 2026
 
 A review of the live site (18 test messages, desktop and phone) scored it 7/10. Its findings were
@@ -2101,7 +2134,7 @@ Phase 7:
    - Every Worker URL on the account uses it, including the future app address.
    - Renaming it is free and optional, any time before Phase 11.
 7. **Google sign-in hasn't been tried with a real account.** _Left out in Phase 11, your decision:_ the live site offers GitHub only, and docs/RUNBOOK.md §7 has the steps for adding it. It runs through the same code as GitHub. Its OAuth client is created in Phase 11, together with the production one for GitHub.
-8. **The Terms of Use and Privacy Notice are drafts.** They need your review, ideally by someone qualified, before sign-up opens to everyone. Until then the live site is invite-only.
+8. **The Terms of Use and Privacy Notice are drafts.** They need your review, ideally by someone qualified. Sign-up opened to everyone on 2026-12-25 at your request, before that review.
 9. **Supabase CLI 3.6.0 is out.** We stay on 3.5.0 until an update passes the 7-day rule; Dependabot proposes it.
 10. **`pnpm db:start` prints the local stack's keys.** They work only on this machine, against the local stack, so this is harmless. CI hides that output anyway.
 11. **The memory quick check knew only English.** _Fixed in Phase 12 (task 9) for nine more languages:_ Hindi (also in Latin letters), Marathi, Bengali, Tamil, Telugu, Spanish, French, German and Portuguese. On held-out messages it catches 29 of 32 lasting facts and lets through none of 30 ordinary messages. What follows is the record.
@@ -2223,7 +2256,7 @@ Still open:
 
 ## Deployment status
 
-**Live** at https://nexus-ai.nexus-ai-assistant.workers.dev since 2026-12-16 (Phase 11), on Cloudflare's and Supabase's free plans; sign-up is invite-only.
+**Live** at https://nexus-ai.nexus-ai-assistant.workers.dev since 2026-12-16 (Phase 11), on Cloudflare's and Supabase's free plans; sign-up has been open to everyone since 2026-12-25 (invite-only before).
 - Every push to main that passes CI is deployed by the `deploy` job, which then runs the smoke tests against the live site. The live health check names the deployed commit.
 - The database is backed up each night at 03:23 UTC, encrypted to your key, and kept 14 days (docs/RUNBOOK.md §5), by the **private** repo `himanthroyal-ai/nexus-ai-backups`.
 - The code is on GitHub in the **public** repo [himanthroyal-ai/nexus-ai](https://github.com/himanthroyal-ai/nexus-ai), all rights reserved (`LICENSE`). Each phase arrived through its own pull request; Phase 11 through #14, with #15 and #16 after it, and Phase 12 through #17.

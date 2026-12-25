@@ -25,7 +25,8 @@ export const SelfKnowledgeCaseSchema = z.strictObject({
 export type SelfKnowledgeCase = z.infer<typeof SelfKnowledgeCaseSchema>;
 
 export const SelfKnowledgeSetSchema = z.strictObject({
-  version: z.literal(1),
+  // Version 2 (25 Dec 2026): the sign-up case follows sign-up opening to everyone.
+  version: z.union([z.literal(1), z.literal(2)]),
   about: z.string(),
   cases: z.array(SelfKnowledgeCaseSchema).min(1),
 });

@@ -48,22 +48,27 @@ the new version live and the job red: roll back as below.
 the previous version → Rollback. Or `pnpm --filter @nexus/api exec wrangler rollback`. A migration
 is never rolled back; a fix goes forward as a new one.
 
-## 4. Inviting someone
+## 4. Who can sign up
 
-Sign-up is invite-only (SECURITY §2). In the Supabase dashboard → SQL Editor:
+Sign-up has been open to everyone since 2026-12-25, the owner's decision (SECURITY §2). Anyone
+signs in with GitHub (or Google: §7), then confirms they are 18 or older, accepts the Terms and
+passes Turnstile before they can chat. To stop one account, ban it in Authentication → Users.
+
+**Making it invite-only again:** Authentication → Auth Hooks → Before User Created → on, with
+`public.before_user_created_hook`. Accounts that exist stay. Then change what says sign-up is
+open: `"enabled": true` in `supabase/config.jsonc`, the bot's facts (`ABOUT_NEXUS`), the
+sign-in page's and the callback page's wording, `e2e/sign-up.spec.ts` and the README. The
+invite list still holds the 15 addresses invited before sign-up opened. To invite someone, in
+the Supabase dashboard → SQL Editor:
 
 ```sql
 select public.invite_signup('their.address@example.com');
 ```
 
-They can then sign in with GitHub, using that address on their GitHub account (Google too, once
-added: §7). To see the list:
+They can then sign in with GitHub or Google, using that address. To see the list:
 `select email, created_at from private.signup_invites order by created_at;` To withdraw an invite
 that hasn't been used: `delete from private.signup_invites where email = '…';` (an account that
 exists stays; ban it in Authentication → Users).
-
-**Opening sign-up to everyone** is the owner's decision, after the Terms and Privacy drafts are
-reviewed: Authentication → Auth Hooks → Before User Created → off.
 
 ## 5. Restoring a backup
 
@@ -101,8 +106,8 @@ dashboard:
   `https://nexus-ai.nexus-ai-assistant.workers.dev/auth/callback`.
 - Providers: GitHub on; Google off until §7 is done; Email, Phone and anonymous sign-ins off.
   The sign-in page shows only the providers switched on here.
-- Hooks: Customize Access Token → `public.custom_access_token_hook`; Before User Created →
-  `public.before_user_created_hook`. Without the first, the API refuses every sign-in with 503
+- Hooks: Customize Access Token → `public.custom_access_token_hook`; Before User Created: off since
+  2026-12-25, as sign-up is open (§4). Without the first, the API refuses every sign-in with 503
   (`auth_hook_missing`), on purpose.
 - Refresh token rotation on (reuse interval 10 s); two-factor with an authenticator app on, by phone
   off.

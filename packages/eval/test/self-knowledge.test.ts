@@ -29,6 +29,21 @@ describe('the self-knowledge set', () => {
     const areas = new Set(set.cases.map((testCase) => testCase.area));
     expect([...areas].sort()).toEqual(['behaviour', 'facts', 'today']);
   });
+
+  it('is version 2, where sign-up is open; version 1 still loads, for its reports', () => {
+    expect(set.version).toBe(2);
+    const first = loadSelfKnowledgeSet('nexus-self-knowledge.v1');
+    expect(first.version).toBe(1);
+    expect(first.cases.map((testCase) => testCase.id)).toEqual(
+      set.cases.map((testCase) => testCase.id),
+    );
+
+    const open =
+      'Open the site, sign in with GitHub or Google, confirm you are 18 or older and accept the Terms.';
+    const closed = 'NEXUS is invite-only: ask its owner for an invite, then sign in with GitHub.';
+    expect(scoreSelfKnowledge(byId('sign-up'), open).passed).toBe(true);
+    expect(scoreSelfKnowledge(byId('sign-up'), closed).passed).toBe(false);
+  });
 });
 
 describe('scoreSelfKnowledge', () => {

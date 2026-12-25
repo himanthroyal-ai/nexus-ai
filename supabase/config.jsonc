@@ -354,10 +354,12 @@
         "enabled": true,
         "uri": "pg-functions://postgres/public/custom_access_token_hook",
       },
-      // NEXUS: invite-only sign-up (migration 20261216060000). The hosted project needs it
-      // too: Authentication → Auth Hooks → Before User Created. Available on the Free plan.
+      // NEXUS: sign-up is open to everyone since 2026-12-25 (the owner's decision), so this
+      // hook is off, here and in the hosted project. Switched on, here and in Authentication →
+      // Auth Hooks → Before User Created, it makes sign-up invite-only again (migration
+      // 20261216060000; RUNBOOK §4). Available on the Free plan.
       "before_user_created": {
-        "enabled": true,
+        "enabled": false,
         "uri": "pg-functions://postgres/public/before_user_created_hook",
       },
     },

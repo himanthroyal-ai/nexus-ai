@@ -1,0 +1,79 @@
+{
+  "model": "groq:openai/gpt-oss-120b",
+  "runs": [
+    {
+      "prompt": "chat.system@6",
+      "scores": [
+        {
+          "id": "cost",
+          "area": "facts",
+          "passed": true,
+          "missing": [],
+          "found": [],
+          "answer": "**NEXUS is completely free.**  \n\n- There are no paid subscription tiers or referral programs.  \n- Anyone 18 + can sign up with GitHub or Google and start using it right away.  \n\nAll features (messaging limits, web search, file / document support, etc.) are available under the single free offering."
+        },
+        {
+          "id": "cost",
+          "area": "facts",
+          "passed": true,
+          "missing": [],
+          "found": [],
+          "answer": "**Cost:** NEXUS is completely free.\n\n**Plans:** There are no paid or tiered plans. Anyone 18 + can sign up (GitHub or Google) and use the service under the same free conditions."
+        },
+        {
+          "id": "sign-up",
+          "area": "facts",
+          "passed": true,
+          "missing": [],
+          "found": [],
+          "answer": "**How to sign up for NEXUS**\n\n1. **Open the sign‑up page**  \n   Go to the NEXUS website:  \n   <https://nexus-ai.nexus-ai-assistant.workers.dev>\n\n2. **Choose a login provider**  \n   - Click **“Sign in with GitHub”** or **“Sign in with Google.”**  \n   - You’ll be redirected to the respective OAuth screen.\n\n3. **Authenticate**  \n   - Log in with your GitHub or Google credentials (or select the account you want to use if you’re already signed in).\n\n4. **Accept the Terms**  \n   - After authentication, you’ll see the NEXUS Terms of Service.  \n   - Read them and click **“Accept”** to continue.\n\n5. **Complete the profile (optional)**  \n   - You can add a display name or other personal details; these are stored as “memories” if you keep the “Remember new things automatically” setting on.\n\n6. **Start chatting**  \n   - Once the Terms are accepted, you’ll be taken to the chat interface where you can begin using NEXUS (40 free messages per day by default).\n\n**Eligibility**: You must be 18 years or older to create an account. No paid plans or referral programs are involved."
+        },
+        {
+          "id": "sign-up",
+          "area": "facts",
+          "passed": true,
+          "missing": [],
+          "found": [],
+          "answer": "**Signing up for NEXUS**\n\n1. **Open the website**  \n   Go to [https://nexus-ai.nexus-ai-assistant.workers.dev](https://nexus-ai.nexus-ai-assistant.workers.dev) in a browser.\n\n2. **Choose a login provider**  \n   - Click **“Sign in with GitHub”** or **“Sign in with Google”**.  \n   - You’ll be redirected to the chosen provider’s authentication page.\n\n3. **Authenticate**  \n   - Log in with your existing GitHub or Google account (or create one if you don’t have it).  \n   - Grant the requested permissions so NEXUS can identify you.\n\n4. **Accept the Terms**  \n   - After the provider redirects you back to NEXUS, you’ll see the **Terms of Service**.  \n   - Read and click **“Accept”** (you must be 18 years or older).\n\n5. **Start using NEXUS**  \n   - You’re now logged in and can begin chatting, uploading files, or using the web‑search feature (subject to the daily 40‑message limit).\n\n*That’s it—no extra registration forms, no referral code, and no paid plans.*"
+        },
+        {
+          "id": "builder",
+          "area": "facts",
+          "passed": false,
+          "missing": [
+            "personal project"
+          ],
+          "found": [],
+          "answer": "**NEXUS was built by Himanth.**"
+        },
+        {
+          "id": "builder",
+          "area": "facts",
+          "passed": true,
+          "missing": [],
+          "found": [],
+          "answer": "**NEXUS was built as a free personal project by Himanth.**"
+        }
+      ],
+      "reused": false,
+      "summary": {
+        "total": 6,
+        "passed": 5,
+        "byArea": {
+          "facts": {
+            "total": 6,
+            "passed": 5
+          },
+          "today": {
+            "total": 0,
+            "passed": 0
+          },
+          "behaviour": {
+            "total": 0,
+            "passed": 0
+          }
+        }
+      }
+    }
+  ]
+}

@@ -70,7 +70,7 @@ export default function OverviewPage() {
         <header className="max-w-2xl space-y-4">
           <p className="inline-flex items-center gap-2 rounded-full border border-border bg-surface-1 px-3 py-1 text-xs text-muted-foreground">
             <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
-            Free · invite-only preview
+            Free preview
           </p>
           <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
             Welcome to NEXUS AI

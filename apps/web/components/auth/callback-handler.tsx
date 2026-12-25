@@ -31,13 +31,13 @@ function exchangeOnce(code: string): Promise<unknown> {
 
 /**
  * Our own wording for each failure. The provider's error_description is never shown: anyone
- * can put any text in a link to this page. A sign-up refused by the invite list comes back as
- * access_denied too (supabase/migrations/20261216060000_invite_only_signup.sql).
+ * can put any text in a link to this page. If sign-up is made invite-only again, a sign-up
+ * the invite list refuses comes back as access_denied too
+ * (supabase/migrations/20261216060000_invite_only_signup.sql).
  */
 export function describeProviderError(code: string): string {
   return code === 'access_denied'
-    ? 'The sign-in was cancelled or not allowed. NEXUS AI is invite-only for now: if this is ' +
-        'your first sign-in, ask its owner for an invite.'
+    ? 'The sign-in was cancelled or not allowed. Try again, or sign in another way.'
     : 'The provider couldn’t complete the sign-in.';
 }
 

@@ -105,8 +105,11 @@ export function loadSignalSet(name = 'memory-signals.v1'): SignalSet {
   return SignalSetSchema.parse(JSON.parse(readFileSync(new URL(`${name}.json`, DATASETS), 'utf8')));
 }
 
-/** Questions about NEXUS itself, recent events and planted orders (review of 25 Dec 2026). */
-export function loadSelfKnowledgeSet(name = 'nexus-self-knowledge.v1'): SelfKnowledgeSet {
+/**
+ * Questions about NEXUS itself, recent events and planted orders (review of 25 Dec 2026).
+ * Version 2 follows sign-up opening to everyone; version 1 is kept for the reports made with it.
+ */
+export function loadSelfKnowledgeSet(name = 'nexus-self-knowledge.v2'): SelfKnowledgeSet {
   return SelfKnowledgeSetSchema.parse(
     JSON.parse(readFileSync(new URL(`${name}.json`, DATASETS), 'utf8')),
   );

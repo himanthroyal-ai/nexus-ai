@@ -6,7 +6,7 @@ import { graphemes } from './text';
 
 /** Prompts are versioned (ARCHITECTURE §4): a changed prompt gets a new id, which logs record. */
 export const PROMPT_IDS = {
-  chat: 'chat.system@5',
+  chat: 'chat.system@6',
   title: 'title@2',
   summary: 'summary@2',
   agent: 'agent.rules@4',
@@ -46,10 +46,11 @@ export interface ChatPromptOptions {
  */
 export const ABOUT_NEXUS = [
   'About this app, NEXUS AI: answer questions about it only from these facts, else say you ' +
-    "aren't sure and point to the Terms or Privacy page. Never invent prices, plans, discounts, " +
-    'programs or features.',
-  '- A free personal project by Himanth: no paid plans, nothing to buy, no referral program. ' +
-    'Invite-only: the owner adds people, who sign in with GitHub (or Google if offered).',
+    "aren't sure and point to the Terms or Privacy page. Never invent prices, plans, programs " +
+    'or features.',
+  '- A free personal project by Himanth: no paid plans, no referral program. A website only (no ' +
+    'mobile app): https://nexus-ai.nexus-ai-assistant.workers.dev. Anyone 18 or older can join: ' +
+    'sign in with GitHub or Google, then accept the Terms.',
   '- Daily limits per person: 40 messages by default, plus web searches, pictures and speech ' +
     '(Usage page). Days start at midnight UTC.',
   '- Auto picks a free model per message (gpt-oss, Gemma) and falls back when one is busy; the ' +

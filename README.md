@@ -6,7 +6,7 @@ Cloudflare Worker, which also serves the API under `/api/*`. Accounts, sign-in a
 in Supabase (Postgres with Row Level Security).
 
 **Status:** Phases 0–12 are complete. The site is
-live at https://nexus-ai.nexus-ai-assistant.workers.dev (invite-only for now; how it is run is in
+live at https://nexus-ai.nexus-ai-assistant.workers.dev (open to anyone 18 or older; how it is run is in
 [docs/RUNBOOK.md](docs/RUNBOOK.md)). See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)
 for progress and [docs/](docs/) for the architecture, stack, free-tier limits, database
 design, security model, UI design and roadmap.
@@ -65,7 +65,8 @@ Each number comes from a run against real models, with its report in
   (it is fenced as data and ranked, but can still appear in the "used" list).
 - **Answers about recent events** depend on Web being on; without it, the model says its
   knowledge may be out of date.
-- **Invite-only:** there is no guest mode yet, as it would share the free quotas with anyone.
+- **No guest mode:** you sign in first, so each person's daily limits can be kept and the
+  free quotas shared fairly.
 
 ## Requirements
 
