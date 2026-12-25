@@ -11,6 +11,7 @@ import { ExtractionCaseSchema, type ExtractionCase } from './cases';
 import { CorpusSchema, QuestionSetSchema, type Corpus, type QuestionSet } from './documents';
 import { RetrievalSetSchema, type RetrievalSet } from './retrieval';
 import { ResearchQuestionSetSchema, type ResearchQuestionSet } from './research';
+import { SelfKnowledgeSetSchema, type SelfKnowledgeSet } from './self-knowledge';
 import { SignalSetSchema, type SignalSet } from './signals';
 import { SummarySetSchema, type SummarySet } from './summaries';
 import { TitleSetSchema, type TitleSet } from './titles';
@@ -102,4 +103,11 @@ export function loadSummarySet(name = 'summary-conversations.v1'): SummarySet {
 /** Messages in other languages, labelled for the memory quick check (Phase 12, task 9). */
 export function loadSignalSet(name = 'memory-signals.v1'): SignalSet {
   return SignalSetSchema.parse(JSON.parse(readFileSync(new URL(`${name}.json`, DATASETS), 'utf8')));
+}
+
+/** Questions about NEXUS itself, recent events and planted orders (review of 25 Dec 2026). */
+export function loadSelfKnowledgeSet(name = 'nexus-self-knowledge.v1'): SelfKnowledgeSet {
+  return SelfKnowledgeSetSchema.parse(
+    JSON.parse(readFileSync(new URL(`${name}.json`, DATASETS), 'utf8')),
+  );
 }

@@ -57,6 +57,7 @@ import { rememberPicture } from '@/lib/images/file-cache';
 import { isPicture, PICTURE_ACCEPT } from '@/lib/images/prepare';
 import { VoiceError } from '@/lib/voice/record';
 import { appendTranscript } from '@/lib/voice/text';
+import { greetingName } from '@/lib/greeting';
 import {
   chatReducer,
   EMPTY_CHAT,
@@ -584,8 +585,7 @@ function ChatScreen({ conversationId }: { readonly conversationId: string | null
   // A new message continues the visible thread, after its last answer.
   const parentForNext = [...thread].reverse().find((message) => message.role === 'assistant');
   const lastQuestion = [...thread].reverse().find((message) => message.role === 'user');
-  const name =
-    auth.status === 'signed_in' ? (auth.me?.profile.displayName?.split(/\s+/)[0] ?? null) : null;
+  const name = auth.status === 'signed_in' ? greetingName(auth.me?.profile.displayName) : null;
 
   let body: ReactNode;
   // Every view but the conversation has its own visible heading.

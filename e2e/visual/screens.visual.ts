@@ -59,7 +59,7 @@ const SCREENS: Screen[] = [
 ];
 
 /**
- * Measured, not designed: how long the health check took (the overview's System status),
+ * Measured, not designed: how long the health check took (System status, on the Admin page),
  * covered in every picture.
  */
 const measured = (page: Page) => [

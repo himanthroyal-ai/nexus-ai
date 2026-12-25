@@ -399,8 +399,12 @@ export function DevicesSetting({ announce }: { announce: Announce }) {
               <div className="min-w-0">
                 <p className="text-sm">
                   {describeDevice(device.userAgent)}
+                  {/* A real space, so it reads "Chrome on Linux This device", not run together. */}
                   {device.current ? (
-                    <span className="ml-2 text-xs font-medium text-accent-text">This device</span>
+                    <>
+                      {' '}
+                      <span className="ml-1 text-xs font-medium text-accent-text">This device</span>
+                    </>
                   ) : null}
                 </p>
                 <p className="text-[13px] text-muted-foreground">

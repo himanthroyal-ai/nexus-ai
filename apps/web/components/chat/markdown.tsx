@@ -5,6 +5,7 @@ import { Component, memo, useEffect, useMemo, useState, type ReactNode } from 'r
 import ReactMarkdown, { type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { remarkCitations } from '@/lib/chat/citations';
+import { remarkLineBreaks } from '@/lib/chat/line-breaks';
 import { CodeBlock, RunnableContext } from './code-block';
 import { CitationMark, CitationsProvider, type OpenSource } from './sources';
 
@@ -80,7 +81,7 @@ const COMPONENTS: Components = {
   },
 };
 
-const REMARK_PLUGINS: Options['remarkPlugins'] = [remarkGfm];
+const REMARK_PLUGINS: Options['remarkPlugins'] = [remarkGfm, remarkLineBreaks];
 const NO_CITATIONS: readonly Citation[] = [];
 const NONE: Options['rehypePlugins'] = [];
 
@@ -142,7 +143,7 @@ interface MarkdownProps {
 
 /**
  * An answer's Markdown (GitHub flavour) as React elements. Raw HTML in it is shown as text,
- * never parsed, and link targets pass react-markdown's URL filter, so an answer can't run
+ * never parsed (a lone `<br>` becomes a line break), and link targets pass react-markdown's URL filter, so an answer can't run
  * script in this page.
  */
 export const Markdown = memo(function Markdown({
@@ -156,7 +157,7 @@ export const Markdown = memo(function Markdown({
     const plugins: Options['remarkPlugins'] =
       byNumber.size === 0
         ? REMARK_PLUGINS
-        : [remarkGfm, [remarkCitations, { numbers: new Set(byNumber.keys()) }]];
+        : [remarkGfm, remarkLineBreaks, [remarkCitations, { numbers: new Set(byNumber.keys()) }]];
     return { byNumber, plugins };
   }, [citations]);
   const context = useMemo(

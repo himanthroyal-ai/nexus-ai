@@ -163,7 +163,7 @@ export function SignInPanel() {
     <div className="w-full max-w-sm space-y-6">
       <AuthHeading
         title="Sign in to NEXUS AI"
-        description="New here? Signing in creates your free account."
+        description="NEXUS AI is free and invite-only for now: sign in with the email address you were invited with."
       />
       {deleted ? (
         <p role="status" className="rounded-xl border border-border bg-surface-2 px-4 py-3 text-sm">
@@ -192,7 +192,7 @@ export function SignInSkeleton() {
     <div className="w-full max-w-sm space-y-6">
       <AuthHeading
         title="Sign in to NEXUS AI"
-        description="New here? Signing in creates your free account."
+        description="NEXUS AI is free and invite-only for now: sign in with the email address you were invited with."
       />
       <div className="h-[106px] rounded-2xl border border-border bg-card" />
     </div>

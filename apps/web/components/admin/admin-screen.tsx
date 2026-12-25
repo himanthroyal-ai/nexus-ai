@@ -17,6 +17,7 @@ import {
   AlertDialogFooter,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { StatusPanel } from '@/components/status/status-panel';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ErrorState, LoadingState, Skeleton } from '@/components/ui/states';
 import { Switch } from '@/components/ui/switch';
@@ -368,7 +369,11 @@ export function AdminScreen() {
     const dbText = `${megabytesText(database.bytes)} of ${megabytesText(database.limitBytes)}`;
     body = (
       <>
-        <section aria-labelledby="admin-models" className="mt-6">
+        {/* The API's health and version, moved here from the home page (review of 25 Dec 2026). */}
+        <div className="mt-6">
+          <StatusPanel />
+        </div>
+        <section aria-labelledby="admin-models" className="mt-8">
           <h2 id="admin-models" className="text-base font-semibold">
             Models
           </h2>

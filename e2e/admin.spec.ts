@@ -117,6 +117,14 @@ test.describe('admin', () => {
     await expect(page).toHaveTitle(/^Admin/u);
     await expect(page.getByRole('heading', { level: 1, name: 'Admin' })).toBeVisible();
 
+    // The API's status, moved here from the home page, and checked again on demand.
+    const status = page.getByRole('region', { name: 'System status' });
+    await expect(status).toContainText('test'); // the environment the API reports
+    await expect(status).toContainText(/\d+ ms/u);
+    const healthCall = page.waitForResponse('**/api/v1/health');
+    await status.getByRole('button', { name: 'Check again' }).click();
+    expect((await healthCall).status()).toBe(200);
+
     await expect(modelSwitch(page, 'Scripted chat')).toBeChecked();
     await expect(modelSwitch(page, 'Scripted fast')).toBeChecked();
     await expect(
@@ -139,7 +147,7 @@ test.describe('admin', () => {
 
     const evaluations = page.getByRole('region', { name: 'Latest evaluations' });
     // One for each entry of packages/eval/src/latest.ts.
-    await expect(evaluations.getByRole('listitem')).toHaveCount(12);
+    await expect(evaluations.getByRole('listitem')).toHaveCount(13);
     await expect(evaluations.getByText('34/37 (91.9%)')).toBeVisible();
 
     // The same through the API, checked against the contract.

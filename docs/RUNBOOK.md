@@ -205,7 +205,9 @@ A request refused with 503 `auth_hook_missing` means the Customize Access Token 
 - **Cloudflare refuses requests (1027) or Durable Objects run out:** wait for 00:00 UTC. If it
   repeats, lower the per-person daily cap of 40 messages (a new migration that replaces
   `private.daily_message_cap()`, first set in `20261211130000_chat_engine.sql`). The cap already falls below half when the
-  models' allowance runs low.
+  models' allowance runs low. A new cap also changes the bot's facts about itself
+  (`ABOUT_NEXUS` in `packages/core/src/conversation/prompts.ts`), and so does any change to a
+  page, a setting's name or a limit they mention.
 
 ## 12. Keys and tokens: expiry and rotation
 

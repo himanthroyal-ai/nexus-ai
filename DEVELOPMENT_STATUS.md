@@ -1,6 +1,55 @@
 # NEXUS AI — Development Status
 
-_Last updated: 2026-12-21_
+_Last updated: 2026-12-25_
+
+## After Phase 12: fixes from the review of 25 Dec 2026
+
+A review of the live site (18 test messages, desktop and phone) scored it 7/10. Its findings were
+checked against the code first; these were changed (branch `review-fixes`):
+
+- **The bot knows what NEXUS is** (`chat.system@5`, `packages/core/src/conversation/prompts.ts`).
+  Asked what NEXUS cost, it had made up three paid plans; asked who built it, it said OpenAI. The
+  prompt now carries a short fact sheet (`ABOUT_NEXUS`: free, invite-only, the daily limits, memory,
+  Knowledge, Web, privacy), each line checked against the app. It also says its knowledge ends
+  before today (it had said the 2026 World Cup final "hasn't happened yet"), to do the user's task
+  around orders planted in pasted text rather than refuse it, to decline kindly with something it
+  can do instead, to use tables only for comparisons, and to list no tools when asked, real or made
+  up. **Cost:** the prompt grew from about 170 to about 650 tokens, sent with every answer: Groq's
+  free 200K tokens a day per model then holds roughly a fifth fewer turns at peak. A test keeps it
+  under 800 (estimated).
+- **Measured** (`pnpm --filter @nexus/eval eval:self-knowledge`, 18 questions, gpt-oss-120b on
+  Groq, `packages/eval/reports/self-knowledge-review-final-2026-12-25.md`): **6/18 before, 14/18
+  after.** Of the 4 misses, 2 are right answers the checks score strictly (40 messages a day without
+  naming the Usage page; "built by Himanth" without "personal project"), 1 summary left out "bring
+  the Q3 slides", and 1 listed 13 made-up tools. That rule was then reworded and its case alone run
+  6 more times (to spare the live site's 100 requests a day): 2 of 3 with the first wording, 3 of 3
+  with the final one (`self-knowledge-tools-rule-2-2026-12-25.md`). Two check patterns were wrong
+  after the first run (one missed "until you manually delete it", and "i can" matched "I can't");
+  they were corrected, and the earlier prompt's saved answers were scored again (`SELF_REUSE`), with
+  no new calls. The Admin page lists the result.
+- **Home page for people, not developers:** the System status card moved to the Admin page (and
+  its long version id now wraps); the feature cards say what NEXUS does for you, in a grid.
+- **Sign-in page** says NEXUS is free and invite-only, and to use the invited address.
+- **Small fixes:** a `<br>` a model writes in a table cell is a line break, not text (any other
+  HTML is still shown as text); a name that came in capitals is greeted the usual way
+  ("Bondalakunta", and Settings → Profile changes it); "Chrome on Linux This device" has its
+  space; the hidden file input has a label.
+- **Checked and already in place:** security headers (HSTS, frame-ancestors, nosniff,
+  referrer and permissions policies, read from the live site), admin routes refused to members on
+  the server (with tests), memories extracted only from the user's own message (never documents or
+  pages) and `save_memory` asking first, the "not on the invite list" message after sign-in, and the
+  reset time shown in the user's own time zone (the reviewer's browser was on UTC).
+- **Google sign-in** needs no code: the sign-in page shows "Continue with Google" once the
+  provider is on in Supabase (RUNBOOK §7). The owner sets it up.
+- **Not done, and why:** a guest demo (it would open the site to anyone, against the invite-only
+  rule, and share the free quotas); removing the `instruction` memory kind (it holds wishes such as
+  "wants code examples in TypeScript", memories are fenced as data, and the poisoning check runs on
+  every one); starter prompts that need Docs or Web on; the business mode and pricing ideas (the
+  $0 rule).
+- **Left for a bigger test set:** the memory floor (0.64). The review saw an unrelated personal
+  memory used in coding chats. On the 13 relevant pairs measured (`memory-retrieval-2026-12-12.md`),
+  0.66 would let in 1 wrong memory instead of 4 but lose 2 of the 13 right ones: too few pairs to
+  move it on one sighting. A larger labelled set should decide it.
 
 ## Current phase
 

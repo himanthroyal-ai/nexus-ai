@@ -12,6 +12,11 @@ vi.mock('@/lib/admin', async (importOriginal) => ({
   ...(await importOriginal<typeof AdminModule>()),
   ...admin,
 }));
+// The status card reads the shared health check, which the app shell provides (e2e/admin.spec.ts
+// checks it on the page); here it stands in as its region alone.
+vi.mock('@/components/status/status-panel', () => ({
+  StatusPanel: () => <section aria-label="System status" />,
+}));
 
 const MB = 1024 * 1024;
 
@@ -269,6 +274,17 @@ describe('AdminScreen', () => {
     const full = screen.getByRole('region', { name: 'Database' });
     expect(within(full).getByText('Full')).toBeDefined();
     expect(within(full).getByRole('meter').getAttribute('aria-valuenow')).toBe('100');
+  });
+
+  it('shows the API status card to an administrator, and not before the page has loaded', async () => {
+    admin.fetchAdminOverview.mockReturnValue(new Promise<AdminOverview>(() => undefined));
+    render(<AdminScreen />);
+    expect(screen.queryByRole('region', { name: 'System status' })).toBeNull();
+    cleanup();
+
+    admin.fetchAdminOverview.mockResolvedValue(overview());
+    render(<AdminScreen />);
+    expect(await screen.findByRole('region', { name: 'System status' })).toBeDefined();
   });
 
   it('lists the latest evaluations with their measures and reports', async () => {

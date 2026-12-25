@@ -164,7 +164,7 @@ describe('DevicesSetting', () => {
     const list = await screen.findByRole('list', { name: 'Signed-in devices' });
     const items = within(list).getAllByRole('listitem');
     expect(items.map((item) => item.textContent)).toEqual([
-      expect.stringMatching(/^Chrome on WindowsThis deviceActive now$/),
+      expect.stringMatching(/^Chrome on Windows This deviceActive now$/),
       expect.stringMatching(/^Safari on iPhoneActive /),
       expect.stringMatching(/^Unknown deviceActive /),
     ]);

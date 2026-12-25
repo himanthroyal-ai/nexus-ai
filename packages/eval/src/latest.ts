@@ -134,4 +134,14 @@ export const LATEST_EVALUATIONS: readonly LatestEvaluation[] = [
       { label: 'Facts found', value: '12/12 (100.0%)' },
     ],
   },
+  {
+    id: 'self-knowledge',
+    name: 'What NEXUS knows about itself',
+    date: '2026-12-25',
+    report: 'self-knowledge-review-final-2026-12-25.md',
+    measures: [
+      { label: 'Questions answered right', value: '14/18 (78%)' },
+      { label: 'Before the facts were added', value: '6/18 (33%)' },
+    ],
+  },
 ];

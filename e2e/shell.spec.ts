@@ -2,7 +2,9 @@ import { expect, test } from './fixtures';
 import { seriousViolations, useTheme } from './support/accessibility';
 
 test.describe('app shell (signed in)', () => {
-  test('renders the overview with a live API status', async ({ memberPage: page }) => {
+  test('renders the overview, with what NEXUS does and the API status in the header', async ({
+    memberPage: page,
+  }) => {
     await page.goto('/');
 
     await expect(page).toHaveTitle('Overview · NEXUS AI');
@@ -10,20 +12,11 @@ test.describe('app shell (signed in)', () => {
       page.getByRole('heading', { level: 1, name: 'Welcome to NEXUS AI' }),
     ).toBeVisible();
     await expect(page.getByRole('banner').getByRole('status')).toContainText('Operational');
-
-    const panel = page.getByRole('region', { name: 'System status' });
-    await expect(panel).toContainText('test'); // environment reported by the API
-    await expect(panel).toContainText(/\d+ ms/);
-  });
-
-  test('re-checks the API on demand', async ({ memberPage: page }) => {
-    await page.goto('/');
-    await expect(page.getByRole('banner').getByRole('status')).toContainText('Operational');
-
-    const healthCall = page.waitForResponse('**/api/v1/health');
-    await page.getByRole('button', { name: 'Check again' }).click();
-    expect((await healthCall).status()).toBe(200);
-    await expect(page.getByRole('banner').getByRole('status')).toContainText('Operational');
+    await expect(
+      page.getByRole('region', { name: 'What NEXUS can do' }).getByRole('listitem'),
+    ).toHaveCount(6);
+    // The detailed status card is on the Admin page now (admin.spec.ts).
+    await expect(page.getByRole('region', { name: 'System status' })).toHaveCount(0);
   });
 
   test('switches theme and remembers it after a reload', async ({ memberPage: page }) => {

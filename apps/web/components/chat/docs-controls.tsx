@@ -150,6 +150,7 @@ export function DocsControls({
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"
+        aria-label="Choose files to attach"
         onChange={(event) => {
           const { files } = event.target;
           if (files && files.length > 0) onAttach(Array.from(files));

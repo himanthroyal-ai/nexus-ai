@@ -31,6 +31,22 @@ describe('Markdown', () => {
     expect(page.textContent).toContain('<img src="x" onerror="alert(1)">');
   });
 
+  it('turns a <br> into a line break, in a table cell too, and nothing else into HTML', () => {
+    const page = show(
+      ['| Step | Notes |', '|---|---|', '| 1 | first<br>second<br/>third |', '', 'a<br />b'].join(
+        '\n',
+      ),
+    );
+
+    const cell = page.querySelectorAll('td')[1];
+    expect(cell?.querySelectorAll('br')).toHaveLength(2);
+    expect(cell?.textContent).toMatch(/^first\n?second\n?third$/u);
+    expect(page.querySelectorAll('p br')).toHaveLength(1);
+    expect(page.textContent).not.toContain('<br');
+    // A tag with anything more in it is still only text.
+    expect(show('x<br onclick="alert(1)">y').textContent).toContain('<br onclick="alert(1)">');
+  });
+
   it('keeps links that could run script out of the page, and opens the rest safely', () => {
     const page = show(
       '[safe](https://example.com) [bad](javascript:alert(1)) [worse](data:text/html,hi)',

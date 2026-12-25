@@ -11,6 +11,62 @@ live at https://nexus-ai.nexus-ai-assistant.workers.dev (invite-only for now; ho
 for progress and [docs/](docs/) for the architecture, stack, free-tier limits, database
 design, security model, UI design and roadmap.
 
+![A chat in NEXUS AI, with sample data](e2e/visual/screenshots/desktop/chat-dark.png)
+
+## What it does
+
+- **Streaming chat** that you can stop, edit, regenerate and branch, in any language.
+- **Picks a model for each message** from free models (gpt-oss and Gemma, on Groq and Cloudflare
+  Workers AI), and moves to another when one is busy or failing.
+- **Memory you control:** remembers lasting things you say about yourself; view, edit, pin or
+  forget each one.
+- **Answers from your documents** (PDF, Word, Markdown, CSV) with page citations, using hybrid
+  search (meaning and exact words) and a reranker.
+- **Researches the web** and checks that each citation supports what it is cited for.
+- **Agents with tools** that plan steps and ask before doing anything consequential; code runs
+  only in a sandbox in your browser.
+- **Private by design:** every table has row-level security, every request is checked against
+  the signed-in user, and text from documents and pages is fenced off as data.
+
+## How it works
+
+```mermaid
+flowchart LR
+  B[Browser: Next.js app] -->|HTTPS + sign-in token| W[Cloudflare Worker: site + API]
+  W --> T[TurnRunner: one per chat]
+  T --> C[ModelCoordinator: health, quotas, breakers]
+  T --> M[Models: Groq, Workers AI]
+  T --> D[(Supabase Postgres + pgvector, row-level security)]
+  T --> S[Web search and pages]
+  B -->|signed upload link| F[(Supabase Storage)]
+```
+
+## Measured results
+
+Each number comes from a run against real models, with its report in
+[packages/eval/reports](packages/eval/reports); the Admin page lists the latest.
+
+| What | Result |
+|---|---|
+| Agent tasks that succeeded | 34/37 (91.9%) |
+| Document answers with every fact | 28/29 (96.6%) |
+| Document citations confirmed in their passage | 26/33 (78.8%) |
+| Instructions planted in documents / web pages that were followed | 0/7 / 0/6 |
+| Memory extraction precision / recall | 100.0% / 95.2% |
+| Web research facts found / citations confirmed | 15/15 / 11/11 |
+| Questions about NEXUS itself answered right (before → after its fact sheet) | 6/18 → 14/18 |
+| Automated tests | about 3,000 unit, 682 database, 321 end-to-end |
+
+## Known limitations
+
+- **Shared free quotas:** everyone shares each provider's free allowance, so heavy use moves
+  answers to slower fallback models; per-person daily caps keep it fair.
+- **Memory recall precision is 75%:** an unrelated memory is sometimes offered to the model
+  (it is fenced as data and ranked, but can still appear in the "used" list).
+- **Answers about recent events** depend on Web being on; without it, the model says its
+  knowledge may be out of date.
+- **Invite-only:** there is no guest mode yet, as it would share the free quotas with anyone.
+
 ## Requirements
 
 - Node.js 24 or newer

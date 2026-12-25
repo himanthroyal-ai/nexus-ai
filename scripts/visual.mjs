@@ -42,6 +42,8 @@ if (process.platform === 'linux') {
     'package.json',
     'pnpm-lock.yaml',
     'pnpm-workspace.yaml',
+    // The patches pnpm applies on install (Phase 12's `patches/zod@4.6.7.patch`).
+    'patches',
     'playwright.visual.config.ts',
     'e2e',
     'packages/shared',
