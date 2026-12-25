@@ -1,15 +1,17 @@
 # NEXUS AI — Development Status
 
-_Last updated: 2026-12-25_
+_Last updated: 2026-12-26_
 
 ## Sign-up opens to everyone (25 Dec 2026)
 
-At your request ("i need everyone to signin who has link to my site"), on branch `open-signup`,
-after the review fixes (#21):
+At your request ("i need everyone to signin who has link to my site"). Merged on your approval
+through pull request #22, together with the review fixes (#21): main = dc9b542, deployed and
+live on 2026-12-25.
 
 - **Anyone 18 or older can join.** The before-user-created hook that made sign-up invite-only is
-  off in `supabase/config.jsonc`, and in the hosted project once this is merged (Authentication →
-  Auth Hooks → Before User Created). The hook and the invite list (15 addresses) stay, so sign-up
+  off in `supabase/config.jsonc`, and in the hosted project since the deploy (switched off
+  through the Management API, which then read it back as off; the access-token hook the API
+  needs stayed on). The hook and the invite list (15 addresses) stay, so sign-up
   can be made invite-only again with one switch (RUNBOOK §4).
 - **What still protects the free quotas:** a new account can't chat or add documents until it has
   confirmed its age, accepted the Terms and passed Turnstile; the per-person daily caps; models
@@ -32,6 +34,12 @@ after the review fixes (#21):
   test of the hook itself (`28_invite_only_signup.test.sql`) stays. The self-knowledge set's
   version 2 (`nexus-self-knowledge.v2.json`) expects the open answer to the sign-up question
   (GitHub and Google, never "invite-only"); version 1 stays for the reports made with it.
+- **Google sign-in is on** (2026-12-26). You set it up in Google Cloud and Supabase; RUNBOOK §7
+  now has the steps as they worked (Google refused "NEXUS AI" as the app's name, wanted the
+  Branding page filled in before publishing, and publishing failed in Brave until Shields were
+  off). Checked: Supabase lists Google on; the live sign-in page shows "Continue with GitHub"
+  and "Continue with Google"; clicking Google opens Google's own sign-in page with no error;
+  and you signed in with your Google account.
 - **Still yours:** the Terms of Use and Privacy Notice are drafts (known issue 8). With sign-up
   open, people you don't know accept them.
 
@@ -73,7 +81,7 @@ checked against the code first; these were changed (branch `review-fixes`):
   pages) and `save_memory` asking first, the "not on the invite list" message after sign-in, and the
   reset time shown in the user's own time zone (the reviewer's browser was on UTC).
 - **Google sign-in** needs no code: the sign-in page shows "Continue with Google" once the
-  provider is on in Supabase (RUNBOOK §7). The owner sets it up.
+  provider is on in Supabase (RUNBOOK §7). On since 2026-12-26 (see above).
 - **Not done, and why:** a guest demo (it would open the site to anyone, against the invite-only
   rule, and share the free quotas); removing the `instruction` memory kind (it holds wishes such as
   "wants code examples in TypeScript", memories are fenced as data, and the poisoning check runs on
@@ -2133,7 +2141,7 @@ Phase 7:
    - Wrangler registered it automatically during the spike.
    - Every Worker URL on the account uses it, including the future app address.
    - Renaming it is free and optional, any time before Phase 11.
-7. **Google sign-in hasn't been tried with a real account.** _Left out in Phase 11, your decision:_ the live site offers GitHub only, and docs/RUNBOOK.md §7 has the steps for adding it. It runs through the same code as GitHub. Its OAuth client is created in Phase 11, together with the production one for GitHub.
+7. ~~**Google sign-in hasn't been tried with a real account.**~~ **Resolved 2026-12-26:** Google sign-in is on, and you signed in with your Google account on the live site (docs/RUNBOOK.md §7).
 8. **The Terms of Use and Privacy Notice are drafts.** They need your review, ideally by someone qualified. Sign-up opened to everyone on 2026-12-25 at your request, before that review.
 9. **Supabase CLI 3.6.0 is out.** We stay on 3.5.0 until an update passes the 7-day rule; Dependabot proposes it.
 10. **`pnpm db:start` prints the local stack's keys.** They work only on this machine, against the local stack, so this is harmless. CI hides that output anyway.

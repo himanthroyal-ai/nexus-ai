@@ -3,8 +3,8 @@
 How the live site is run (Phase 11; the full runbook since Phase 12). Every step stays on free
 plans: if a screen asks for a card or offers an upgrade, stop.
 
-**Contents:** 1 Where things are · 2 Settings and secrets · 3 Deploying · 4 Inviting someone ·
-5 Restoring a backup · 6 The hosted project's Auth settings · 7 Adding Google sign-in later ·
+**Contents:** 1 Where things are · 2 Settings and secrets · 3 Deploying · 4 Who can sign up ·
+5 Restoring a backup · 6 The hosted project's Auth settings · 7 Google sign-in ·
 8 Routine checks · 9 Watching the free allowances · 10 Reading the logs · 11 When a provider or
 an allowance runs out · 12 Keys and tokens: expiry and rotation
 
@@ -104,7 +104,8 @@ dashboard:
 
 - Site URL `https://nexus-ai.nexus-ai-assistant.workers.dev`; redirect URLs exactly
   `https://nexus-ai.nexus-ai-assistant.workers.dev/auth/callback`.
-- Providers: GitHub on; Google off until §7 is done; Email, Phone and anonymous sign-ins off.
+- Providers: GitHub on, Google on (since 2026-12-26, §7); Email, Phone and anonymous sign-ins
+  off.
   The sign-in page shows only the providers switched on here.
 - Hooks: Customize Access Token → `public.custom_access_token_hook`; Before User Created: off since
   2026-12-25, as sign-up is open (§4). Without the first, the API refuses every sign-in with 503
@@ -114,20 +115,33 @@ dashboard:
 - Legacy API keys (`anon`, `service_role`) disabled: only `sb_publishable_…` and `sb_secret_…` work.
 - The legacy HS256 JWT secret revoked (2026-12-16): Supabase trusts only the ES256 signing key, so a token signed with the old secret is refused (`PGRST301`). A new project should revoke it as soon as no token signed with it is in use. The Management API's `/postgrest` answer carries that secret: read only the fields you need from it.
 
-## 7. Adding Google sign-in later
+## 7. Google sign-in
 
-Left out at launch (2026-12-16). It is free and needs no card: skip any "free trial" Google offers.
+On since 2026-12-26 (left out at launch). Free, with no card: if Google asks for a card or UPI,
+that is its paid "free trial" sign-up; open https://console.cloud.google.com/projectcreate
+directly instead. The steps as they worked:
 
-1. https://console.cloud.google.com/ → project picker → **New project** `NEXUS AI` → select it.
-2. https://console.cloud.google.com/auth/overview → **Get started**: app name `NEXUS AI`, support
-   and contact email the owner's, audience **External**. Then **Audience → Publish app** (only
-   name and email are asked for, so Google needs no review).
-3. **Clients → Create client**: Web application, name `NEXUS AI`, one authorized redirect URI:
-   `https://czhhehcdnnzwtqgardas.supabase.co/auth/v1/callback`. The secret is shown once.
-4. Supabase → Authentication → Sign In / Providers → Google: on, the Client ID and secret pasted
-   there (never anywhere else), every other switch left as it is.
-5. Check: `auth/v1/settings` lists `google: true`, the sign-in page shows "Continue with Google",
-   and an invited Google address signs in.
+1. https://console.cloud.google.com/projectcreate → project `NEXUS AI` → select it.
+2. https://console.cloud.google.com/auth/overview → **Get started**: support and contact email the
+   owner's, audience **External**. Google refused `NEXUS AI` as the app's name ("does not comply
+   with Google's requirements"), so the app has another name, the one its consent screen shows.
+3. **Branding**: home page `https://nexus-ai.nexus-ai-assistant.workers.dev`, privacy policy
+   `…/privacy`, terms of service `…/terms`, authorised domains `nexus-ai-assistant.workers.dev`
+   and `czhhehcdnnzwtqgardas.supabase.co`, no logo (a logo needs Google's review). **Publish
+   app** stays greyed out until this is saved.
+4. **Audience → Publish app → Confirm**: "In production". Only name, email and picture are asked
+   for, so Google needs no review. In Brave it failed ("An error updating your app has
+   occurred") until Shields were switched off for the page.
+5. Open Supabase → Authentication → Sign In / Providers → Google first: Google shows the
+   client's secret only once.
+6. **Clients → Create client**: Web application, one authorised redirect URI:
+   `https://czhhehcdnnzwtqgardas.supabase.co/auth/v1/callback`.
+7. In Supabase's Google panel: on, the Client ID and secret pasted there (never anywhere else),
+   every other switch left as it is, **Save**.
+8. Check: `auth/v1/settings` lists `google: true`, the sign-in page shows "Continue with Google",
+   and a Google account signs in. Google's page says "to continue to
+   czhhehcdnnzwtqgardas.supabase.co": showing the site's own name there would need a custom
+   domain, a paid Supabase add-on.
 
 ## 8. Routine checks
 
@@ -227,6 +241,7 @@ delete the old one. Never paste a key into a file in the repository or into a ch
 | `CLOUDFLARE_API_TOKEN` (deploys) | about 2027-12-16 (made 2026-12-16, a year) | dash.cloudflare.com/profile/api-tokens → the deploy token → Roll | GitHub secret |
 | `SUPABASE_DB_URL` (its password) | never | Supabase → Project Settings → Database → Reset database password | GitHub secret, the whole connection string again, in both nexus-ai and nexus-ai-backups |
 | GitHub sign-in client secret | never | github.com/settings/developers → OAuth Apps → NEXUS AI → Generate a new client secret | Supabase → Authentication → Providers → GitHub |
+| Google sign-in client secret | never | console.cloud.google.com/auth/clients → the web client → Add secret; once Supabase has the new one, disable and delete the old | Supabase → Authentication → Providers → Google |
 | Supabase's JWT signing key (ES256) | never | Supabase → Project Settings → JWT Keys → create a standby key, then rotate | nowhere: the API reads Supabase's public keys |
 | The backup key (age) | never | `age-keygen` on your computer | the public half in nexus-ai-backups' GitHub variable `BACKUP_AGE_RECIPIENT`; the private half with you. Keep the old private key until the last backup made with it is gone (14 days) |
 | Your Supabase access token (development only) | 2027-01-20 (renewed 2026-12-21: `nexus-dev`, the NEXUS AI project only, Full access) | supabase.com/dashboard/account/tokens | a Windows user variable; the site doesn't use it |
