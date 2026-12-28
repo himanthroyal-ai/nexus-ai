@@ -16,22 +16,22 @@
     "test:live": "node scripts/ensure-assets-dir.mjs && vitest run -c vitest.live.config.mjs"
   },
   "dependencies": {
-    "@hono/zod-openapi": "1.6.4",
+    "@hono/zod-openapi": "1.6.5",
     "@nexus/core": "workspace:*",
     "@nexus/eval": "workspace:*",
     "@nexus/shared": "workspace:*",
-    "@supabase/postgrest-js": "2.120.0",
+    "@supabase/postgrest-js": "2.121.0",
     "hono": "4.13.24",
-    "jose": "6.2.19",
-    "papaparse": "5.7.1",
+    "jose": "6.3.1",
+    "papaparse": "5.7.2",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "1.11.3",
-    "@types/papaparse": "5.5.2",
+    "@cloudflare/vitest-plugin": "1.13.1",
+    "@types/papaparse": "5.5.3",
     "@vitest/coverage-istanbul": "5.1.2",
     "typescript": "6.0.3",
     "vitest": "5.1.2",
-    "wrangler": "4.173.1"
+    "wrangler": "4.176.1"
   }
 }
